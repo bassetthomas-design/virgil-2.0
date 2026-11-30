@@ -6,7 +6,7 @@
         Width="540" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
         Background="{DynamicResource App.BackgroundBrush}"
-        Foreground="{DynamicResource App.TextPrimaryBrush}" FontFamily="Segoe UI">
+        Foreground="{DynamicResource App.TextPrimaryBrush}" FontFamily="{DynamicResource App.FontFamily}">
     <Border Margin="18" Style="{StaticResource VirgilHudPanel}">
         <StackPanel>
             <TextBlock Text="{x:Static local:AlphaWarningWindow.WarningText}"

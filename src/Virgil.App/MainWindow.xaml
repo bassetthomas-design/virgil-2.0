@@ -10,7 +10,7 @@
         MinHeight="720"
         Background="{DynamicResource App.BackgroundBrush}"
         Foreground="{DynamicResource App.TextPrimaryBrush}"
-        FontFamily="Segoe UI"
+        FontFamily="{DynamicResource App.FontFamily}"
         WindowStartupLocation="CenterScreen"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
