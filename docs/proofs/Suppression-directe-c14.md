@@ -54,7 +54,7 @@ Commit publié de tests seuls `374d387b1b80a68cbe0ff557b9f190091fbdf21a`. Les co
 
 | Nouveau test | Garantie et échec à la base |
 | --- | --- |
-| `Deletes_only_eligible_unlocked_files` | Pour chaque zone exécutable hors Corbeille, anciens Téléchargements et Restes, supprime seulement E, compte sa taille, conserve P/L/R et leurs octets, signale précisément L/R, puis retrouve L/R au scan. Sur la base, le magasin absent empêche toute suppression, donc E reste présent. Motif vérifié par lecture du code, cases Windows. |
+| `Deletes_only_eligible_unlocked_files` | Pour chaque zone exécutable hors Corbeille, anciens Téléchargements et Restes, supprime seulement E, compte sa taille, conserve P/L/R et leurs octets, signale précisément L/R, puis retrouve L/R au scan. Sur la base, le magasin absent empêche toute suppression, donc E reste présent. Les 18 cas ont échoué localement sur la présence de E avant d’atteindre les assertions propres à Windows. |
 | `Reads_before_delete_and_never_calls_disk_for_protected_candidates` | Vérifie l’ordre lecture/suppression, l’absence d’appel pour le fichier protégé, la taille effectivement lue, T3 et la progression. Sur la base, observé `Read:a.tmp, Read:b.tmp`, appels de suppression absents. |
 | `Execution_has_no_quarantine_dependency` | Le constructeur et le source ne dépendent plus du magasin. Sur la base, le test trouve le paramètre `IQuarantineStore`. |
 | `Previews_are_irreversible_and_keep_risk_and_critical_confirmation` | Compare effets, réversibilité et confirmations. Sur la base, l’aperçu TEMP renvoie `Full` au lieu de `None`. |
@@ -66,50 +66,59 @@ Commit publié de tests seuls `374d387b1b80a68cbe0ff557b9f190091fbdf21a`. Les co
 
 ## Assertions modifiées au titre de l’autorisation nommée
 
-- `CleanupServicesTests` : l.95-96 → `DeletedFiles == 1`, `QuarantinedFiles == 0` ; l.116-117 → `DeletedFiles <= 2`, `QuarantinedFiles == 0` ; l.157-160 → `DeletedBytes == 25`, `QuarantinedBytes == 0`, `DeletedFiles == 2`, `QuarantinedFiles == 0` ; l.226-229 → rapport `DeletedFiles == 1`, `QuarantinedFiles == 0`, `DeletedBytes == 10`, `QuarantinedBytes == 0`.
-- `InterventionCleanupConfirmedPlanTests` l.190 → `DeletedFiles == 1`, `QuarantinedFiles == 0` (le reste de la ligne inchangé).
-- `CleanupGroupsWindowsTests` : renommer `PersonalRemnantNeedsCriticalAndMovesOnlyItsSelectedFileToQuarantine` → `PersonalRemnantNeedsCriticalAndDeletesOnlyItsSelectedFile` ; le `QuarantineStore` l.29 reste construit comme témoin mais n'est plus passé ; l.39 → `DeletedFiles == 1` et `QuarantinedFiles == 0` ; l.40 → `Assert.Empty(quarantine.List())` et le dossier `quarantine` du bac à sable n'existe pas ; l.43 `Assert.Single(quarantine.List())` → `Assert.Empty(quarantine.List())`. Garde `Critical`, refus `Reinforced`, rejeu refusé et `untouched` présent : inchangés.
-- `LotBureauWindowsTests` : l.48 → `DeletedFiles >= 1` ; ajouter `Assert.False(Directory.Exists(quarantineRoot))` (la variable l.24 reste) ; le commentaire l.57 peut dire « conserver les fichiers réels du runner ».
-- `LotBureauCleanupTests` : l.41 → `DeletedFiles == 0` ; l.70 → `DeletedFiles == 2` ; l.47 et l.72 `effects.Quarantined` → `effects.Deleted` ; double `RecordingStorage` : propriété `Quarantined` renommée `Deleted`, `DeleteFile` → `Deleted.Add(path)` (sans effet disque, l.74 reste vrai), `MoveToQuarantine` → `throw new InvalidOperationException()`.
-- `CleanupSelectAllTests` (moteur) : renommer `Select_all_then_confirm_quarantines_and_restore_returns_identical_files` → `Select_all_then_confirm_deletes_directly_without_quarantine` ; l.70-80 → somme `DeletedFiles == 4`, somme `DeletedBytes == 20`, chaque `QuarantinedFiles == 0`, chaque fichier absent, `store.List()` vide, dossier `quarantine` absent, aucun `*.tmp` restant sous `root` ; la partie restauration (l.73-79) est remplacée par ces assertions (la restauration de la quarantaine ancienne reste couverte, inchangée, par `QuarantineTests` et `QuarantineViewModelTests`).
-- `LotCorbeilleSelectionCoreTests` l.24 : `Reversibility.Partial` → `Reversibility.None`.
-- `CleanupGroupsTests` l.111 : `Assert.Contains("quarantaine", e)` → `Assert.Equal("Suppression définitive des fichiers uniquement.", e)` ; l.169 : `cancel ? Reversibility.Partial : Reversibility.None` → `Reversibility.None`.
-- `MaintenanceContractTests` : l.169-172 → `DeletedFiles == 1`, `QuarantinedFiles == 0`, `DeletedBytes == 32`, `QuarantinedBytes == 0` ; l.233 et l.304 : préfixe `"Quarantine:"` → `"Delete:"` (même assertion `Contains` / `Single`). l.184-187 inchangées.
-- `ReportsHistoryTests` : l.273 → `new CleanupStepResult(zone, CleanupStepStatus.Completed, 3, 1024, 1, 0, TimeSpan.FromSeconds(1), Array.Empty<string>())` sans initialiseur ; l.280 → `Assert.Contains("supprimés définitivement", …)`.
-- `FakePcCleanupTests` l.31 → `"Suppression définitive des fichiers uniquement."`.
-- `QuarantineTests` : l.42 → `Reversibility.None` ; l.43-44 → `Assert.Equal("Effet", Assert.Single(a.Effects))` ; renommer `CleanupUsesQuarantinePortAndNeverDeleteEvenWhenMoveFails` → `CleanupDeletesDirectlyAndNeverTouchesExistingQuarantine` : même `InlineData`, le double `Disk` reçoit `public bool FailDelete { get; init; }` et `DeleteFile` fait `Deletes++` puis lève `IOException` si `FailDelete`, sinon supprime le fichier du bac à sable ; `Store` n'est plus passé ; attendu : `disk.Deletes == 1`, `DeletedFiles == (fail ? 0 : 1)`, `DeletedBytes == (fail ? 0 : 4)`, `QuarantinedFiles == 0`, `ErrorFiles == (fail ? 1 : 0)`, `store.Calls` vide, `expired` toujours dans `store.Entries`, fichier présent si et seulement si `fail`, et si `fail` l'erreur unique vaut `"Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : old.tmp."`. Les autres tests de `QuarantineTests` ne changent pas.
-- `LegacyEffectArchitectureTests` : l.18 → `[InlineData("Cleanup/CleanupExecutionService.cs", "_disk.DeleteFile(")]` ; l.66 → `[InlineData("IQuarantineStore", "IQuarantineStore.cs|QuarantineMaintenanceAction.cs")]`.
-- `CleanupViewModelTests` : l.232 → `"Fichiers supprimés définitivement : 2 (2 Ko)"` ; l.283-284 → `Assert.Equal("Effet", f.Vm.ValidationEffect)` ; l.286 → `id == CleanupZoneId.RecycleBin ? "irréversible" : "suppression définitive"` ; doubles l.649-651 et l.666-668 → `new CleanupStepResult(preview.Definition, CleanupStepStatus.Completed, 1, 1024, 0, ErrorFiles, TimeSpan.FromSeconds(1), Errors)` pour toutes les zones, sans initialiseur ; double l.661-662 : étape `"Mise en quarantaine"` → `"Suppression"`.
-- `LongOperationLotCReviewTests` : renommer `Quarantine_counts_use_correct_plural_in_final_summary_and_step` → `Deleted_counts_use_correct_plural_in_final_summary_and_step` ; `InlineData` → `"0 fichiers supprimés définitivement"`, `"1 fichier supprimé définitivement"`, `"2 fichiers supprimés définitivement"` ; l.87-88 → `new CleanupStepResult(zone.Definition, CleanupStepStatus.Completed, count, 0, 0, 0, TimeSpan.Zero, [])`.
-- `LongOperationLotCWpfTests` : renommer `Cleanup_multi_zone_final_panel_preserves_quarantine_and_untouched_summary` → `Cleanup_multi_zone_final_panel_preserves_deletion_and_untouched_summary` ; l.63-64 → `new CleanupStepResult(zone.Definition, CleanupStepStatus.Completed, 1, 1024, 0, 0, TimeSpan.Zero, [])` ; l.84 → `"2 fichiers supprimés définitivement"`.
+| Fichier et test | Avant | Après et raison |
+| --- | --- | --- |
+| `CleanupServicesTests.Execution_reports_locked_file_without_stopping_zone` | 1 fichier en quarantaine et 0 supprimé | 1 supprimé et 0 en quarantaine pour vérifier l’effet sur le fichier libre. |
+| `CleanupServicesTests.Execution_honors_cancellation_between_files` | Au plus 2 mises en quarantaine et 0 suppression | Au plus 2 suppressions et 0 en quarantaine pour conserver le plafond après annulation. |
+| `CleanupServicesTests.Execution_counts_deleted_bytes` | 2 fichiers et 25 octets en quarantaine, zéro supprimé | 2 fichiers et 25 octets supprimés, zéro en quarantaine pour vérifier la taille réellement libérée. |
+| `CleanupServicesTests.Execution_report_aggregates_results_and_errors` | 1 fichier et 10 octets en quarantaine, zéro supprimé | 1 fichier et 10 octets supprimés, zéro en quarantaine pour vérifier l’agrégat du rapport. |
+| `InterventionCleanupConfirmedPlanTests.CleanupDeletesOnceAndReusedPlanHasNoEffect` | 1 fichier en quarantaine et 0 supprimé | 1 supprimé et 0 en quarantaine pour le plan à usage unique. |
+| `CleanupGroupsWindowsTests.PersonalRemnantNeedsCriticalAndMovesOnlyItsSelectedFileToQuarantine` | 1 mise en quarantaine de la cible et magasin à une entrée avant et après rejeu | Renommé `PersonalRemnantNeedsCriticalAndDeletesOnlyItsSelectedFile`. 1 suppression et 0 mise en quarantaine. Magasin vide avant et après rejeu, dossier absent. La cible et le fichier hors sélection restent vérifiés par leurs assertions de présence et d’absence. |
+| `LotBureauWindowsTests.B3_Real_thumbnail_scan_and_cleanup_preserve_desktops_pins_taskband_and_icons` | Au moins 1 mise en quarantaine dans un nettoyage du cache Windows | Au moins 1 suppression et dossier de quarantaine absent. Analyse et exécution dans une racine temporaire vérifiée avant l’appel. Les relevés réels restent en lecture seule et comparés à l’identique. |
+| `LotBureauCleanupTests.B1_Icon_cache_injected_after_preview_is_refused_at_execution_with_exact_reason` et `T1_Confirmed_execution_never_touches_exclusions_even_if_preview_is_forged` | Le double enregistre 0 ou 2 déplacements | Le double enregistre 0 ou 2 suppressions avec les mêmes chemins. Un déplacement lève une exception. Les fichiers du double restent présents et les lectures attendues restent vérifiées. |
+| `CleanupSelectAllTests.Select_all_then_confirm_quarantines_and_restore_returns_identical_files` (Core) | 4 entrées en quarantaine, 0 suppression, puis restauration et comparaison des octets et chemins | Renommé `Select_all_then_confirm_deletes_directly_without_quarantine`. 4 fichiers et 20 octets supprimés, zéro mise en quarantaine, chaque original absent, magasin vide, dossier de quarantaine absent et aucun fichier `*.tmp`. La restauration historique garde ses propres tests. |
+| `LotCorbeilleSelectionCoreTests.Recycle_selection_requires_reinforced_consent_and_never_empties_otherwise` | Sélection mixte `Partial` | `None` pour les deux effets irréversibles. |
+| `CleanupGroupsTests.EveryPersonalFolderRequiresCriticalAndAnIdentifiedRemnant` | Effet contenant « quarantaine » | Égalité avec T2 pour expliciter la suppression définitive. |
+| `CleanupGroupsTests.RecycleBinKeepsReinforcedIrreversibleApiAndCancellationStopsRemainingZones` | `Partial` selon le cas mixte, `None` sinon | `None` dans les deux cas pour les effets désormais irréversibles. |
+| `MaintenanceContractTests.ContractAndLegacyExecutionHaveIdenticalSandboxEffectsAndMetrics` | 1 fichier et 32 octets en quarantaine, zéro supprimé | 1 fichier et 32 octets supprimés, zéro en quarantaine pour les métriques comparées des deux parcours. |
+| `MaintenanceContractTests.ModuleContractReturnsActionsBoundToRealScanAndExecutesWithoutConcreteBinding` et `CancellationAfterDeletionErrorIsNotPreEffectRefusal` | Appels au préfixe `Quarantine:` | Préfixe `Delete:` dans les mêmes assertions de présence et d’unicité. |
+| `ReportsHistoryTests.Mapper_creates_cleanup_report` | Fixture de 3 fichiers et 1024 octets en quarantaine, résultat contenant « quarantaine » | 3 fichiers et 1024 octets supprimés, résultat contenant « supprimés définitivement ». |
+| `FakePcCleanupTests.Genuine_leftover_of_uninstalled_app_is_proposed` | « Mise en quarantaine des fichiers uniquement. » | T2 pour l’effet de la zone des Restes. |
+| `QuarantineTests.PreviewBindsRetentionAndActionFreezesIt` | `Full` et effet avec conservation de 7 jours et effacement proposé | `None` et effet exact « Effet ». Le paramètre de rétention reste lié au hash. |
+| `QuarantineTests.CleanupUsesQuarantinePortAndNeverDeleteEvenWhenMoveFails` | 0 appel de suppression, 0 octet supprimé et succès ou échec du déplacement | Renommé `CleanupDeletesDirectlyAndNeverTouchesExistingQuarantine`. Un appel de suppression, 1 fichier et 4 octets en cas de succès, zéro en cas d’échec, T3 exact en cas d’échec. Le magasin reste sans appel et conserve son entrée expirée. |
+| `LegacyEffectArchitectureTests.GateRejectionReturnsBeforeEveryEffectBoundary` et `OnlyReviewedCoreConsumersMayAccessEffectAdapters` | Frontière `_quarantine.MoveToQuarantine(` et référence au port dans le service | Frontière `_disk.DeleteFile(` et références au port limitées au contrat et à l’action de quarantaine. |
+| `CleanupViewModelTests.SelectionKeepsPreviewOrderAndRequiresOneDecision` | Rapport « Fichiers mis en quarantaine : 2 » | « Fichiers supprimés définitivement : 2 (2 Ko) » pour vérifier le compte et les octets. |
+| `CleanupViewModelTests.ValidationPreservesTitleLabelMetricsAndSafety` | Texte de rétention ou « Effet » et avertissement de quarantaine ou d’irréversibilité | Effet de zone exact « Effet », avertissement « suppression définitive » hors Corbeille. |
+| `CleanupViewModelTests.FakeActions.ExecuteZoneAsync` et `ExecuteSelectionAsync` | Double à compteurs de quarantaine hors Corbeille et progrès « Mise en quarantaine » | Résultat de 1 fichier et 1024 octets supprimés dans chaque cas, progrès « Suppression ». |
+| `LongOperationLotCReviewTests.Quarantine_counts_use_correct_plural_in_final_summary_and_step` | 0, 1 et 2 fichiers en quarantaine | Renommé `Deleted_counts_use_correct_plural_in_final_summary_and_step`. Les mêmes valeurs illustrent le singulier et le pluriel de la suppression. |
+| `LongOperationLotCWpfTests.Cleanup_multi_zone_final_panel_preserves_quarantine_and_untouched_summary` | Double de quarantaine et contrôle de « 2 fichiers en quarantaine » | Renommé `Cleanup_multi_zone_final_panel_preserves_deletion_and_untouched_summary`. Double de suppression et contrôle de « 2 fichiers supprimés définitivement ». |
 
-- `CleanupServicesTests`, `CleanupV2SafetyTests`, `InterventionCleanupConfirmedPlanTests`, `CleanupGroupsWindowsTests`, `LotBureauWindowsTests`, `LotBureauCleanupTests`, `CleanupSelectAllTests` Core, `LotCorbeilleSelectionCoreTests`, `Alpha12CorbeilleCoreTests`, `MaintenanceContractTests` et `QuarantineTests` retirent l’argument optionnel `quarantine:` dans les appels énumérés de `CleanupExecutionService`. Les doubles témoins et leurs contrôles d’absence d’effet restent.
-- `LotBureauWindowsTests.B3_Real_thumbnail_scan_and_cleanup_preserve_desktops_pins_taskband_and_icons` passe de la racine de miniatures Windows à une racine de fixture temporaire pour l’analyse et l’exécution pour éviter toute suppression de fichier réel. Les deux relevés du vrai système et leur assertion d’égalité restent présents.
-
+Les appels énumérés de `CleanupExecutionService` passent de l’argument nommé `quarantine:` à la signature sans magasin. Cette adaptation concerne `CleanupServicesTests` (annulation, passage, expiration, rapport et helper d’exécution), `CleanupV2SafetyTests` (injection Corbeille, zone inexécutable, politique personnelle et dossier personnel), `InterventionCleanupConfirmedPlanTests` (refus, ordre des gardes et rejeu), `CleanupGroupsWindowsTests` (reste personnel), `LotBureauWindowsTests` (B3), `LotBureauCleanupTests` (B1 et T1), `CleanupSelectAllTests` Core (intégrité et suppression), `LotCorbeilleSelectionCoreTests` et `Alpha12CorbeilleCoreTests` (consentement), `MaintenanceContractTests` (parité, scan et annulation) et `QuarantineTests` (lecture des expirés et suppression). Les doubles témoins déjà instanciés et les assertions d’absence d’effets ont été conservés.
 
 ## Vérifications locales
 
-- Sur la base, les cinq régressions Core exécutables avec le runtime temporaire échouent aux assertions décrites ci-dessus. Après le changement, le même filtre de régressions ciblées donne 5 réussites.
+- Sur la base, VSTest observe 23 cas Core en échec, dont les 18 cas par zone. Après le changement, les cinq cas indépendants des verrous et attributs Windows passent. Les 18 cas par zone sont réservés à Windows pour leur résultat final.
+- Le filtre Core par noms de tests complets, hors catégorie Windows, donne 66 réussites et 0 échec.
 - La sélection élargie Core hors catégorie Windows donne 278 réussites et un échec. `ReportsHistoryTests.Stored_json_masks_profile_paths_and_secrets` attend « Telechargements » sur Linux et échoue aussi sur le commit de tests rouges, avec le même message.
 - La compilation des deux projets après le changement donne 0 avertissement et 0 erreur. La CI Windows reste la référence des cas Windows, WPF et UiTests.
-- Les tests de restauration et de vidage manuels, l’architecture, la composition, les seuils et les scénarios de la Corbeille restent couverts par les suites existantes. Les résultats de leurs exécutions Windows seront relevés ci-dessous.
+- Le run Windows 541 confirme la réussite des suites `QuarantineViewModelTests`, `QuarantineTests`, `CleanupViewArchitectureTests`, `InstallerArchitectureTests`, `CompositionRootTests`, `CleanupLotAWpfReproductionTests`, `LotCorbeilleVidageViewModelTests`, `LongOperationArchitectureTests` et `SafeUiTests`. Les tests de `QuarantineTests` hors adaptation nommée et les autres suites sont passés tels quels. Les smoke tests ont validé le parcours en lecture seule et le contrôle de l’absence de changement de la quarantaine par `UiSession`.
 
 ## Runs CI
 
-Premier run Windows à relever après ouverture du brouillon. Le dernier commit de production est `193c2dadf01d36e4f0f64a208ae0294a31f691e0`. Les commits de documentation qui le suivent ont le même code et les mêmes tests.
+Le [run Windows 541](https://github.com/bassetthomas-design/virgil-2.0/actions/runs/46458072185) a validé le code et les tests de `193c2dadf01d36e4f0f64a208ae0294a31f691e0` sur le head de PR `1e97424a8f2e8c249482fba27db9cf2b4ea8ae26`, qui ajoute uniquement la documentation depuis ce commit. Compilation Release, 0 avertissement et 0 erreur. Les deux commandes de test de `build.yml` ont réussi avec 1 452 cas Core, 924 App et 14 UiTests.
 
 Le résultat CI du head final, y compris si ce head modifie uniquement la preuve, est consigné dans la description de la PR.
 
 ## Fichiers modifiés
 
-Tous les chemins modifiés figurent dans la liste autorisée. Le diff ignore les variations d’espaces de la même manière que le diff standard. Aucun fichier de build ne figure dans les commits.
+Tous les chemins modifiés figurent dans la liste autorisée. Les fins de ligne ont été vérifiées fichier par fichier. Le diff avec `-w` écarte notamment la réindentation de la préparation de B3. Aucun fichier de build ne figure dans les commits.
 
 ```text
  AGENTS.md                                          |   2 +-
  README.md                                          |   4 +-
  docs/ACTIONS.md                                    |   2 +-
  docs/ARCHITECTURE.md                               |   4 +-
- docs/proofs/Suppression-directe-c14.md             | 152 +++++++++++
+ docs/proofs/Suppression-directe-c14.md             | 161 ++++++++++++
  .../Hosting/ServiceCollectionExtensions.cs         |   2 +-
  src/Virgil.App/ViewModels/CleanupSelectionItems.cs |   5 +-
  src/Virgil.App/ViewModels/CleanupViewModel.cs      |  25 +-
@@ -142,7 +151,7 @@ Tous les chemins modifiés figurent dans la liste autorisée. Le diff ignore les
  .../Virgil.Core.Tests/MaintenanceContractTests.cs  |  18 +-
  tests/Virgil.Core.Tests/QuarantineTests.cs         |  34 ++-
  tests/Virgil.Core.Tests/ReportsHistoryTests.cs     |   4 +-
- 37 files changed, 723 insertions(+), 179 deletions(-)
+ 37 files changed, 732 insertions(+), 179 deletions(-)
 ```
 
 ## Essai restant sur un vrai PC Windows
