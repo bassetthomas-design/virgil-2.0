@@ -40,7 +40,7 @@ public partial class InterventionsView : UserControl
         if (!IsVisible || _hasAppeared) return;
         _hasAppeared = true;
         if (_viewModel.CanLoadInitialCatalogue)
-            await _viewModel.AnalyzeCommand.ExecuteAsync(null);
+            await _viewModel.AnalyzeCommand.ExecuteAsync(true);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)

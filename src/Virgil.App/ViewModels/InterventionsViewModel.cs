@@ -235,7 +235,7 @@ public partial class InterventionsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task AnalyzeAsync()
+    private async Task AnalyzeAsync(bool? automaticOpening)
     {
         if (!BeginOperation("Diagnostic interventions en cours."))
         {
@@ -248,8 +248,10 @@ public partial class InterventionsViewModel : ObservableObject
             VirgilMessageRequested?.Invoke("Diagnostic interventions lancé.\nAucune action exécutée.");
 
             var token = _operationCancellation!.Token;
-            var diagnostics = await Task.Run(() => _diagnosticService.DiagnoseAllAsync(token), token)
-                .WaitAsync(token).ConfigureAwait(true);
+            var diagnosticTask = automaticOpening == true
+                ? Task.Run(() => _diagnosticService.DiagnoseAllAsync(token), token)
+                : _diagnosticService.DiagnoseAllAsync(token);
+            var diagnostics = await diagnosticTask.WaitAsync(token).ConfigureAwait(true);
             token.ThrowIfCancellationRequested();
             _diagnostics.Clear();
             _diagnostics.AddRange(diagnostics);
