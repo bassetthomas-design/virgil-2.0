@@ -52,11 +52,13 @@ public sealed class Alpha12DesinstallationSteamStoreTests
     [InlineData(true)]
     public void StoreInventoryMergesSourcesInEitherOrder(bool storeFirst)
     {
-        var winget = Store() with
-        {
-            Source = ApplicationInventorySource.Winget, UninstallKind = ApplicationUninstallKind.StoreSettings,
-            DisplayName = "Exemple-Store", Publisher = "", StorePackageFullName = null, WingetId = "EXEMPLE"
-        };
+        var parsed = ApplicationWingetReader.Parse("""
+            Name           Id           Version   Source
+            Exemple-Store  Exemple.App  1.0       msstore
+            """);
+        Assert.Empty(parsed.Errors);
+        var winget = Assert.Single(parsed.Applications);
+        Assert.Equal(ApplicationUninstallKind.StoreSettings, winget.UninstallKind);
         var store = Store();
         var merged = Assert.Single(ApplicationInventoryService.Merge(storeFirst ? [store, winget] : [winget, store]));
         Assert.Equal(ApplicationUninstallKind.StorePackage, merged.UninstallKind);

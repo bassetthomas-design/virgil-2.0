@@ -87,7 +87,8 @@ public sealed class ApplicationInventoryService : IApplicationInventoryService
         foreach (var app in namedApplications)
         {
             var key = MergeKey(app);
-            if (app.Source == ApplicationInventorySource.Winget && app.UninstallKind == ApplicationUninstallKind.StoreSettings)
+            if (app.UninstallKind == ApplicationUninstallKind.StoreSettings &&
+                (app.Source == ApplicationInventorySource.Winget || app.Sources.Contains(ApplicationInventorySource.Winget)))
             {
                 var matchingKeys = storeKeys[Normalize(app.DisplayName)].Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
                 if (matchingKeys.Length == 1) key = matchingKeys[0];
