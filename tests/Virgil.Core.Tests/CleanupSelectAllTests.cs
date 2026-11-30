@@ -18,7 +18,7 @@ public sealed class CleanupSelectAllTests
         var plan = Issue(authority, CleanupSelectionAction.CreatePreview([first, second]));
         var disk = new NoEffectDisk();
         var quarantine = new NoEffectQuarantine();
-        var execution = new CleanupExecutionService(disk, authority, () => first.GeneratedAt, quarantine: quarantine);
+        var execution = new CleanupExecutionService(disk, authority, () => first.GeneratedAt);
         // La deuxième ligne a changé : la première ne doit pas être exécutée.
         second = second with { EligibleBytes = second.EligibleBytes + 1 };
         var outcome = await execution.ExecuteSelectionAsync([first, second], plan, null, CancellationToken.None);
@@ -30,7 +30,7 @@ public sealed class CleanupSelectAllTests
 
     [Fact]
     [Trait("Category", "Windows")]
-    public async Task Select_all_then_confirm_quarantines_and_restore_returns_identical_files()
+    public async Task Select_all_then_confirm_deletes_directly_without_quarantine()
     {
         var root = Path.Combine(Path.GetTempPath(), "VirgilSelectAll-" + Guid.NewGuid());
         Directory.CreateDirectory(root);
@@ -58,7 +58,7 @@ public sealed class CleanupSelectAllTests
             }
             var store = new QuarantineStore(Path.Combine(root, "quarantine"));
             var authority = new ConfirmationService(TimeProvider.System);
-            var execution = new CleanupExecutionService(new CleanupDisk(), authority, quarantine: store);
+            var execution = new CleanupExecutionService(new CleanupDisk(), authority);
             var action = new CleanupSelectionAction(execution, selection);
             var preview = await action.PreviewAsync(CancellationToken.None);
             Assert.Equal(4, preview.Targets.Count);
@@ -67,17 +67,13 @@ public sealed class CleanupSelectAllTests
             var result = Assert.IsType<CleanupSelectionActionResult>(
                 await action.ExecuteAsync(Issue(authority, preview), CancellationToken.None));
             Assert.True(result.Succeeded, string.Join("\n", result.Errors));
-            Assert.Equal(4, result.Selection.Steps.Sum(s => s.QuarantinedFiles));
-            Assert.All(result.Selection.Steps, s => Assert.Equal(0, s.DeletedFiles));
+            Assert.Equal(4, result.Selection.Steps.Sum(s => s.DeletedFiles));
+            Assert.Equal(20, result.Selection.Steps.Sum(s => s.DeletedBytes));
+            Assert.All(result.Selection.Steps, s => Assert.Equal(0, s.QuarantinedFiles));
             Assert.All(expected.Keys, path => Assert.False(File.Exists(path)));
-            var entries = store.List();
-            Assert.Equal(expected.Keys.OrderBy(p => p), entries.Select(e => e.OriginalPath).OrderBy(p => p));
-            var restore = new QuarantineMaintenanceAction(store, authority, entries, false);
-            var restored = await restore.ExecuteAsync(Issue(authority, await restore.PreviewAsync(CancellationToken.None)), CancellationToken.None);
-            Assert.True(restored.Succeeded, string.Join("\n", restored.Errors));
-            foreach (var pair in expected) Assert.Equal(pair.Value, await File.ReadAllBytesAsync(pair.Key));
             Assert.Empty(store.List());
-            Assert.Equal(expected.Keys.OrderBy(p => p), Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories).OrderBy(p => p));
+            Assert.False(Directory.Exists(Path.Combine(root, "quarantine")));
+            Assert.Empty(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories));
         }
         finally { Directory.Delete(root, true); }
     }

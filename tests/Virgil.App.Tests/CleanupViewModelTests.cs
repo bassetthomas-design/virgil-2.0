@@ -229,7 +229,7 @@ public sealed class CleanupViewModelTests
         Assert.Contains("Volume estimé : 4 Ko", f.Vm.ReportText);
         Assert.Contains("Zones exécutées : 2", f.Vm.ReportText);
         Assert.Contains("Zones analysées : 4", f.Vm.ReportText);
-        Assert.Contains("Fichiers mis en quarantaine : 2", f.Vm.ReportText);
+        Assert.Contains("Fichiers supprimés définitivement : 2 (2 Ko)", f.Vm.ReportText);
         Assert.Equal(1, f.Persisted);
     }
 
@@ -280,10 +280,9 @@ public sealed class CleanupViewModelTests
         Assert.Contains("Taille totale : 2 Ko", f.Vm.ValidationMetrics);
         Assert.Contains("Nombre de fichiers : 2", f.Vm.ValidationMetrics);
         Assert.Contains("Éléments sensibles : " + (reinforced ? "2" : "0"), f.Vm.ValidationMetrics);
-        Assert.Equal(id == CleanupZoneId.RecycleBin ? "Effet"
-            : "Conservé 7 jours en quarantaine, puis effacement définitif proposé avec confirmation. Restauration vérifiée possible.", f.Vm.ValidationEffect);
+        Assert.Equal("Effet", f.Vm.ValidationEffect);
         Assert.Contains("Clés de registre en lecture seule", f.Vm.ValidationNotTouched);
-        Assert.Contains(id == CleanupZoneId.RecycleBin ? "irréversible" : "quarantaine uniquement", f.Vm.ValidationWarning);
+        Assert.Contains(id == CleanupZoneId.RecycleBin ? "irréversible" : "suppression définitive", f.Vm.ValidationWarning);
         Assert.StartsWith("Validation requise.", f.Messages.Last());
         f.Vm.CancelDecisionCommand.Execute(null);
         await pending;
@@ -645,10 +644,8 @@ public sealed class CleanupViewModelTests
             Assert.True(Authority.TryConsume(plan, CleanupActionPreviewFactory.Create(preview)).IsAccepted);
             Order.Add("Execute:" + preview.Definition.Id);
             Token = cancellationToken;
-            var recycle = preview.Definition.Id == CleanupZoneId.RecycleBin;
             return Handler?.Invoke(preview, cancellationToken) ?? Task.FromResult(new CleanupStepResult(preview.Definition, CleanupStepStatus.Completed,
-                recycle ? 1 : 0, recycle ? 1024 : 0, 0, ErrorFiles, TimeSpan.FromSeconds(1), Errors)
-                { QuarantinedFiles = recycle ? 0 : 1, QuarantinedBytes = recycle ? 0 : 1024 });
+                1, 1024, 0, ErrorFiles, TimeSpan.FromSeconds(1), Errors));
         }
         public async Task<CleanupSelectionResult> ExecuteSelectionAsync(IReadOnlyList<CleanupZonePreview> selection, ConfirmedPlan? plan,
             IProgress<CleanupProgress>? progress, CancellationToken cancellationToken)
@@ -658,14 +655,12 @@ public sealed class CleanupViewModelTests
             var steps = new List<CleanupStepResult>();
             foreach (var preview in selection)
             {
-                progress?.Report(new(preview.Definition.Id, "Mise en quarantaine", 10, preview.Definition.DisplayName, 1, 10));
-                progress?.Report(new(preview.Definition.Id, "Mise en quarantaine", 40, preview.Definition.DisplayName, 4, 10));
+                progress?.Report(new(preview.Definition.Id, "Suppression", 10, preview.Definition.DisplayName, 1, 10));
+                progress?.Report(new(preview.Definition.Id, "Suppression", 40, preview.Definition.DisplayName, 4, 10));
                 Order.Add("Execute:" + preview.Definition.Id);
                 Token = cancellationToken;
-                var recycle = preview.Definition.Id == CleanupZoneId.RecycleBin;
                 steps.Add(Handler is not null ? await Handler(preview, cancellationToken) : new CleanupStepResult(preview.Definition, CleanupStepStatus.Completed,
-                    recycle ? 1 : 0, recycle ? 1024 : 0, 0, ErrorFiles, TimeSpan.FromSeconds(1), Errors)
-                    { QuarantinedFiles = recycle ? 0 : 1, QuarantinedBytes = recycle ? 0 : 1024 });
+                    1, 1024, 0, ErrorFiles, TimeSpan.FromSeconds(1), Errors));
             }
             return new(steps, null);
         }

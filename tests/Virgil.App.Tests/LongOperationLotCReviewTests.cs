@@ -78,14 +78,14 @@ public sealed class LongOperationLotCReviewTests
     });
 
     [Theory, Trait("Category", "Windows")]
-    [InlineData(0, "0 fichiers en quarantaine")]
-    [InlineData(1, "1 fichier en quarantaine")]
-    [InlineData(2, "2 fichiers en quarantaine")]
-    public Task Quarantine_counts_use_correct_plural_in_final_summary_and_step(int count, string expected) => ThemeContrastTests.OnSta(async () =>
+    [InlineData(0, "0 fichiers supprimés définitivement")]
+    [InlineData(1, "1 fichier supprimé définitivement")]
+    [InlineData(2, "2 fichiers supprimés définitivement")]
+    public Task Deleted_counts_use_correct_plural_in_final_summary_and_step(int count, string expected) => ThemeContrastTests.OnSta(async () =>
     {
         var f = new CleanupViewModelTests.Fixture();
         f.Actions.Handler = (zone, _) => Task.FromResult(new Virgil.Contracts.CleanupStepResult(zone.Definition,
-            Virgil.Contracts.CleanupStepStatus.Completed, 0, 0, 0, 0, TimeSpan.Zero, []) { QuarantinedFiles = count });
+            Virgil.Contracts.CleanupStepStatus.Completed, count, 0, 0, 0, TimeSpan.Zero, []));
         await f.Analyze();
         var pending = f.Run();
         f.Vm.ExecuteDecisionCommand.Execute(null);

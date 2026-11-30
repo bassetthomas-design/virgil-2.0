@@ -28,7 +28,7 @@ public sealed class FakePcCleanupTests
         Assert.Equal(CleanupZoneId.SoftwareLeftovers, preview.Definition.Id);
         Assert.False(preview.Definition.NeedsReview);
         Assert.True(preview.Definition.IsExecutable);
-        Assert.Equal("Mise en quarantaine des fichiers uniquement.", preview.Definition.Effect);
+        Assert.Equal("Suppression définitive des fichiers uniquement.", preview.Definition.Effect);
         Assert.Contains(@"HKCU\SOFTWARE\OldTool", preview.Definition.RegistryKeys);
         Assert.All(preview.Candidates, c => Assert.True(c.IsEligible));
     }

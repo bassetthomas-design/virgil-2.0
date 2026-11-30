@@ -46,7 +46,7 @@ public sealed class LongOperationLotCWpfTests
     });
 
     [Fact]
-    public Task Cleanup_multi_zone_final_panel_preserves_quarantine_and_untouched_summary() => ThemeContrastTests.OnSta(async () =>
+    public Task Cleanup_multi_zone_final_panel_preserves_deletion_and_untouched_summary() => ThemeContrastTests.OnSta(async () =>
     {
         var f = new CleanupViewModelTests.Fixture();
         var first = CleanupSelectionTests.Preview(CleanupClassification.Cleanable);
@@ -60,8 +60,7 @@ public sealed class LongOperationLotCWpfTests
         f.Actions.Handler = async (zone, _) =>
         {
             if (zone.Definition.Id == first.Definition.Id) { entered.SetResult(); await finish.Task; }
-            return new CleanupStepResult(zone.Definition, CleanupStepStatus.Completed, 0, 0, 0, 0, TimeSpan.Zero, [])
-                { QuarantinedFiles = 1, QuarantinedBytes = 1024 };
+            return new CleanupStepResult(zone.Definition, CleanupStepStatus.Completed, 1, 1024, 0, 0, TimeSpan.Zero, []);
         };
         var pending = f.Run();
         Assert.Equal(2, f.Vm.Operation.Steps.Count);
@@ -81,7 +80,7 @@ public sealed class LongOperationLotCWpfTests
         Assert.Equal(f.Previews.Items.Select(zone => zone.Definition.DisplayName), f.Vm.Operation.Steps.Select(step => step.Title));
         Assert.All(f.Vm.Operation.Steps, step => Assert.Equal("Terminée", step.Status));
         Assert.True(f.Vm.Operation.IsVisible);
-        Assert.Contains("2 fichiers en quarantaine", f.Vm.Operation.FinalSummary);
+        Assert.Contains("2 fichiers supprimés définitivement", f.Vm.Operation.FinalSummary);
         Assert.Contains("Fichiers hors sélection et racines conservés", f.Vm.Operation.FinalSummary);
         Assert.NotEmpty(f.Vm.Operation.Commentary);
         await Capture(new OperationProgressPanel { DataContext = f.Vm.Operation }, "nettoyage-avancement.png");

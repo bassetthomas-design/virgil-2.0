@@ -39,9 +39,8 @@ public sealed class QuarantineTests
         var a = CleanupActionPreviewFactory.Create(source);
         var b = CleanupActionPreviewFactory.Create(changed);
         Assert.NotEqual(ActionPreviewHasher.Hash(a), ActionPreviewHasher.Hash(b));
-        Assert.Equal(Reversibility.Full, a.Reversibility);
-        Assert.Contains("7 jours", Assert.Single(a.Effects));
-        Assert.Contains("effacement définitif proposé avec confirmation", Assert.Single(a.Effects));
+        Assert.Equal(Reversibility.None, a.Reversibility);
+        Assert.Equal("Effet", Assert.Single(a.Effects));
         var previous = a with { Effects = ["Mise en quarantaine ; effacement définitif automatique après 7 jours. Restauration vérifiée possible pendant cette durée."] };
         Assert.NotEqual(ActionPreviewHasher.Hash(previous), ActionPreviewHasher.Hash(a));
         var action = new CleanupMaintenanceAction(new CleanupExecutionService(new Disk(), new ConfirmationService(new Clock())), changed);
@@ -180,7 +179,7 @@ public sealed class QuarantineTests
         var store = new Store(); var expired = Entry() with { ExpiresAtUtc = Now.AddDays(-1) };
         store.Entries.Add(expired);
         var authority = new ConfirmationService(new Clock());
-        var execution = new CleanupExecutionService(new Disk(), authority, quarantine: store);
+        var execution = new CleanupExecutionService(new Disk(), authority);
         var module = new CleanupMaintenanceModule(new CleanupAnalyzer(new Previews(Preview(Zone("zone"), "zone/old.tmp")),
             new CleanupStorageAnalyzer(Array.Empty<string>())), execution);
         await module.ScanAsync(CancellationToken.None);
@@ -193,21 +192,26 @@ public sealed class QuarantineTests
     [InlineData(CleanupClassification.AdvancedCleanable, false)]
     [InlineData(CleanupClassification.Cleanable, true)]
     [Trait("Category", "Windows")]
-    public async Task CleanupUsesQuarantinePortAndNeverDeleteEvenWhenMoveFails(CleanupClassification classification, bool fail)
+    public async Task CleanupDeletesDirectlyAndNeverTouchesExistingQuarantine(CleanupClassification classification, bool fail)
     {
-        using var sandbox = new Sandbox(); var disk = new Disk(); var store = new Store { FailMove = fail };
+        using var sandbox = new Sandbox(); var disk = new Disk { FailDelete = fail }; var store = new Store();
         var expired = Entry() with { QuarantinedAtUtc = Now.AddDays(-8), ExpiresAtUtc = Now.AddDays(-1) };
         store.Entries.Add(expired);
         var authority = new ConfirmationService(new Clock());
         var preview = Preview(sandbox.Zone with { Classification = classification }, sandbox.Path);
-        var result = await new CleanupExecutionService(disk, authority, () => Now, quarantine: store)
+        var result = await new CleanupExecutionService(disk, authority, () => Now)
             .ExecuteZoneAsync(preview, Issue(authority, CleanupActionPreviewFactory.Create(preview)), null, CancellationToken.None);
-        Assert.Equal(0, disk.Deletes); Assert.Equal(0, result.DeletedBytes); Assert.Equal(0, result.DeletedFiles);
-        Assert.Equal(fail ? 0 : 1, result.QuarantinedFiles); Assert.Equal(fail ? 1 : 0, result.ErrorFiles);
-        Assert.Contains("Move", store.Calls);
+        Assert.Equal(1, disk.Deletes);
+        Assert.Equal(fail ? 0 : 1, result.DeletedFiles);
+        Assert.Equal(fail ? 0 : 4, result.DeletedBytes);
+        Assert.Equal(0, result.QuarantinedFiles);
+        Assert.Equal(fail ? 1 : 0, result.ErrorFiles);
+        Assert.Empty(store.Calls);
         Assert.Contains(expired, store.Entries);
         Assert.DoesNotContain(store.Calls, call => call.StartsWith("Purge:", StringComparison.Ordinal));
-        if (fail) { Assert.True(File.Exists(sandbox.Path)); Assert.Contains("quarantaine impossible", Assert.Single(result.Errors)); }
+        Assert.Equal(fail, File.Exists(sandbox.Path));
+        if (fail)
+            Assert.Equal("Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : old.tmp.", Assert.Single(result.Errors));
     }
 
     [Fact]
@@ -323,7 +327,13 @@ public sealed class QuarantineTests
         public int Deletes { get; private set; }
         public IRecycleBinService RecycleBin { get; } = new Recycle();
         public CleanupFileState ReadFile(string path) => new(4, Now.AddDays(-2));
-        public void DeleteFile(string path) { Deletes++; throw new InvalidOperationException("Suppression interdite"); }
+        public bool FailDelete { get; init; }
+        public void DeleteFile(string path)
+        {
+            Deletes++;
+            if (FailDelete) throw new IOException();
+            File.Delete(path);
+        }
         public IReadOnlyList<string> GetDirectories(string path) => [];
         public bool HasEntries(string path) => true;
         public void DeleteEmptyDirectory(string path) => throw new InvalidOperationException("Dossier à conserver");
