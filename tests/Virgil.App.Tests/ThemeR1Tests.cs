@@ -256,9 +256,8 @@ public sealed class ThemeR1Tests(ITestOutputHelper output)
         if (file == "DiagnosticView.xaml")
         {
             Assert.Single(view.Descendants(Wpf + "Grid"), e => (string?)e.Attribute("Background") == "{DynamicResource App.OverlayScrimBrush}");
-            Assert.Equal(new[] { "Tous les constats", "Démarrage", "Signaux indisponibles — non mesurés ou lectures en échec",
-                "Processeur", "Mémoire", "Disques", "Réseau", "Carte graphique" },
-                view.Descendants(Wpf + "Expander").Select(e => (string?)e.Attribute("Header")));
+            Assert.Equal(new[] { "Tous les constats" }, view.Descendants(Wpf + "Expander").Select(e => (string?)e.Attribute("Header")));
+            Assert.Equal(new[] { "Processeur", "Mémoire", "Disques", "Réseau", "Carte graphique", "Démarrage", "Signaux indisponibles — non mesurés ou lectures en échec" }, Assert.Single(view.Descendants(Wpf + "TabControl")).Elements(Wpf + "TabItem").Select(e => (string?)e.Attribute("Header")));
         }
         else
         {
