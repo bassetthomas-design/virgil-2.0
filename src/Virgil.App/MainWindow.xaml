@@ -40,11 +40,9 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel>
                         <TextBlock Text="VIRGIL 2.0"
-                                   FontSize="26"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource App.TextPrimaryBrush}" />
+                                   Style="{StaticResource VirgilSubtitle}" />
                         <TextBlock Text="AGENT TACTIQUE SYSTÈME"
-                                   Style="{StaticResource VirgilHudSecondaryText}"
+                                   Style="{StaticResource VirgilCaption}"
                                    Margin="0,3,0,0" />
                     </StackPanel>
 
@@ -135,7 +133,9 @@
                                        Foreground="{DynamicResource App.TextPrimaryBrush}" />
                         </Border>
                     </StackPanel>
-                    <StackPanel x:Name="ReleasePanelHost" Grid.Row="1" Grid.ColumnSpan="2" />
+                    <Border Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource VirgilHudCard}" Margin="0,12,0,0">
+                        <StackPanel x:Name="ReleasePanelHost" />
+                    </Border>
                 </Grid>
             </Border>
 
@@ -157,7 +157,7 @@
                     <DockPanel LastChildFill="True">
                         <TextBlock DockPanel.Dock="Top"
                                    Text="NAVIGATION"
-                                   Style="{StaticResource VirgilHudSectionTitle}"
+                                   Style="{StaticResource VirgilCaption}"
                                    Margin="0,0,0,12" />
                         <ScrollViewer VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
@@ -172,40 +172,112 @@
                                         Click="Home_Click">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="18" />
+                                            <ColumnDefinition Width="28" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Rectangle Width="9" Height="9" Fill="{DynamicResource App.AccentBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Home}" />
                                         <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Home}" />
                                     </Grid>
                                 </Button>
                                 <Button x:Name="ScanNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Scan" Click="OpenScanProtocol_Click">
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Ellipse Width="10" Height="10" Stroke="{DynamicResource App.AccentBrush}" StrokeThickness="1" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Scan}" /></Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Scan}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Scan}" />
+                                    </Grid>
                                 </Button>
                                 <Button x:Name="CleanupNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Nettoyage" Click="Cleanup_Click">
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Path Data="M2,8 L8,2 L12,8 Z" Stroke="{DynamicResource App.AccentBrush}" Fill="Transparent" StrokeThickness="1" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Cleanup}" /></Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Cleanup}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Cleanup}" />
+                                    </Grid>
                                 </Button>
-                                <Button x:Name="DiagnosticNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Diagnostic" Click="Diagnostic_Click" Content="{DynamicResource Navigation.Diagnostic}"/>
+                                <Button x:Name="DiagnosticNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Diagnostic" Click="Diagnostic_Click">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Diagnostic}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Diagnostic}" />
+                                    </Grid>
+                                </Button>
                                 <Button x:Name="ResourcesNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Ressources" Click="Resources_Click">
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Rectangle Width="10" Height="6" Stroke="{DynamicResource App.AccentBrush}" Fill="Transparent" StrokeThickness="1" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Resources}" /></Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Resources}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Resources}" />
+                                    </Grid>
                                 </Button>
                                 <Button x:Name="ApplicationsNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Applications" Click="Applications_Click">
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Path Data="M2,2 H11 V11 H2 Z M5,5 H14 V14 H5 Z" Stroke="{DynamicResource App.AccentBrush}" Fill="Transparent" StrokeThickness="1" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Applications}" /></Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Applications}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Applications}" />
+                                    </Grid>
                                 </Button>
                                 <Button x:Name="UpdatesNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Mises à jour" Click="Updates_Click">
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Path Data="M8,1 L13,6 H10 V13 H6 V6 H3 Z" Stroke="{DynamicResource App.AccentBrush}" Fill="Transparent" StrokeThickness="1" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Updates}" /></Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Updates}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Updates}" />
+                                    </Grid>
                                 </Button>
                                 <Button x:Name="StartupNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Démarrage" Click="Startup_Click">
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Path Data="M8,2 V8 M4,5 A5,5 0 1 0 12,5" Stroke="{DynamicResource App.AccentBrush}" Fill="Transparent" StrokeThickness="1" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Startup}" /></Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Startup}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Startup}" />
+                                    </Grid>
                                 </Button>
                                 <Button x:Name="NetworkNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Réseau" Click="Network_Click">
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Path Data="M2,8 H6 M10,8 H14 M7,5 H9 V11 H7 Z" Stroke="{DynamicResource App.AccentBrush}" Fill="Transparent" StrokeThickness="1" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Network}" /></Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Network}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Network}" />
+                                    </Grid>
                                 </Button>
                                 <Button x:Name="InterventionsNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Réparation" Click="Interventions_Click">
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Path Data="M3,12 L12,3 M10,2 L13,5 M2,10 L5,13" Stroke="{DynamicResource App.AccentBrush}" Fill="Transparent" StrokeThickness="1" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Repair}" /></Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Repair}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Repair}" />
+                                    </Grid>
                                 </Button>
                                 <Button x:Name="ReportsNavButton" Style="{StaticResource VirgilNavButton}" AutomationProperties.Name="Rapports" Click="Reports_Click">
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Path Data="M3,2 H12 V14 H3 Z M5,5 H10 M5,8 H10 M5,11 H8" Stroke="{DynamicResource App.AccentBrush}" Fill="Transparent" StrokeThickness="1" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Reports}" /></Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.Reports}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Reports}" />
+                                    </Grid>
                                 </Button>
                             </StackPanel>
                         </ScrollViewer>
@@ -262,8 +334,8 @@
                                 <Button x:Name="MainScanButton"
                                         Content="SCAN COMPLET"
                                         Style="{StaticResource VirgilPrimaryButton}"
-                                        FontSize="15"
-                                        Padding="28,12"
+                                        Padding="24,10"
+                                        MinWidth="220"
                                         Margin="0,18,0,0"
                                         AutomationProperties.Name="Scan complet"
                                         Click="OpenScanProtocol_Click" />
@@ -290,36 +362,64 @@
                                     <Rectangle Style="{StaticResource VirgilSeparator}" />
                                     <TextBlock Grid.Row="1" Text="RAPPORT TACTIQUE" Style="{StaticResource VirgilHudSectionTitle}" />
                                     <Grid Grid.Row="2" Margin="0,10,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="1.1*" />
-                                            <ColumnDefinition Width="1.4*" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel>
-                                            <TextBlock Text="ÉTAT GLOBAL" Style="{StaticResource VirgilMicroLabel}" />
-                                            <TextBlock x:Name="GlobalStatusText" Text="EN ATTENTE" Style="{StaticResource VirgilHudSecondaryText}" Margin="0,3,0,8" />
-                                            <TextBlock Text="CPU" Style="{StaticResource VirgilMicroLabel}" />
-                                            <TextBlock x:Name="ReportCpuText" Text="EN ATTENTE" Style="{StaticResource VirgilHudSecondaryText}" Margin="0,3,0,8" />
-                                            <TextBlock Text="RAM" Style="{StaticResource VirgilMicroLabel}" />
-                                            <TextBlock x:Name="ReportRamText" Text="EN ATTENTE" Style="{StaticResource VirgilHudSecondaryText}" Margin="0,3,0,8" />
-                                            <TextBlock Text="DISQUE" Style="{StaticResource VirgilMicroLabel}" />
-                                            <TextBlock x:Name="ReportDiskText" Text="EN ATTENTE" Style="{StaticResource VirgilHudSecondaryText}" Margin="0,3,0,0" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Margin="18,0,0,0">
-                                            <TextBlock Text="NETTOYAGE POTENTIEL" Style="{StaticResource VirgilMicroLabel}" />
-                                            <TextBlock x:Name="ReportCleanupText" Text="NON ANALYSÉ" Style="{StaticResource VirgilHudSecondaryText}" Margin="0,3,0,8" />
-                                            <TextBlock Text="RECOMMANDATIONS" Style="{StaticResource VirgilMicroLabel}" />
-                                            <TextBlock x:Name="ReportRecommendationsText" Text="AUCUN SCAN" Style="{StaticResource VirgilHudSecondaryText}" Margin="0,3,0,8" />
-                                            <TextBlock Text="ERREURS" Style="{StaticResource VirgilMicroLabel}" />
-                                            <TextBlock x:Name="ReportErrorsText" Text="AUCUNE" Style="{StaticResource VirgilHudSecondaryText}" Margin="0,3,0,0" />
-                                        </StackPanel>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <UniformGrid Grid.Row="0" Columns="2">
+                                            <Border Style="{StaticResource VirgilHudCard}">
+                                                <StackPanel>
+                                                    <TextBlock Text="ÉTAT GLOBAL" Style="{StaticResource VirgilMicroLabel}" />
+                                                    <TextBlock x:Name="GlobalStatusText" Text="EN ATTENTE" Style="{StaticResource VirgilBodyStrong}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource VirgilHudCard}">
+                                                <StackPanel>
+                                                    <TextBlock Text="CPU" Style="{StaticResource VirgilMicroLabel}" />
+                                                    <TextBlock x:Name="ReportCpuText" Text="EN ATTENTE" Style="{StaticResource VirgilBodyStrong}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource VirgilHudCard}">
+                                                <StackPanel>
+                                                    <TextBlock Text="RAM" Style="{StaticResource VirgilMicroLabel}" />
+                                                    <TextBlock x:Name="ReportRamText" Text="EN ATTENTE" Style="{StaticResource VirgilBodyStrong}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource VirgilHudCard}">
+                                                <StackPanel>
+                                                    <TextBlock Text="DISQUE" Style="{StaticResource VirgilMicroLabel}" />
+                                                    <TextBlock x:Name="ReportDiskText" Text="EN ATTENTE" Style="{StaticResource VirgilBodyStrong}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+                                        <UniformGrid Grid.Row="1" Columns="3">
+                                            <Border Style="{StaticResource VirgilHudCard}">
+                                                <StackPanel>
+                                                    <TextBlock Text="NETTOYAGE POTENTIEL" Style="{StaticResource VirgilMicroLabel}" />
+                                                    <TextBlock x:Name="ReportCleanupText" Text="NON ANALYSÉ" Style="{StaticResource VirgilBodyStrong}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource VirgilHudCard}">
+                                                <StackPanel>
+                                                    <TextBlock Text="RECOMMANDATIONS" Style="{StaticResource VirgilMicroLabel}" />
+                                                    <TextBlock x:Name="ReportRecommendationsText" Text="AUCUN SCAN" Style="{StaticResource VirgilBodyStrong}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource VirgilHudCard}">
+                                                <StackPanel>
+                                                    <TextBlock Text="ERREURS" Style="{StaticResource VirgilMicroLabel}" />
+                                                    <TextBlock x:Name="ReportErrorsText" Text="AUCUNE" Style="{StaticResource VirgilBodyStrong}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
                                     </Grid>
                                     <Grid Grid.Row="3">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <controls:HomePrioritiesPanel x:Name="PrioritiesPanel" Grid.Column="0"/>
-                                        <controls:ConnectionSecurityPanel x:Name="ConnectionSecurityPanel" Grid.Column="1"/>
+                                        <controls:HomePrioritiesPanel x:Name="PrioritiesPanel" Grid.Column="0" Margin="0,12,6,0"/>
+                                        <controls:ConnectionSecurityPanel x:Name="ConnectionSecurityPanel" Grid.Column="1" Margin="6,12,0,0"/>
                                     </Grid>
                                 </Grid>
                             </ScrollViewer>
@@ -349,7 +449,7 @@
                                 Background="{DynamicResource App.SecondaryBackgroundBrush}"
                                 BorderBrush="{DynamicResource App.BorderBrush}"
                                 BorderThickness="1"
-                                CornerRadius="3"
+                                CornerRadius="{StaticResource App.CornerRadius.Control}"
                                 Padding="12"
                                 VerticalAlignment="Stretch"
                                 HorizontalAlignment="Stretch"
@@ -415,7 +515,7 @@
                     <Grid>
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                         <TextBlock Text="NETTOYAGE POTENTIEL" Style="{StaticResource VirgilMicroLabel}" />
-                        <TextBlock x:Name="CleanupValueText" FontSize="20" TextWrapping="Wrap" Grid.Row="1" Text="--" Style="{StaticResource VirgilHudMetric}" Margin="0,10,0,4" />
+                        <TextBlock x:Name="CleanupValueText" TextWrapping="Wrap" Grid.Row="1" Text="--" Style="{StaticResource VirgilSubtitle}" Margin="0,10,0,4" />
                         <TextBlock x:Name="CleanupDetailText" TextWrapping="Wrap" Grid.Row="2" Text="NON ANALYSÉ" Style="{StaticResource VirgilHudSecondaryText}" />
                     </Grid>
                 </Border>
@@ -431,7 +531,7 @@
         <Grid x:Name="ScanProtocolOverlay"
               Panel.ZIndex="20"
               Visibility="Collapsed"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -457,9 +557,7 @@
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="VIRGIL" Style="{StaticResource VirgilHudSectionTitle}" />
                         <TextBlock Text="SÉLECTION DU PROTOCOLE"
-                                   FontSize="22"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource App.TextPrimaryBrush}"
+                                   Style="{StaticResource VirgilSubtitle}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
                     <TextBlock Grid.Row="1"
@@ -498,7 +596,7 @@
         <Grid x:Name="ReportOverlay"
               Panel.ZIndex="30"
               Visibility="Collapsed"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -525,9 +623,7 @@
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="VIRGIL" Style="{StaticResource VirgilHudSectionTitle}" />
                         <TextBlock Text="DERNIER RAPPORT"
-                                   FontSize="22"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource App.TextPrimaryBrush}"
+                                   Style="{StaticResource VirgilSubtitle}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
                     <ScrollViewer Grid.Row="1"
@@ -538,8 +634,7 @@
                                   Focusable="False">
                         <StackPanel>
                             <TextBlock x:Name="ReportPopupSummaryText"
-                                       Style="{StaticResource VirgilHudSecondaryText}"
-                                       FontWeight="SemiBold"
+                                       Style="{StaticResource VirgilBodyStrong}"
                                        TextWrapping="Wrap" />
                             <Rectangle Style="{StaticResource VirgilSeparator}" Margin="0,12,0,12" />
                             <TextBlock x:Name="ReportPopupDetailsText"
