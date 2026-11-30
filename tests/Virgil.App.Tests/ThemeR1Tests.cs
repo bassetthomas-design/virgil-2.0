@@ -25,7 +25,7 @@ public sealed class ThemeR1Tests(ITestOutputHelper output)
         ["App.BorderActiveBrush"] = "#F7A04A",
         ["App.TextPrimaryBrush"] = "#FFFFFF",
         ["App.TextSecondaryBrush"] = "#C5C5C5",
-        ["App.TextDisabledBrush"] = "#7A7A7A",
+        ["App.TextDisabledBrush"] = "#A6A6A6",
         ["App.AccentBrush"] = "#F7A04A",
         ["App.AccentLightBrush"] = "#FFB86B",
         ["App.AccentSoftBrush"] = "#E8913A",

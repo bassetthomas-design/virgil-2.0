@@ -27,7 +27,7 @@
     <Color x:Key="VirgilColorAlert">#FF99A4</Color>
     <Color x:Key="VirgilColorTextPrimary">#FFFFFF</Color>
     <Color x:Key="VirgilColorTextSecondary">#C5C5C5</Color>
-    <Color x:Key="VirgilColorTextDisabled">#7A7A7A</Color>
+    <Color x:Key="VirgilColorTextDisabled">#A6A6A6</Color>
     <Color x:Key="VirgilColorSuccess">#6CCB5F</Color>
     <Color x:Key="VirgilColorWarning">#FCE100</Color>
     <Color x:Key="VirgilColorOnAccent">#1A1A1A</Color>
