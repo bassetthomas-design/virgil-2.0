@@ -384,7 +384,7 @@ public partial class CleanupViewModel : ObservableObject
         var startedAt = DateTimeOffset.Now;
         var results = new List<CleanupStepResult>();
         var sessionErrors = new List<string>();
-        const string invalidPhraseMessage = "Phrase de confirmation absente ou incorrecte : la Corbeille et les dossiers personnels n'ont pas été touchés.";
+        const string invalidPhraseMessage = "Phrase de confirmation absente ou incorrecte : les dossiers personnels n'ont pas été touchés.";
         string? confirmationMessage = null;
         try
         {
@@ -399,7 +399,7 @@ public partial class CleanupViewModel : ObservableObject
             ValidationNatureSummary = preview.Parameters["NatureSummary"];
             ValidationNotTouched = "Clés de registre en lecture seule. Fichiers hors sélection et racines conservés.";
             ValidationWarning = selected.Any(p => p.Definition.Id == CleanupZoneId.RecycleBin)
-                ? "Corbeille : suppression irréversible via l'API Windows, confirmation renforcée obligatoire." : "Fichiers : quarantaine uniquement.";
+                ? "Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION »." : "Fichiers : quarantaine uniquement.";
             RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
             CriticalConfirmationText = string.Empty;
             ExpectedCriticalConfirmation = RequiresCriticalConfirmation ? ConfirmationService.ExpectedCriticalText(preview) : string.Empty;

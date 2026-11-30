@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Windows;
 using System.Windows.Threading;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -10,6 +11,7 @@ namespace Virgil.App.Views;
 public partial class InterventionsView : UserControl
 {
     private readonly InterventionsViewModel _viewModel;
+    private bool _hasAppeared;
 
     public InterventionsView(InterventionsViewModel viewModel)
     {
@@ -21,6 +23,7 @@ public partial class InterventionsView : UserControl
         viewModel.ReturnHomeRequested += (_, args) => ReturnHomeRequested?.Invoke(this, args);
         viewModel.ReportPersisted += (_, args) => ReportPersisted?.Invoke(this, args);
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        IsVisibleChanged += OnIsVisibleChanged;
     }
 
     public event Action<string>? VirgilMessageRequested;
@@ -31,6 +34,14 @@ public partial class InterventionsView : UserControl
     public void FocusAnalyzeButton() => AnalyzeInterventionsButton.Focus();
     public void CancelActiveOperation() => _viewModel.CancelActiveOperation();
     public bool TryCloseOverlay() => _viewModel.TryCloseOverlay();
+
+    private async void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs args)
+    {
+        if (!IsVisible || _hasAppeared) return;
+        _hasAppeared = true;
+        if (_viewModel.CanLoadInitialCatalogue)
+            await _viewModel.AnalyzeCommand.ExecuteAsync(null);
+    }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {

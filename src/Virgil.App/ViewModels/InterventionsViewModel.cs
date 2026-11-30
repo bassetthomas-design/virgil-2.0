@@ -80,6 +80,7 @@ public partial class InterventionsViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsRunSelectionEnabled))]
     private bool isBusy;
     public bool IsIdle => !IsBusy;
+    internal bool CanLoadInitialCatalogue => _diagnostics.Count == 0 && _lastReport is null && !_operationInProgress;
     public bool IsRunSelectionEnabled => IsIdle && _selectionById.Values.Any(item => item.IsAvailable && item.IsSelected);
     [ObservableProperty] private bool isRunGuidedEnabled;
     [ObservableProperty] private bool isReportButtonEnabled;
@@ -246,10 +247,10 @@ public partial class InterventionsViewModel : ObservableObject
             RequestVirgilState(VirgilCoreState.Scanning, "INTERVENTIONS");
             VirgilMessageRequested?.Invoke("Diagnostic interventions lancé.\nAucune action exécutée.");
 
-            var diagnostics = await _diagnosticService
-                .DiagnoseAllAsync(_operationCancellation!.Token)
-                .WaitAsync(_operationCancellation.Token).ConfigureAwait(true);
-            _operationCancellation.Token.ThrowIfCancellationRequested();
+            var token = _operationCancellation!.Token;
+            var diagnostics = await Task.Run(() => _diagnosticService.DiagnoseAllAsync(token), token)
+                .WaitAsync(token).ConfigureAwait(true);
+            token.ThrowIfCancellationRequested();
             _diagnostics.Clear();
             _diagnostics.AddRange(diagnostics);
             RenderDiagnostics();

@@ -116,6 +116,10 @@
                             AutomationProperties.Name="Retour accueil"
                             Command="{Binding ReturnHomeCommand}" />
                 </WrapPanel>
+                <TextBlock x:Name="AdvancedRepairsHint"
+                           Style="{StaticResource VirgilHudSecondaryText}"
+                           TextWrapping="Wrap"
+                           Text="Réparations avancées (cache du Microsoft Store, vérification du disque au redémarrage, remise à zéro de Windows Update) : bouton « TOUTES LES RÉPARATIONS », puis bas des sections SYSTÈME et STOCKAGE." />
 
                 <Rectangle Style="{StaticResource VirgilSeparator}" />
 
