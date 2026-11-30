@@ -399,7 +399,7 @@ public partial class CleanupViewModel : ObservableObject
             ValidationNatureSummary = preview.Parameters["NatureSummary"];
             ValidationNotTouched = "Clés de registre en lecture seule. Fichiers hors sélection et racines conservés.";
             ValidationWarning = selected.Any(p => p.Definition.Id == CleanupZoneId.RecycleBin)
-                ? "Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION »." : "Fichiers : quarantaine uniquement.";
+                ? "Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION »." : "Fichiers : suppression définitive, aucune restauration possible.";
             RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
             CriticalConfirmationText = string.Empty;
             ExpectedCriticalConfirmation = RequiresCriticalConfirmation ? ConfirmationService.ExpectedCriticalText(preview) : string.Empty;
@@ -490,7 +490,7 @@ public partial class CleanupViewModel : ObservableObject
             CompleteSessionState(_lastReport);
             foreach (var result in _lastReport.Results)
                 Operation.SetStep(result.Zone.Id.ToString(), result.Zone.DisplayName, CleanupResultStatus(result.Status),
-                    $"{FileCount(result.QuarantinedFiles)} en quarantaine ; {result.SkippedFiles + result.ErrorFiles} non traités.");
+                    $"{CleanupDeletionSummary.Files(result.DeletedFiles)} ; {result.SkippedFiles + result.ErrorFiles} non traités.");
             foreach (var zone in selected.Where(zone => !_lastReport.Results.Any(result => result.Zone.Id == zone.Definition.Id)))
                 Operation.SetStep(zone.Definition.Id.ToString(), zone.Definition.DisplayName, "Non lancée", "Aucun résultat confirmé pour cette zone.");
             StatusText = (IsCancellationReport(_lastReport) ? "Nettoyage interrompu." : (HasBlockingFailure(_lastReport) || _lastReport.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Failed)) ? "Nettoyage terminé avec erreurs." : "Nettoyage terminé.")
@@ -593,7 +593,7 @@ public partial class CleanupViewModel : ObservableObject
             foreach (var item in Operation.Steps.Where(item => item.Key != id.ToString() && item.Status == "En cours"))
                 item.Status = "Terminée";
             Operation.SetStep(id.ToString(), title, "En cours", progress.TotalFiles > 0
-                ? $"{progress.ProcessedFiles}/{progress.TotalFiles} fichiers ; {progress.DeletedFiles} en quarantaine, {progress.SkippedFiles + progress.ErrorFiles} ignorés."
+                ? $"{progress.ProcessedFiles}/{progress.TotalFiles} fichiers ; {CleanupDeletionSummary.Files(progress.DeletedFiles)}, {progress.SkippedFiles + progress.ErrorFiles} ignorés."
                 : progress.Message);
         });
         return new CleanupProgressAdapter(operation, steps);
@@ -626,7 +626,7 @@ public partial class CleanupViewModel : ObservableObject
         {
             steps.Report(progress);
             var message = progress.TotalFiles > 0
-                ? $"{progress.Message} : {progress.ProcessedFiles}/{progress.TotalFiles} fichiers — {progress.DeletedFiles} mis en quarantaine, {FormatBytes(progress.DeletedBytes)} en quarantaine, {progress.SkippedFiles + progress.ErrorFiles} ignorés"
+                ? $"{progress.Message} : {progress.ProcessedFiles}/{progress.TotalFiles} fichiers — {CleanupDeletionSummary.Files(progress.DeletedFiles)}, {FormatBytes(progress.DeletedBytes)} libérés, {progress.SkippedFiles + progress.ErrorFiles} ignorés"
                 : progress.Percent.HasValue ? $"{progress.Step} — {progress.Percent.Value}%" : progress.Step;
             target.Report(new OperationProgress(progress.Step, progress.ProcessedFiles, progress.TotalFiles, progress.Percent, message));
         }
@@ -808,8 +808,8 @@ public partial class CleanupViewModel : ObservableObject
         }
 
         var recycleSummary = report.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Completed)
-            ? $"\nCorbeille vidée et vérifiée : {FormatBytes(report.DeletedBytes)} libérés." : "";
-        VirgilMessageRequested?.Invoke($"Nettoyage terminé.\n{string.Join("\n", report.Results.Where(r => r.QuarantinedFiles > 0).Select(r => r.QuarantineSummary))}{recycleSummary}\nRapport disponible.");
+            ? $"\nCorbeille vidée et vérifiée : {FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés." : "";
+        VirgilMessageRequested?.Invoke($"Nettoyage terminé.\n{string.Join("\n", report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin && r.DeletedFiles > 0).Select(CleanupDeletionSummary.Zone))}{recycleSummary}\nRapport disponible.");
     }
 
     private void AnnounceZoneResult(CleanupStepResult result)
@@ -822,12 +822,12 @@ public partial class CleanupViewModel : ObservableObject
 
         VirgilMessageRequested?.Invoke(result.Zone.Id == CleanupZoneId.RecycleBin
             ? $"Corbeille : {FormatBytes(result.DeletedBytes)} libérés."
-            : $"{result.QuarantineSummary}.\n{result.ErrorFiles} fichiers non traités.");
+            : $"{CleanupDeletionSummary.Zone(result)}.\n{result.ErrorFiles} fichiers non traités.");
     }
 
     private void CompleteSessionState(CleanupSessionReport report)
     {
-        StatusText = $"Rapport prêt : {FileCount(report.QuarantinedFiles)} en quarantaine ({FormatBytes(report.QuarantinedBytes)}), corbeille : {FormatBytes(report.DeletedBytes)} libérés.";
+        StatusText = $"Rapport prêt : {CleanupDeletionSummary.Files(CleanupDeletionSummary.FileCount(report))} ({FormatBytes(CleanupDeletionSummary.FileBytes(report))} libérés), corbeille : {FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés.";
 
         if (IsCancellationReport(report))
         {
@@ -882,9 +882,9 @@ public partial class CleanupViewModel : ObservableObject
         builder.AppendLine($"Zones exécutées : {CountExecutedZones(report)}");
         builder.AppendLine($"Zones passées : {report.SkippedZones}");
         builder.AppendLine($"Annulation : {(IsCancellationReport(report) ? "oui" : "non")}");
-        builder.AppendLine($"Fichiers mis en quarantaine : {report.QuarantinedFiles} ({FormatBytes(report.QuarantinedBytes)})");
-        foreach (var step in report.Results.Where(r => r.QuarantinedFiles > 0)) builder.AppendLine(step.QuarantineSummary);
-        builder.AppendLine($"Fichiers supprimés de la corbeille : {report.DeletedFiles}");
+        builder.AppendLine($"Fichiers supprimés définitivement : {CleanupDeletionSummary.FileCount(report)} ({FormatBytes(CleanupDeletionSummary.FileBytes(report))})");
+        foreach (var step in report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin && r.DeletedFiles > 0)) builder.AppendLine(CleanupDeletionSummary.Zone(step));
+        builder.AppendLine($"Fichiers supprimés de la corbeille : {CleanupDeletionSummary.RecycleCount(report)}");
         builder.AppendLine($"Volume libéré : {FormatBytes(report.DeletedBytes)}");
         builder.AppendLine($"Volume estimé : {FormatBytes(report.EstimatedBytes)}");
         builder.AppendLine($"Éléments à revoir : {report.ReviewItems} - {FormatBytes(report.ReviewBytes)}");
@@ -905,7 +905,7 @@ public partial class CleanupViewModel : ObservableObject
                 ? result.Status == CleanupStepStatus.Completed
                     ? $"  Corbeille vidée et vérifiée : {result.DeletedFiles} élément(s) - {FormatBytes(result.DeletedBytes)}"
                     : $"  Corbeille : {result.DeletedFiles} - {FormatBytes(result.DeletedBytes)}"
-                : result.QuarantineSummary);
+                : CleanupDeletionSummary.Zone(result));
             builder.AppendLine($"  Ignorés : {result.SkippedFiles} - Erreurs : {result.ErrorFiles}");
 
             foreach (var error in result.Errors.Take(3))
@@ -943,7 +943,6 @@ public partial class CleanupViewModel : ObservableObject
             CleanupStepStatus.Failed);
     }
 
-    private static string FileCount(int count) => $"{count} {(count == 1 ? "fichier" : "fichiers")}";
 
     private static bool IsCancellationReport(CleanupSessionReport report)
     {

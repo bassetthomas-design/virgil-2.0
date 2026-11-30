@@ -270,7 +270,7 @@
                     <Expander Header="Quarantaine">
                         <Grid Margin="12">
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <TextBlock Text="Restauration vérifiée pendant la rétention. Aucun espace libéré avant la purge." TextWrapping="Wrap" />
+                            <TextBlock Text="Anciens éléments mis en quarantaine par les versions précédentes de Virgil. Le Nettoyage supprime désormais directement et n'y ajoute plus rien : restaurez-les ou videz la quarantaine pour libérer l'espace." TextWrapping="Wrap" />
                             <ListBox Grid.Row="1" ItemsSource="{Binding QuarantineItems}" MaxHeight="240"
                                      Background="{DynamicResource App.BackgroundBrush}" BorderThickness="0" Foreground="{DynamicResource App.TextPrimaryBrush}" HorizontalContentAlignment="Stretch"
                                      ScrollViewer.CanContentScroll="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled"

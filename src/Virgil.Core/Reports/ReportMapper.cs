@@ -1,5 +1,6 @@
 using System.Text;
 using Virgil.Core.Scanning;
+using Virgil.Core.Cleanup;
 using Virgil.Contracts;
 
 namespace Virgil.Core.Reports;
@@ -74,7 +75,7 @@ public static class ReportMapper
                 Name = result.Zone.DisplayName,
                 Status = MapCleanupStatus(result.Status),
                 Risk = result.Zone.RiskLevel.ToString(),
-                Result = result.Zone.Id == CleanupZoneId.RecycleBin ? $"{result.DeletedFiles} fichier(s), {ScanRules.FormatBytes(result.DeletedBytes)} libérés, {result.SkippedFiles} ignorés." : result.QuarantineSummary,
+                Result = result.Zone.Id == CleanupZoneId.RecycleBin ? $"{result.DeletedFiles} fichier(s), {ScanRules.FormatBytes(result.DeletedBytes)} libérés, {result.SkippedFiles} ignorés." : CleanupDeletionSummary.Zone(result) + ".",
                 ReadableError = result.Errors.FirstOrDefault(),
                 TechnicalDetails = $"Durée : {result.Duration}. Fichiers en erreur : {result.ErrorFiles}. Racine : {result.Zone.RootPath}"
             })
@@ -95,13 +96,13 @@ public static class ReportMapper
         return Base(
             ReportKind.Cleanup,
             "Rapport nettoyage",
-            $"{report.QuarantinedFiles} fichiers mis en quarantaine ({ScanRules.FormatBytes(report.QuarantinedBytes)}). Corbeille : {ScanRules.FormatBytes(report.DeletedBytes)} libérés.",
+            $"{CleanupDeletionSummary.Files(CleanupDeletionSummary.FileCount(report))} ({ScanRules.FormatBytes(CleanupDeletionSummary.FileBytes(report))} libérés). Corbeille : {ScanRules.FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés.",
             severity == ReportSeverity.Success ? "Terminé" : "Terminé avec avertissements",
             severity,
             "Nettoyage",
             report.FinishedAt,
             report.Duration,
-            $"Zones analysées : {analyzedZones}\nZones exécutées : {executed.Count}\nZones passées : {skipped.Count}\nZones avancées refusées : {report.AdvancedRefused}\nEspace estimé : {ScanRules.FormatBytes(report.EstimatedBytes)}\nQuarantaine : {ScanRules.FormatBytes(report.QuarantinedBytes)}\n{string.Join("; ", report.Results.Where(r => r.QuarantinedFiles > 0).Select(r => r.QuarantineSummary))}\nCorbeille — espace libéré : {ScanRules.FormatBytes(report.DeletedBytes)}\nÉléments à revoir : {report.ReviewItems} ({ScanRules.FormatBytes(report.ReviewBytes)})\nÉléments protégés : {report.ProtectedItems}\nFichiers ignorés ou verrouillés : {report.LockedFilesIgnored}\nAucun fichier personnel supprimé automatiquement.",
+            $"Zones analysées : {analyzedZones}\nZones exécutées : {executed.Count}\nZones passées : {skipped.Count}\nZones avancées refusées : {report.AdvancedRefused}\nEspace estimé : {ScanRules.FormatBytes(report.EstimatedBytes)}\nSuppression définitive : {ScanRules.FormatBytes(CleanupDeletionSummary.FileBytes(report))}\n{string.Join("; ", report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin && r.DeletedFiles > 0).Select(CleanupDeletionSummary.Zone))}\nCorbeille — espace libéré : {ScanRules.FormatBytes(CleanupDeletionSummary.RecycleBytes(report))}\nÉléments à revoir : {report.ReviewItems} ({ScanRules.FormatBytes(report.ReviewBytes)})\nÉléments protégés : {report.ProtectedItems}\nFichiers ignorés ou verrouillés : {report.LockedFilesIgnored}\nAucun fichier personnel supprimé automatiquement.",
             $"Début : {report.StartedAt:O}\nFin : {report.FinishedAt:O}\nDurée : {report.Duration}\nPoints de réanalyse ignorés : {report.ReparsePointsIgnored}\nChemins refusés : {string.Join(" | ", report.RefusedPaths)}\nRéparations proposées : {string.Join(" | ", report.PermissionRepairsProposed)}\nRéparations exécutées : {string.Join(" | ", report.PermissionRepairsExecuted)}",
             "CleanupExecutionService") with
         {

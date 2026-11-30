@@ -20,7 +20,6 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
 
     private readonly PersonalFolderPolicy? _personal;
     private readonly ICleanupDisk _disk;
-    private readonly IQuarantineStore? _quarantine;
 
     public CleanupExecutionService(
         ICleanupDisk disk,
@@ -28,11 +27,10 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
         Func<DateTimeOffset>? now = null,
         IRecycleBinService? recycleBinService = null,
         CleanupSafetyClassifier? safetyClassifier = null,
-        IQuarantineStore? quarantine = null, PersonalFolderPolicy? personal = null)
+        PersonalFolderPolicy? personal = null)
     {
         _disk = disk;
         _personal = personal;
-        _quarantine = quarantine;
         _gate = gate;
         _now = now ?? (() => DateTimeOffset.Now);
         _recycleBinService = recycleBinService ?? disk.RecycleBin;
@@ -186,7 +184,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
         }
 
         var eligible = preview.Candidates.Where(candidate => candidate.IsEligible).ToList();
-        Report(progress, preview.Definition.Id, "Mise en quarantaine", 0, eligible.Count, preview.Definition.DisplayName);
+        Report(progress, preview.Definition.Id, "Suppression", 0, eligible.Count, preview.Definition.DisplayName);
 
         for (var index = 0; index < eligible.Count; index++)
         {
@@ -198,7 +196,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             }
 
             var candidate = eligible[index];
-            var result = TryDeleteCandidate(preview.Definition, candidate, preview.QuarantineRetentionDays);
+            var result = TryDeleteCandidate(preview.Definition, candidate);
             deletedFiles += result.Deleted ? 1 : 0;
             deletedBytes += result.Deleted ? result.Bytes : 0;
             skippedFiles += result.Skipped ? 1 : 0;
@@ -212,7 +210,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             Report(
                 progress,
                 preview.Definition.Id,
-                "Mise en quarantaine",
+                "Suppression",
                 index + 1,
                 eligible.Count,
                 preview.Definition.DisplayName,
@@ -222,7 +220,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
                 errorFiles);
         }
 
-        // Conserver les dossiers pour permettre une restauration à leur emplacement exact.
+        // Les dossiers sont conservés : seuls les fichiers éligibles sont supprimés.
         stopwatch.Stop();
 
         if (status != CleanupStepStatus.Cancelled)
@@ -245,21 +243,17 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
         return new CleanupStepResult(
             preview.Definition,
             status,
-            0,
-            0,
+            deletedFiles,
+            deletedBytes,
             skippedFiles,
             errorFiles,
             stopwatch.Elapsed,
-            errors.Distinct(StringComparer.OrdinalIgnoreCase).ToList())
-        {
-            QuarantinedFiles = deletedFiles, QuarantinedBytes = deletedBytes,
-            QuarantineRetentionDays = preview.QuarantineRetentionDays
-        };
+            errors.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
     }
 
     private CandidateDeleteResult TryDeleteCandidate(
         CleanupZoneDefinition zone,
-        CleanupCandidate candidate, int retentionDays)
+        CleanupCandidate candidate)
     {
         if (zone.RemnantZones.Count > 0)
         {
@@ -285,20 +279,19 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             return CandidateDeleteResult.SkippedFile(reason);
         }
 
-        if (!IsStillEligible(fullPath, zone, out _, out reason))
+        if (!IsStillEligible(fullPath, zone, out var bytes, out reason))
         {
             return CandidateDeleteResult.SkippedFile(reason);
         }
 
         try
         {
-            if (_quarantine is null) throw new InvalidOperationException("Stockage de quarantaine indisponible.");
-            var entry = _quarantine.MoveToQuarantine(fullPath, zone, _now(), retentionDays);
-            return CandidateDeleteResult.DeletedFile(entry.SizeBytes);
+            _disk.DeleteFile(fullPath);
+            return CandidateDeleteResult.DeletedFile(bytes);
         }
         catch
         {
-            return CandidateDeleteResult.FailedFile($"Mise en quarantaine impossible (volume, verrou ou droits) : {candidate.LogicalPath}.");
+            return CandidateDeleteResult.FailedFile($"Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : {candidate.LogicalPath}.");
         }
     }
 

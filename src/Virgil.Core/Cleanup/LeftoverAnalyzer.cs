@@ -36,7 +36,7 @@ public sealed class LeftoverAnalyzer
                 var zone = new CleanupZoneDefinition(CleanupZoneId.SoftwareLeftovers,
                     $"{c.Name}{(uncertain ? " — Reste possible — à vérifier" : " (désinstallé)")} : {total} octets, {count} fichiers, {keys.Length} clés de registre, dernière utilisation : {last?.ToString("u") ?? "inconnue"}",
                     "Suppression des clés de registre : lot ultérieur (sauvegarde et point de restauration)", c.Path, TimeSpan.Zero,
-                    CleanupRiskLevel.Medium, "Vérifiez l'identification du logiciel avant toute sélection.", "Mise en quarantaine des fichiers uniquement.", "Clés de registre : lecture seule.", 500)
+                    CleanupRiskLevel.Medium, "Vérifiez l'identification du logiciel avant toute sélection.", "Suppression définitive des fichiers uniquement.", "Clés de registre : lecture seule.", 500)
                 {
                     Classification = CleanupClassification.AdvancedCleanable, RequiresReinforcedConfirmation = true,
                     IsExecutable = validRoot && files.Length > 0, NeedsReview = uncertain, SoftwareName = group.First().Name,

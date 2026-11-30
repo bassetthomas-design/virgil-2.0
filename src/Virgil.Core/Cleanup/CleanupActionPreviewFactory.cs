@@ -10,7 +10,7 @@ public static class CleanupActionPreviewFactory
     public static ActionPreview Create(CleanupZonePreview preview)
     {
         var definition = preview.Definition;
-        var quarantine = definition.Id != CleanupZoneId.RecycleBin;
+        var files = definition.Id != CleanupZoneId.RecycleBin;
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["ZoneId"] = definition.Id.ToString(),
@@ -47,14 +47,14 @@ public static class CleanupActionPreviewFactory
         var risk = definition.RiskLevel.ToRiskLevel();
         if (definition.RequiresReinforcedConfirmation && risk < RiskLevel.Sensitive)
             risk = RiskLevel.Sensitive;
-        if (quarantine && (definition.IsPersonalFolder || eligible.Any(c => c.IsPersonalFolder))) risk = RiskLevel.Critical;
+        if (files && (definition.IsPersonalFolder || eligible.Any(c => c.IsPersonalFolder))) risk = RiskLevel.Critical;
         var id = "cleanup.zone." + definition.Id.ToString().ToLowerInvariant();
         if (definition.Id is CleanupZoneId.OldDownloads or CleanupZoneId.SoftwareLeftovers)
             id += "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
                 definition.RootPath + "\n" + string.Join("\n", eligible.Select(c => c.FullPath)))));
         return new ActionPreview(id,
             (definition.IsPersonalFolder ? "Dossier personnel — " : "") + definition.DisplayName, risk, eligible.Select(candidate => candidate.FullPath).ToArray(),
-            parameters, quarantine ? [$"Conservé {preview.QuarantineRetentionDays} jours en quarantaine, puis effacement définitif proposé avec confirmation. Restauration vérifiée possible."] : [definition.Effect],
-            definition.RequiresElevation, false, quarantine ? Reversibility.Full : Reversibility.None, []);
+            parameters, [definition.Effect],
+            definition.RequiresElevation, false, Reversibility.None, []);
     }
 }
