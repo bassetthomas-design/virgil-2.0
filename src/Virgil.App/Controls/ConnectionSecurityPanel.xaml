@@ -1,6 +1,8 @@
 <UserControl x:Class="Virgil.App.Controls.ConnectionSecurityPanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Style="{DynamicResource VirgilCardHost}"
+             Padding="0,0,16,16">
     <StackPanel AutomationProperties.AutomationId="ConnectionSecurityPanel" Margin="18,16,0,0">
         <StackPanel.Resources>
             <Style x:Key="ConnectionStatusTextStyle" TargetType="TextBlock">
