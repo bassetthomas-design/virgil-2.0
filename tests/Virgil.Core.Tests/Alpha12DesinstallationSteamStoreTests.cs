@@ -63,6 +63,9 @@ public sealed class Alpha12DesinstallationSteamStoreTests
         Assert.Equal(store.StorePackageFullName, merged.StorePackageFullName);
         Assert.Equal(store.Publisher, merged.Publisher);
         Assert.Equal(winget.WingetId, merged.WingetId);
+        Assert.Equal(ApplicationInventorySource.Store, merged.Source);
+        var classified = new ApplicationRiskClassifier().Classify(merged);
+        Assert.True(classified.CanUninstall, classified.RiskReason);
     }
 
     [Theory]

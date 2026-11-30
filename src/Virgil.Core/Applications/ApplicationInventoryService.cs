@@ -129,7 +129,8 @@ public sealed class ApplicationInventoryService : IApplicationInventoryService
             MsiProductCode = First(existing.MsiProductCode, next.MsiProductCode),
             WingetId = First(existing.WingetId, next.WingetId),
             StorePackageFullName = store?.StorePackageFullName ?? First(existing.StorePackageFullName, next.StorePackageFullName),
-            Source = existing.Source == ApplicationInventorySource.Unknown ? next.Source : existing.Source,
+            Source = store is not null && storeSettings ? store.Source
+                : existing.Source == ApplicationInventorySource.Unknown ? next.Source : existing.Source,
             Sources = sources,
             Architecture = existing.Architecture == ApplicationArchitecture.Unknown ? next.Architecture : existing.Architecture,
             UninstallKind = store is not null ? ApplicationUninstallKind.StorePackage
