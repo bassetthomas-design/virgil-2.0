@@ -124,7 +124,8 @@ public sealed class CleanupScanTransitionTests
         preview = preview with { Candidates = [new(id, Path.Combine(preview.Definition.RootPath, "old.tmp"),
             "old.tmp", 10, preview.GeneratedAt, true, null)] };
         preview = new PersonalFolderPolicy(new EmptyCleanupSource()).Apply(preview with
-        { Definition = preview.Definition with { Id = id, IsPersonalFolder = id == CleanupZoneId.SoftwareLeftovers } });
+        { Definition = preview.Definition with { Id = id, IsPersonalFolder = id == CleanupZoneId.SoftwareLeftovers,
+            RequiresReinforcedConfirmation = id == CleanupZoneId.RecycleBin || preview.Definition.RequiresReinforcedConfirmation } });
         fixture.Previews.Items = [preview];
         await fixture.Analyze();
         var row = Assert.Single(fixture.Vm.Groups.SelectMany(g => g.Rows));
@@ -134,12 +135,20 @@ public sealed class CleanupScanTransitionTests
         {
             var pending = fixture.Run();
             Assert.True(fixture.Vm.IsValidationOpen);
-            Assert.True(fixture.Vm.RequiresCriticalConfirmation);
-            Assert.NotEmpty(fixture.Vm.ExpectedCriticalConfirmation);
+            if (id == CleanupZoneId.RecycleBin)
+            {
+                Assert.False(fixture.Vm.RequiresCriticalConfirmation);
+                Assert.Empty(fixture.Vm.ExpectedCriticalConfirmation);
+            }
+            else
+            {
+                Assert.True(fixture.Vm.RequiresCriticalConfirmation);
+                Assert.NotEmpty(fixture.Vm.ExpectedCriticalConfirmation);
+            }
             fixture.Vm.CriticalConfirmationText = consent == "exact" ? fixture.Vm.ExpectedCriticalConfirmation : consent;
             fixture.Vm.ExecuteDecisionCommand.Execute(null);
             await pending;
-            Assert.Equal(new[] { (consent == "exact" ? "Execute:" : "Cancel:") + id }, fixture.Actions.Order);
+            Assert.Equal(new[] { (id == CleanupZoneId.RecycleBin || consent == "exact" ? "Execute:" : "Cancel:") + id }, fixture.Actions.Order);
             fixture.Vm.CloseReportCommand.Execute(null);
             fixture.Actions.Order.Clear();
         }

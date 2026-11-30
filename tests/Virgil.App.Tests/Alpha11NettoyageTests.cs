@@ -8,24 +8,22 @@ namespace Virgil.Tests;
 [Trait("Category", "Windows")]
 public sealed class Alpha11NettoyageTests
 {
-    private const string Message = "Phrase de confirmation absente ou incorrecte : la Corbeille et les dossiers personnels n'ont pas été touchés.";
-
     [Theory]
     [InlineData("")]
     [InlineData("oui")]
-    public async Task Phrase_refusee_annule_la_corbeille_et_nettoie_la_zone_temporaire(string phrase)
+    public async Task Corbeille_et_zone_temporaire_executees_sans_phrase(string phrase)
     {
         var f = CreateFixture(DateTimeOffset.UtcNow);
         await ConfirmSelection(f, phrase);
-        Assert.Equal(new[] { "Cancel:RecycleBin", "Execute:UserTemporaryFiles" }, f.Actions.Order);
-        Assert.Equal(2, f.Confirmation.Calls);
-        Assert.Contains(Message, f.Vm.StatusText);
-        Assert.Contains(Message, f.Vm.ReportText);
-        Assert.Contains(f.Messages, message => message.Contains(Message, StringComparison.Ordinal));
+        Assert.Equal(new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" }, f.Actions.Order);
+        Assert.Equal(1, f.Confirmation.Calls);
+        Assert.Contains("Nettoyage terminé.", f.Vm.StatusText);
+        Assert.Contains("Corbeille", f.Vm.ReportText);
+        Assert.Contains(f.Messages, message => message.StartsWith("Nettoyage terminé.", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task Phrase_exacte_et_phrase_refusee_appliquent_des_selections_distinctes()
+    public async Task Le_texte_saisi_est_sans_effet_sur_la_selection_corbeille()
     {
         var exact = CreateFixture(DateTimeOffset.UtcNow);
         await ConfirmSelection(exact, null);
@@ -33,7 +31,7 @@ public sealed class Alpha11NettoyageTests
 
         var refused = CreateFixture(DateTimeOffset.UtcNow);
         await ConfirmSelection(refused, "");
-        Assert.Equal(new[] { "Cancel:RecycleBin", "Execute:UserTemporaryFiles" }, refused.Actions.Order);
+        Assert.Equal(new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" }, refused.Actions.Order);
     }
 
     [Fact]

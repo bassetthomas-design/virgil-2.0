@@ -47,7 +47,7 @@ public static class CleanupActionPreviewFactory
         var risk = definition.RiskLevel.ToRiskLevel();
         if (definition.RequiresReinforcedConfirmation && risk < RiskLevel.Sensitive)
             risk = RiskLevel.Sensitive;
-        if (definition.IsPersonalFolder || eligible.Any(c => c.IsPersonalFolder)) risk = RiskLevel.Critical;
+        if (quarantine && (definition.IsPersonalFolder || eligible.Any(c => c.IsPersonalFolder))) risk = RiskLevel.Critical;
         var id = "cleanup.zone." + definition.Id.ToString().ToLowerInvariant();
         if (definition.Id is CleanupZoneId.OldDownloads or CleanupZoneId.SoftwareLeftovers)
             id += "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(

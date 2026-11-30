@@ -131,7 +131,7 @@ public sealed class ApplicationUninstallService
             .LaunchAsync(executable, arguments, useShellExecute: true, CancellationToken.None)
             .ConfigureAwait(false);
 
-        var exitMessage = UninstallExitMessage(launch.ExitCode);
+        var exitMessage = UninstallExitMessage(plan.Method, launch.ExitCode);
         Report(progress, 3, 5, 55, "assistant officiel", "Suivre l'assistant officiel si une fenêtre s'ouvre.");
         Report(progress, 4, 5, 78, "restes", "Analyse lecture seule des restes.");
         var remnants = cancellationToken.IsCancellationRequested
@@ -196,10 +196,11 @@ public sealed class ApplicationUninstallService
                 if (cancellationToken.IsCancellationRequested) break;
                 var launch = await _launcher.LaunchAsync(plan.Validation.Executable!, plan.Validation.Arguments,
                     useShellExecute: true, CancellationToken.None).ConfigureAwait(false);
-                var remnants = !cancellationToken.IsCancellationRequested && launch.Started && launch.ExitCode is 0 or 3010
+                var remnants = !cancellationToken.IsCancellationRequested && launch.Started &&
+                    (launch.ExitCode == 0 || (launch.ExitCode == 3010 && plan.Method != ApplicationUninstallKind.StorePackage))
                     ? await _remnantScanner.ScanAsync(plan.Application, cancellationToken).ConfigureAwait(false)
                     : new ApplicationRemnantScanReport { Application = plan.Application };
-                var exitMessage = UninstallExitMessage(launch.ExitCode);
+                var exitMessage = UninstallExitMessage(plan.Method, launch.ExitCode);
                 results.Add(new ApplicationUninstallResult
                 {
                     Application = plan.Application, Method = plan.Method, WasLaunched = launch.Started,
@@ -250,10 +251,13 @@ public sealed class ApplicationUninstallService
         });
     }
 
-    private static string? UninstallExitMessage(int? exitCode) => exitCode switch
+    private static string? UninstallExitMessage(ApplicationUninstallKind method, int? exitCode) => exitCode switch
     {
-        null or 0 or 3010 => null,
+        null or 0 => null,
         1602 or 1223 => $"Désinstallation annulée dans l'assistant (code {exitCode}).",
+        _ when method == ApplicationUninstallKind.StorePackage =>
+            $"Windows a refusé le retrait de ce paquet Store (code {exitCode}). Ouvrez Paramètres > Applications > Applications installées pour le désinstaller.",
+        3010 => null,
         1605 => "Produit introuvable pour Windows Installer (code 1605) : rien n'a été désinstallé.",
         _ => $"Le désinstalleur a échoué (code {exitCode})."
     };

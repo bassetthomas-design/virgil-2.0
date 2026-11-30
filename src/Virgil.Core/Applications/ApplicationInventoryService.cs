@@ -81,9 +81,18 @@ public sealed class ApplicationInventoryService : IApplicationInventoryService
     {
         var merged = new Dictionary<string, InstalledApplication>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var app in applications.Where(app => !string.IsNullOrWhiteSpace(app.DisplayName)))
+        var namedApplications = applications.Where(app => !string.IsNullOrWhiteSpace(app.DisplayName)).ToList();
+        var storeKeys = namedApplications.Where(HasStorePackage)
+            .ToLookup(app => Normalize(app.DisplayName), MergeKey, StringComparer.OrdinalIgnoreCase);
+        foreach (var app in namedApplications)
         {
             var key = MergeKey(app);
+            if (app.UninstallKind == ApplicationUninstallKind.StoreSettings &&
+                (app.Source == ApplicationInventorySource.Winget || app.Sources.Contains(ApplicationInventorySource.Winget)))
+            {
+                var matchingKeys = storeKeys[Normalize(app.DisplayName)].Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
+                if (matchingKeys.Length == 1) key = matchingKeys[0];
+            }
             if (!merged.TryGetValue(key, out var existing))
             {
                 merged[key] = NormalizeSources(app);
@@ -103,11 +112,14 @@ public sealed class ApplicationInventoryService : IApplicationInventoryService
             .Distinct()
             .ToList();
 
+        var store = HasStorePackage(existing) ? existing : HasStorePackage(next) ? next : null;
+        var storeSettings = existing.UninstallKind == ApplicationUninstallKind.StoreSettings ||
+            next.UninstallKind == ApplicationUninstallKind.StoreSettings;
         return existing with
         {
             IsSystemComponent = existing.IsSystemComponent || next.IsSystemComponent,
             IsGame = existing.IsGame || next.IsGame,
-            Publisher = FirstText(existing.Publisher, next.Publisher),
+            Publisher = store is not null && storeSettings ? store.Publisher : FirstText(existing.Publisher, next.Publisher),
             Version = FirstText(existing.Version, next.Version),
             InstallDate = existing.InstallDate ?? next.InstallDate,
             EstimatedSizeBytes = existing.EstimatedSizeBytes ?? next.EstimatedSizeBytes,
@@ -117,15 +129,20 @@ public sealed class ApplicationInventoryService : IApplicationInventoryService
             QuietUninstallCommand = First(existing.QuietUninstallCommand, next.QuietUninstallCommand),
             MsiProductCode = First(existing.MsiProductCode, next.MsiProductCode),
             WingetId = First(existing.WingetId, next.WingetId),
-            StorePackageFullName = First(existing.StorePackageFullName, next.StorePackageFullName),
-            Source = existing.Source == ApplicationInventorySource.Unknown ? next.Source : existing.Source,
+            StorePackageFullName = store?.StorePackageFullName ?? First(existing.StorePackageFullName, next.StorePackageFullName),
+            Source = store is not null && storeSettings ? store.Source
+                : existing.Source == ApplicationInventorySource.Unknown ? next.Source : existing.Source,
             Sources = sources,
             Architecture = existing.Architecture == ApplicationArchitecture.Unknown ? next.Architecture : existing.Architecture,
-            UninstallKind = existing.UninstallKind == ApplicationUninstallKind.None ? next.UninstallKind : existing.UninstallKind,
+            UninstallKind = store is not null ? ApplicationUninstallKind.StorePackage
+                : existing.UninstallKind == ApplicationUninstallKind.None ? next.UninstallKind : existing.UninstallKind,
             Status = existing.Status == ApplicationStatus.Unknown ? next.Status : existing.Status,
             Warnings = existing.Warnings.Concat(next.Warnings).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
         };
     }
+
+    private static bool HasStorePackage(InstalledApplication application) =>
+        application.UninstallKind == ApplicationUninstallKind.StorePackage && !string.IsNullOrWhiteSpace(application.StorePackageFullName);
 
     private static InstalledApplication NormalizeSources(InstalledApplication application)
     {

@@ -57,6 +57,31 @@ public sealed class ApplicationRegistryReader : IApplicationInventorySourceReade
         return Task.FromResult(new ApplicationInventorySourceResult(entries, errors));
     }
 
+    private static string? GetSteamUninstallUri(string? command)
+    {
+        var text = command?.Trim();
+        if (string.IsNullOrEmpty(text)) return null;
+        if (ApplicationUninstallCommandValidator.IsOfficialSteamUninstallUri(text)) return text;
+
+        var separator = text.LastIndexOfAny([' ', '\t']);
+        if (separator < 0) return null;
+        var uri = text[(separator + 1)..];
+        if (!ApplicationUninstallCommandValidator.IsOfficialSteamUninstallUri(uri)) return null;
+
+        var executable = text[..separator].TrimEnd();
+        if (executable.Length >= 2 && executable[0] == '"' && executable[^1] == '"')
+            executable = executable[1..^1];
+        if (executable.IndexOfAny(['"', ';', '&', '|', '\r', '\n', '\t']) >= 0) return null;
+        var colon = executable.IndexOf(':');
+        if (colon >= 0 && (colon != 1 || !char.IsAsciiLetter(executable[0]) ||
+            executable.IndexOf(':', colon + 1) >= 0))
+            return null;
+
+        executable = executable.TrimEnd('\\', '/');
+        var fileName = executable[(executable.LastIndexOfAny(['\\', '/']) + 1)..];
+        return string.Equals(fileName, "steam.exe", StringComparison.OrdinalIgnoreCase) ? uri : null;
+    }
+
     public static InstalledApplication ConvertEntry(ApplicationRegistryEntry entry)
     {
         if (string.IsNullOrWhiteSpace(entry.DisplayName))
@@ -65,17 +90,17 @@ public sealed class ApplicationRegistryReader : IApplicationInventorySourceReade
         }
 
         var productCode = entry.WindowsInstaller ? TryExtractProductCode(entry) : null;
-        var steam = ApplicationUninstallCommandValidator.IsOfficialSteamUninstallUri(entry.UninstallString?.Trim());
-        var uninstallKind = steam ? ApplicationUninstallKind.Steam : !string.IsNullOrWhiteSpace(productCode)
+        var steamUri = GetSteamUninstallUri(entry.UninstallString);
+        var uninstallKind = steamUri is not null ? ApplicationUninstallKind.Steam : !string.IsNullOrWhiteSpace(productCode)
             ? ApplicationUninstallKind.Msi
             : !string.IsNullOrWhiteSpace(entry.UninstallString)
                 ? ApplicationUninstallKind.RegistryUninstallString
                 : !string.IsNullOrWhiteSpace(entry.QuietUninstallString)
                     ? ApplicationUninstallKind.RegistryQuietUninstallString
                     : ApplicationUninstallKind.None;
-        var command = steam ? entry.UninstallString!.Trim() : !string.IsNullOrWhiteSpace(productCode)
+        var command = steamUri ?? (!string.IsNullOrWhiteSpace(productCode)
             ? $"msiexec.exe /x {productCode}"
-            : entry.UninstallString;
+            : entry.UninstallString);
 
         return new InstalledApplication
         {

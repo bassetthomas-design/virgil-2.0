@@ -64,7 +64,7 @@ public sealed class LotCorbeilleSelectionTests
     [InlineData("vide")]
     [InlineData("faux")]
     [InlineData("exact")]
-    public async Task Select_all_then_refusal_or_cancel_never_executes_recycle_bin(string decision)
+    public async Task Select_all_requires_click_before_executing_recycle_bin(string decision)
     {
         var f = Fixture(Cache, Recycle(3, 1024, []));
         await f.Analyze().WaitAsync(TimeSpan.FromSeconds(10));
@@ -73,9 +73,9 @@ public sealed class LotCorbeilleSelectionTests
         try
         {
             Assert.True(f.Vm.IsValidationOpen);
-            Assert.Equal("Corbeille : suppression irréversible via l'API Windows, confirmation renforcée obligatoire.\nDossier personnel : confirmation Critical obligatoire. Recopiez le texte demandé.", f.Vm.ValidationWarning);
-            Assert.True(f.Vm.RequiresCriticalConfirmation);
-            Assert.Equal(CriticalText, f.Vm.ExpectedCriticalConfirmation);
+            Assert.Equal("Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION ».", f.Vm.ValidationWarning);
+            Assert.False(f.Vm.RequiresCriticalConfirmation);
+            Assert.Empty(f.Vm.ExpectedCriticalConfirmation);
             Assert.Empty(f.Actions.Order);
             switch (decision)
             {
@@ -91,7 +91,7 @@ public sealed class LotCorbeilleSelectionTests
             {
                 "exact" => new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" },
                 "passer" => new[] { "Skip:RecycleBin", "Skip:UserTemporaryFiles" },
-                "vide" or "faux" => new[] { "Cancel:RecycleBin", "Execute:UserTemporaryFiles" },
+                "vide" or "faux" => new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" },
                 _ => new[] { "Cancel:RecycleBin", "Cancel:UserTemporaryFiles" }
             };
             Assert.Equal(expected, f.Actions.Order);

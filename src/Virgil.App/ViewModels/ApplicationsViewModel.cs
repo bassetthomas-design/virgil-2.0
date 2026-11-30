@@ -315,7 +315,7 @@ public partial class ApplicationsViewModel : ObservableObject
             await PersistUninstallReportAsync(result).ConfigureAwait(true);
             IsReportButtonEnabled = true;
             RequestVirgilState(result.Errors.Count == 0 ? VirgilCoreState.Success : VirgilCoreState.Warning, "APPLICATIONS");
-            VirgilMessageRequested?.Invoke(result.Method == ApplicationUninstallKind.Steam || result.ExitCode is not (null or 0 or 3010) ? result.Result : result.WasLaunched
+            VirgilMessageRequested?.Invoke(result.Method == ApplicationUninstallKind.Steam || IsStoreExit3010(result) || result.ExitCode is not (null or 0 or 3010) ? result.Result : result.WasLaunched
                 ? "Désinstalleur officiel lancé.\nLe statut final peut dépendre de l'assistant externe.\nRestes analysés en lecture seule."
                 : $"Désinstalleur non lancé.\n{result.Result}\nRapport disponible.");
         }
@@ -442,8 +442,10 @@ public partial class ApplicationsViewModel : ObservableObject
             { ExplicitlyConfirmed = true, ReinforcedConfirmed = reinforced, Source = "ApplicationsBatchPreview" },
                 progress, _operationCancellation!.Token, _ => { var skip = _skipNext; _skipNext = false; return skip; }).ConfigureAwait(true);
             foreach (var result in _batchResults) await PersistUninstallReportAsync(result);
+            var storeFailures = _batchResults.Where(IsStoreExit3010).Select(result => result.Result).ToArray();
             StatusText = selected.Any(app => app.UninstallKind == ApplicationUninstallKind.Steam)
                 ? string.Join("\n", _batchResults.Select(result => result.Application.DisplayName + " : " + result.Result))
+                : storeFailures.Length > 0 ? string.Join("\n", storeFailures)
                 : "Parcours de désinstallation terminé. Rapport disponible.";
             VirgilMessageRequested?.Invoke(StatusText);
             ShowReport();
@@ -732,10 +734,13 @@ public partial class ApplicationsViewModel : ObservableObject
         _selectedApplication = null;
     }
 
+    private static bool IsStoreExit3010(ApplicationUninstallResult result) =>
+        result.Method == ApplicationUninstallKind.StorePackage && result.ExitCode == 3010;
+
     private Task PersistUninstallReportAsync(ApplicationUninstallResult result)
     {
         var report = ApplicationReportMapper.FromUninstall(result);
-        if (result.ExitCode is not (null or 0 or 3010) && !result.WasCancelled)
+        if ((IsStoreExit3010(result) || result.ExitCode is not (null or 0 or 3010)) && !result.WasCancelled)
             report = report with { Status = "Échec de la désinstallation" };
         return PersistReportAsync(report);
     }

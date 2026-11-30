@@ -51,7 +51,8 @@ public sealed class CleanupSelectionAction : IMaintenanceAction
             var rows = selection.Where(p => p.Definition.Group == group).ToArray();
             parameters[group.ToString()] = $"{rows.Sum(p => p.EligibleBytes)} octets, {rows.Sum(p => p.EligibleFileCount)} fichiers";
         }
-        var personal = selection.Any(p => p.Definition.IsPersonalFolder || p.Candidates.Any(c => c.IsPersonalFolder));
+        var personal = selection.Any(p => p.Definition.Id != CleanupZoneId.RecycleBin &&
+            (p.Definition.IsPersonalFolder || p.Candidates.Any(c => c.IsPersonalFolder)));
         return new("cleanup.selection", personal ? "Nettoyage — dossier personnel" : "Nettoyage — confirmation récapitulative",
             previews.Length == 0 ? RiskLevel.Low : previews.Max(p => p.RiskLevel), previews.SelectMany(p => p.Targets).ToArray(),
             parameters, previews.SelectMany(p => p.Effects).Distinct().ToArray(), selection.Any(p => p.Definition.RequiresElevation), false,

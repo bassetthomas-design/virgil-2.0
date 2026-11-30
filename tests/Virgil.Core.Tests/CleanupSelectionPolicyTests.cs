@@ -62,14 +62,16 @@ public sealed class CleanupSelectionPolicyTests
         var preview = new PersonalFolderPolicy(new NoFolders()).Apply(Preview(id));
         Assert.True(preview.Definition.IsPersonalFolder);
         Assert.True(Assert.Single(preview.Candidates).IsPersonalFolder);
-        Assert.Equal(RiskLevel.Critical, CleanupSelectionAction.CreatePreview([preview]).RiskLevel);
+        Assert.Equal(id == CleanupZoneId.RecycleBin ? RiskLevel.Sensitive : RiskLevel.Critical,
+            CleanupSelectionAction.CreatePreview([preview]).RiskLevel);
         Assert.False(CleanupSelectionPolicy.CanGroupSelect(preview));
     }
 
     private static CleanupZonePreview Preview(CleanupZoneId id)
     {
         var zone = new CleanupZoneDefinition(id, id.ToString(), "", Path.GetFullPath("lot-a"), TimeSpan.Zero,
-            CleanupRiskLevel.Low, "", "", "", 0);
+            CleanupRiskLevel.Low, "", "", "", 0)
+        { RequiresReinforcedConfirmation = id == CleanupZoneId.RecycleBin };
         return new(zone, DateTimeOffset.UtcNow, 1, 1, 10, 0,
             [new(id, Path.Combine(zone.RootPath, "old.tmp"), "old.tmp", 10, DateTimeOffset.UtcNow, true, null)], []);
     }
