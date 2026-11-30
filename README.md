@@ -28,7 +28,7 @@ Un avertissement alpha s’affiche à chaque lancement.
 | --- | --- | --- |
 | Accueil | Quatre tuiles, accès au dernier rapport et tuile Priorités ouvrant la liste de l’accueil. Le scan et le diagnostic conservent leurs constats par source. L’encadré « CONNEXION ET SÉCURITÉ RÉSEAU », à droite des priorités et hors de la rangée des tuiles, propose « Actualiser », « Voir l’écran Réseau » et « Détails » (« Mesuré à HH:mm »). | livré |
 | Scan | Scan rapide ou analyse approfondie, en lecture seule | livré |
-| Nettoyage | Trois groupes, aperçu, sélection, confirmation, quarantaine et récapitulatif actualisé à chaque changement de sélection. Sections complémentaires repliables avec totaux. Le cache d’icônes et les raccourcis épinglés sont protégés. « Tout sélectionner » inclut la Corbeille disponible. Le vidage est vérifié ou le résultat indique pourquoi Windows ne peut pas le confirmer. | livré |
+| Nettoyage | Trois groupes, aperçu, sélection, confirmation, suppression définitive et récapitulatif actualisé à chaque changement de sélection. Sections complémentaires repliables avec totaux. Le cache d’icônes et les raccourcis épinglés sont protégés. « Tout sélectionner » inclut la Corbeille disponible. Le vidage est vérifié ou le résultat indique pourquoi Windows ne peut pas le confirmer. | livré |
 | Diagnostic | Relevé ponctuel CPU/RAM/disques/réseau/GPU/processus, note et « À vérifier en priorité » (trois constats au plus). « Actualiser le diagnostic » relance le relevé. « Voir les processus » apparaît si une charge CPU ou mémoire d’au moins 85 % est confirmée sur deux relevés espacés de 5 s à 5 min. | partiel |
 | Ressources | Écran séparé de Diagnostic, avec mesures CPU/RAM et actions sur les processus après confirmation. | partiel |
 | Applications | Inventaire, recherche et désinstallation officielle individuelle ou multiple après confirmation, y compris les jeux Steam via le client officiel. | livré |
@@ -59,7 +59,7 @@ La publication ne prouve pas une validation manuelle complète sur un vrai PC Wi
 
 ## Sécurité et références
 
-Les actions à effet utilisent un aperçu et un `ConfirmedPlan`. Le nettoyage conserve ses gardes et sa quarantaine ; les changements système concernés exigent un point de restauration vérifié. Les processus protégés ne sont pas proposés à la fermeture.
+Les actions à effet utilisent un aperçu et un `ConfirmedPlan`. Le nettoyage conserve ses gardes et supprime définitivement après confirmation ; les changements système concernés exigent un point de restauration vérifié. Les processus protégés ne sont pas proposés à la fermeture.
 
 - [Statut et livraisons](docs/PROJECT_STATUS.md) : suivi des préversions et des livraisons.
 - [Spécification des actions](docs/ACTIONS.md) : référence historique pour les actions et les cibles.
