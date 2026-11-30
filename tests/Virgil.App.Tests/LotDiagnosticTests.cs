@@ -116,13 +116,13 @@ public sealed class LotDiagnosticTests
             Assert.Contains("Nettoyer…", buttons);
 
             var expanders = Descendants<Expander>(view).ToArray();
-            Assert.Equal(new[]
-            {
-                "Tous les constats", "Démarrage", "Signaux indisponibles — non mesurés ou lectures en échec",
-                "Processeur", "Mémoire", "Disques", "Réseau", "Carte graphique"
-            }, expanders.Select(expander => (string)expander.Header));
-            Assert.Equal(new[] { false, false, false, false, false, false, false, false },
-                expanders.Select(expander => expander.IsExpanded));
+            Assert.Equal(new[] { "Tous les constats" }, expanders.Select(expander => (string)expander.Header));
+            Assert.Equal(new[] { false }, expanders.Select(expander => expander.IsExpanded));
+            var tabControl = Assert.Single(Descendants<TabControl>(view));
+            var tabs = Descendants<TabItem>(tabControl).ToArray();
+            Assert.Equal(new[] { "Processeur", "Mémoire", "Disques", "Réseau", "Carte graphique", "Démarrage", "Signaux indisponibles — non mesurés ou lectures en échec" }, tabs.Select(tab => (string)tab.Header));
+            Assert.True(tabs[0].IsSelected);
+            Assert.Single(tabs, tab => tab.IsSelected);
             Assert.Single(Descendants<DataGrid>(view));
             Assert.InRange(source.Reads, 0, 1);
         }

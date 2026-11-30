@@ -25,16 +25,20 @@
   <StackPanel>
    <TextBlock Text="Diagnostic" Style="{StaticResource VirgilPageTitle}"/>
    <TextBlock Text="Mesurer ce qui ralentit le PC et savoir quoi vérifier." Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-   <TextBlock Text="Aucune action sans votre validation" Margin="0,8"/>
-   <TextBlock Text="{Binding LastReading}" TextWrapping="Wrap"/>
-   <TextBlock Text="{Binding Health}" Style="{StaticResource VirgilSubtitle}" Margin="0,8"/>
-   <TextBlock Text="{Binding PartialMeasure}" TextWrapping="Wrap"/>
+   <TextBlock Text="Aucune action sans votre validation" Style="{StaticResource VirgilBodyStrong}" Margin="0,8"/>
+   <Border Style="{StaticResource VirgilHudCard}" Margin="0,8" Padding="12">
+    <StackPanel>
+     <TextBlock Text="{Binding LastReading}" Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap"/>
+     <TextBlock Text="{Binding Health}" Style="{StaticResource VirgilSubtitle}" Margin="0,8"/>
+     <TextBlock Text="{Binding PartialMeasure}" Style="{StaticResource VirgilBodyText}" TextWrapping="Wrap"/>
+    </StackPanel>
+   </Border>
    <TextBlock Text="{Binding Top3Caption}" Style="{StaticResource VirgilHudSectionTitle}"/>
    <ItemsControl ItemsSource="{Binding TopFindings}" ItemTemplate="{StaticResource DiagnosticFindingCard}"/>
-   <TextBlock Text="{Binding PendingLoad}" TextWrapping="Wrap"/>
+   <TextBlock Text="{Binding PendingLoad}" Style="{StaticResource VirgilBodyText}" TextWrapping="Wrap"/>
    <Button Content="Actualiser le diagnostic" Command="{Binding RefreshCommand}" HorizontalAlignment="Left" Style="{StaticResource VirgilPrimaryButton}"/>
    <controls:OperationProgressPanel DataContext="{Binding Operation}" CancelAutomationId="DiagnosticCancelButton"/>
-   <TextBlock Text="{Binding Status}" Margin="0,8" AutomationProperties.LiveSetting="Polite"/>
+   <TextBlock Text="{Binding Status}" Style="{StaticResource VirgilHudSecondaryText}" Margin="0,8" AutomationProperties.LiveSetting="Polite"/>
   </StackPanel>
   <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
    <StackPanel>
@@ -42,18 +46,32 @@
     <Expander Header="Tous les constats" IsExpanded="False">
      <ItemsControl ItemsSource="{Binding Findings}" ItemTemplate="{StaticResource DiagnosticFindingCard}"/>
     </Expander>
-    <Expander Header="Démarrage" IsExpanded="False"><ItemsControl ItemsSource="{Binding Startup}"/></Expander>
-    <Expander Header="Signaux indisponibles — non mesurés ou lectures en échec" IsExpanded="False"><ItemsControl ItemsSource="{Binding Unavailable}"/></Expander>
-    <Expander Header="Processeur" IsExpanded="False"><ItemsControl ItemsSource="{Binding CpuDetails}"/></Expander>
-    <Expander Header="Mémoire" IsExpanded="False"><ItemsControl ItemsSource="{Binding MemoryDetails}"/></Expander>
-    <Expander Header="Disques" IsExpanded="False"><ItemsControl ItemsSource="{Binding DiskDetails}"/></Expander>
-    <Expander Header="Réseau" IsExpanded="False">
-     <StackPanel>
-      <TextBlock Text="Débit réseau par programme indisponible. Seuls les connexions TCP établies et les points de terminaison UDP liés sont comptés (IPv4 et IPv6)." TextWrapping="Wrap"/>
-      <ItemsControl ItemsSource="{Binding NetworkDetails}"/>
-     </StackPanel>
-    </Expander>
-    <Expander Header="Carte graphique" IsExpanded="False"><ItemsControl ItemsSource="{Binding GpuDetails}"/></Expander>
+    <TabControl AutomationProperties.Name="Détails techniques" Margin="0,8,0,0">
+     <TabItem Header="Processeur">
+      <ItemsControl ItemsSource="{Binding CpuDetails}" Margin="0,8,0,0"/>
+     </TabItem>
+     <TabItem Header="Mémoire">
+      <ItemsControl ItemsSource="{Binding MemoryDetails}" Margin="0,8,0,0"/>
+     </TabItem>
+     <TabItem Header="Disques">
+      <ItemsControl ItemsSource="{Binding DiskDetails}" Margin="0,8,0,0"/>
+     </TabItem>
+     <TabItem Header="Réseau">
+      <StackPanel Margin="0,8,0,0">
+       <TextBlock Text="Débit réseau par programme indisponible. Seuls les connexions TCP établies et les points de terminaison UDP liés sont comptés (IPv4 et IPv6)." Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap"/>
+       <ItemsControl ItemsSource="{Binding NetworkDetails}"/>
+      </StackPanel>
+     </TabItem>
+     <TabItem Header="Carte graphique">
+      <ItemsControl ItemsSource="{Binding GpuDetails}" Margin="0,8,0,0"/>
+     </TabItem>
+     <TabItem Header="Démarrage">
+      <ItemsControl ItemsSource="{Binding Startup}" Margin="0,8,0,0"/>
+     </TabItem>
+     <TabItem Header="Signaux indisponibles — non mesurés ou lectures en échec">
+      <ItemsControl ItemsSource="{Binding Unavailable}" Margin="0,8,0,0"/>
+     </TabItem>
+    </TabControl>
     <TextBlock Text="Processus" Style="{StaticResource VirgilHudSectionTitle}" Margin="0,12,0,6"/>
     <DataGrid x:Name="ProcessGrid" ItemsSource="{Binding Processes}" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
               Sorting="Processes_Sorting" Height="400" EnableRowVirtualization="True" AutomationProperties.Name="Processus en lecture seule">
@@ -78,8 +96,8 @@
    <Border Style="{StaticResource VirgilOverlayCard}" MaxWidth="760" MaxHeight="680" Margin="12" VerticalAlignment="Center">
     <StackPanel>
      <TextBlock Text="{Binding ValidationTitle}" Style="{StaticResource VirgilSubtitle}" TextWrapping="Wrap"/>
-     <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto"><TextBlock Text="{Binding ValidationDetails}" TextWrapping="Wrap" Margin="0,12"/></ScrollViewer>
-     <TextBlock Text="{Binding ValidationSafety}" TextWrapping="Wrap" Margin="0,12"/>
+     <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto"><TextBlock Text="{Binding ValidationDetails}" Style="{StaticResource VirgilBodyText}" TextWrapping="Wrap" Margin="0,12"/></ScrollViewer>
+     <TextBlock Text="{Binding ValidationSafety}" Style="{StaticResource VirgilBodyStrong}" TextWrapping="Wrap" Margin="0,12"/>
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
       <Button Content="EXÉCUTER" Command="{Binding ExecuteDecisionCommand}" Style="{StaticResource VirgilPrimaryButton}"/>
       <Button Content="ANNULER" Command="{Binding CancelConfirmationCommand}" Style="{StaticResource VirgilSecondaryButton}" Margin="10,0,0,0"/>
