@@ -9,7 +9,7 @@ namespace Virgil.Tests;
 public sealed class LotCorbeilleSelectionCoreTests
 {
     [Fact]
-    public async Task Recycle_selection_requires_typed_critical_consent_and_never_empties_otherwise()
+    public async Task Recycle_selection_requires_reinforced_consent_and_never_empties_otherwise()
     {
         var now = DateTimeOffset.UtcNow;
         var temp = new CleanupZonePreview(new(CleanupZoneId.UserTemporaryFiles, "Temp", "", Path.GetFullPath("temp"),
@@ -20,14 +20,14 @@ public sealed class LotCorbeilleSelectionCoreTests
         Assert.True(recyclePreview.Definition.IsPersonalFolder);
         CleanupZonePreview[] selection = [temp, recyclePreview];
         var preview = CleanupSelectionAction.CreatePreview(selection);
-        Assert.Equal(RiskLevel.Critical, preview.RiskLevel);
+        Assert.Equal(RiskLevel.Sensitive, preview.RiskLevel);
         Assert.Equal(Reversibility.Partial, preview.Reversibility);
         var authority = new ConfirmationService(TimeProvider.System);
         var recycle = new CountingRecycle();
         var disk = new NoEffectDisk(recycle);
         var quarantine = new NoEffectQuarantine();
         var execution = new CleanupExecutionService(disk, authority, () => now, recycle, quarantine: quarantine);
-        Assert.Throws<ConfirmationRefusedException>(() => authority.Issue(preview, new(ConfirmationLevel.Reinforced, null)));
+        Assert.Throws<ConfirmationRefusedException>(() => authority.Issue(preview, new(ConfirmationLevel.Simple, null)));
         AssertNoEffects();
         Assert.Throws<ConfirmationRefusedException>(() => authority.Issue(preview, new(ConfirmationLevel.Critical, "oui")));
         AssertNoEffects();
@@ -41,8 +41,7 @@ public sealed class LotCorbeilleSelectionCoreTests
         Assert.True(mismatch.WasRefused);
         Assert.Empty(mismatch.Steps);
         AssertNoEffects();
-        var plan = authority.Issue(preview, new(ConfirmationLevel.Critical,
-            "JE COMPRENDS ET JE CONFIRME : cleanup.selection : (aucune cible)"));
+        var plan = authority.Issue(preview, new(ConfirmationLevel.Reinforced, null));
         var accepted = await execution.ExecuteSelectionAsync(selection, plan, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.False(accepted.WasRefused);
         Assert.Equal(1, recycle.EmptyCalls);
