@@ -15,14 +15,16 @@
         </Style>
         <!-- Conteneurs propres à Nettoyage : aucun chrome ListBoxItem natif clair. -->
         <Style x:Key="CleanupRowContainer" TargetType="ListBoxItem">
-            <Setter Property="Background" Value="{DynamicResource App.SecondaryBackgroundBrush}" />
+            <Setter Property="Background" Value="{DynamicResource App.CardBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource App.TextPrimaryBrush}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="4" />
+            <Setter Property="Margin" Value="0,0,0,4" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                CornerRadius="{StaticResource App.CornerRadius.Control}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
                         </Border>
                     </ControlTemplate>
@@ -30,10 +32,10 @@
             </Setter>
             <Style.Triggers>
                 <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource App.CardBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource App.ListSelectedBrush}" />
                 </Trigger>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource App.PanelBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource App.ListHoverBrush}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -110,8 +112,7 @@
                 <StackPanel Grid.Column="1"
                             VerticalAlignment="Center">
                     <TextBlock Text="NETTOYAGE COMPLET GUIDÉ V2"
-                               Style="{StaticResource VirgilHudSectionTitle}"
-                               FontSize="22" />
+                               Style="{StaticResource VirgilSubtitle}" />
                     <TextBlock Text="SÉLECTION PAR GROUPE OU LIGNE, PUIS CONFIRMATION RÉCAPITULATIVE"
                                Style="{StaticResource VirgilHudSecondaryText}"
                                Margin="0,4,0,0" />
@@ -159,13 +160,6 @@
                         IsEnabled="{Binding IsReportButtonEnabled}"
                         AutomationProperties.Name="Voir le dernier rapport de nettoyage"
                         Command="{Binding ViewReportCommand}" />
-                <Button x:Name="ReturnHomeButton"
-                        Content="RETOUR ACCUEIL"
-                        Style="{StaticResource VirgilSecondaryButton}"
-                        Margin="8,0,0,0"
-                        AutomationProperties.Name="Retour accueil"
-                        Command="{Binding ReturnHomeCommand}"
-                        IsEnabled="{Binding IsReturnHomeEnabled}" />
             </WrapPanel>
 
             <Grid Grid.Row="2">
@@ -173,16 +167,18 @@
                     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <controls:OperationProgressPanel DataContext="{Binding Operation}" Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                <StackPanel Grid.Row="1" Margin="0,8">
-                    <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource App.TextPrimaryBrush}" FontSize="20"/>
-                    <TextBlock Text="{Binding SafetySummary}" Foreground="{DynamicResource App.TextPrimaryBrush}"/>
-                    <TextBlock Text="{Binding SelectionSummary}" TextWrapping="Wrap" Foreground="{DynamicResource App.TextPrimaryBrush}"/>
-                    <WrapPanel IsEnabled="{Binding IsIdle}" Margin="0,8,0,4">
-                        <Button Content="TOUT SÉLECTIONNER" Command="{Binding SelectAllCommand}" Style="{StaticResource VirgilSecondaryButton}"/>
-                        <Button Content="TOUT DÉSÉLECTIONNER" Command="{Binding DeselectAllCommand}" Style="{StaticResource VirgilSecondaryButton}" Margin="8,0,0,0"/>
-                    </WrapPanel>
-                    <TextBlock Text="La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » coche aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée." TextWrapping="Wrap" Foreground="{DynamicResource App.TextPrimaryBrush}"/>
-                </StackPanel>
+                <Border Grid.Row="1" Margin="0,8" Padding="12" Style="{StaticResource VirgilHudCard}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Summary}" Style="{StaticResource VirgilSubtitle}"/>
+                        <TextBlock Text="{Binding SafetySummary}" Style="{StaticResource VirgilBodyText}"/>
+                        <TextBlock Text="{Binding SelectionSummary}" Style="{StaticResource VirgilBodyText}"/>
+                        <WrapPanel IsEnabled="{Binding IsIdle}" Margin="0,8,0,4">
+                            <Button Content="TOUT SÉLECTIONNER" Command="{Binding SelectAllCommand}" Style="{StaticResource VirgilSecondaryButton}"/>
+                            <Button Content="TOUT DÉSÉLECTIONNER" Command="{Binding DeselectAllCommand}" Style="{StaticResource VirgilSecondaryButton}" Margin="8,0,0,0"/>
+                        </WrapPanel>
+                        <TextBlock Text="La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » coche aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée." Style="{StaticResource VirgilBodyText}"/>
+                    </StackPanel>
+                </Border>
                 <ListBox Grid.Row="2" x:Name="ZonesPanel" ItemContainerStyle="{StaticResource CleanupRowContainer}" Foreground="{DynamicResource App.TextPrimaryBrush}" ItemsSource="{Binding Categories}" Background="{DynamicResource App.BackgroundBrush}" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
@@ -254,18 +250,23 @@
                 </ListBox>
                 <StackPanel Grid.Row="3">
                     <Expander Header="Informations complémentaires (lecture seule)">
-                        <ItemsControl ItemsSource="{Binding AdditionalSections}">
-                            <ItemsControl.ItemTemplate>
+                        <TabControl ItemsSource="{Binding AdditionalSections}"
+                                    AutomationProperties.Name="Informations complémentaires (lecture seule)"
+                                    Margin="0,8,0,0">
+                            <TabControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:CleanupInfoSection}">
-                                    <Expander Header="{Binding Header}" IsExpanded="False">
-                                        <ListBox ItemsSource="{Binding Items}" MaxHeight="240"
-                                                 Background="{DynamicResource App.BackgroundBrush}" Foreground="{DynamicResource App.TextPrimaryBrush}" BorderThickness="0"
-                                                 ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
-                                                 VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"/>
-                                    </Expander>
+                                    <TextBlock Text="{Binding Header}" />
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </TabControl.ItemTemplate>
+                            <TabControl.ContentTemplate>
+                                <DataTemplate DataType="{x:Type vm:CleanupInfoSection}">
+                                    <ListBox ItemsSource="{Binding Items}" MaxHeight="240" Margin="0,8,0,0"
+                                             Background="{DynamicResource App.BackgroundBrush}" Foreground="{DynamicResource App.TextPrimaryBrush}" BorderThickness="0"
+                                             ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
+                                             VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"/>
+                                </DataTemplate>
+                            </TabControl.ContentTemplate>
+                        </TabControl>
                     </Expander>
                     <Expander Header="Quarantaine">
                         <Grid Margin="12">
@@ -288,10 +289,10 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
                             <WrapPanel Grid.Row="2" IsEnabled="{Binding IsIdle}">
-                                <Button Content="Actualiser" Command="{Binding RefreshQuarantineCommand}" Margin="4" />
-                                <Button Content="Restaurer" Command="{Binding RestoreQuarantineCommand}" Margin="4" />
-                                <Button Content="Vider la quarantaine maintenant" Command="{Binding PurgeQuarantineCommand}" Margin="4" />
-                                <Button Content="{Binding ExpiredQuarantineLabel}" Command="{Binding PurgeExpiredQuarantineCommand}"
+                                <Button Content="Actualiser" Style="{StaticResource VirgilSecondaryButton}" Command="{Binding RefreshQuarantineCommand}" Margin="4" />
+                                <Button Content="Restaurer" Style="{StaticResource VirgilSecondaryButton}" Command="{Binding RestoreQuarantineCommand}" Margin="4" />
+                                <Button Content="Vider la quarantaine maintenant" Style="{StaticResource VirgilSecondaryButton}" Command="{Binding PurgeQuarantineCommand}" Margin="4" />
+                                <Button Content="{Binding ExpiredQuarantineLabel}" Style="{StaticResource VirgilSecondaryButton}" Command="{Binding PurgeExpiredQuarantineCommand}"
                                         Visibility="{Binding HasExpiredQuarantine, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="4" />
                             </WrapPanel>
                             <TextBlock Grid.Row="3" Text="Pour vider toute la quarantaine, laissez la sélection vide." TextWrapping="Wrap" />
@@ -304,7 +305,7 @@
         <Grid x:Name="ZoneValidationOverlay"
               Panel.ZIndex="40"
               Visibility="{Binding IsValidationOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -336,10 +337,7 @@
                                    Style="{StaticResource VirgilHudSectionTitle}" />
                         <TextBlock x:Name="ValidationZoneTitleText"
                                    Text="{Binding ValidationTitle}"
-                                   FontSize="21"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource App.TextPrimaryBrush}"
-                                   TextWrapping="Wrap" />
+                                   Style="{StaticResource VirgilSubtitle}" />
                     </StackPanel>
 
                     <ScrollViewer Grid.Row="1"
@@ -351,8 +349,7 @@
                                   Focusable="False">
                         <StackPanel>
                             <TextBlock x:Name="ValidationReasonText"
-                                       Style="{StaticResource VirgilHudSecondaryText}"
-                                       FontWeight="SemiBold"
+                                       Style="{StaticResource VirgilBodyStrong}"
                                        Text="{Binding ValidationReason}" />
                             <Rectangle Style="{StaticResource VirgilSeparator}" />
                             <TextBlock Text="RACINE LOGIQUE"
@@ -423,7 +420,7 @@
         <Grid x:Name="CleanupReportOverlay"
               Panel.ZIndex="45"
               Visibility="{Binding IsReportOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -454,10 +451,7 @@
                             <TextBlock Text="VIRGIL"
                                        Style="{StaticResource VirgilHudSectionTitle}" />
                             <TextBlock Text="RAPPORT NETTOYAGE"
-                                       FontSize="21"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource App.TextPrimaryBrush}"
-                                       TextWrapping="Wrap" />
+                                       Style="{StaticResource VirgilSubtitle}" />
                         </StackPanel>
                     </Grid>
                     <ScrollViewer Grid.Row="1"

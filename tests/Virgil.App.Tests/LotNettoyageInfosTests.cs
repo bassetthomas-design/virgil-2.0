@@ -80,9 +80,10 @@ public sealed class LotNettoyageInfosTests
             additional.IsExpanded = true;
             await Settle(window);
 
-            var sections = Descendants<Expander>(additional).ToArray();
-            var headers = sections.Select(e => e.Header as string ?? string.Empty).ToArray();
-            WriteSections(headers, sections.Select(e => e.Content is ListBox list ? list.Items.Count : 0));
+            var tabControl = Assert.Single(Descendants<TabControl>(additional));
+            var sections = Descendants<TabItem>(tabControl).ToArray();
+            var headers = sections.Select(tab => Assert.Single(Descendants<TextBlock>(tab), block => block.IsVisible).Text).ToArray();
+            WriteSections(headers, sections.Select(tab => Assert.IsType<CleanupInfoSection>(tab.DataContext).Items.Count));
 
             Assert.Equal(new[]
             {
@@ -92,7 +93,9 @@ public sealed class LotNettoyageInfosTests
                 "À revoir manuellement — 0 élément(s)",
                 "Protégé"
             }, headers);
-            Assert.All(sections, section => Assert.False(section.IsExpanded));
+            Assert.Empty(Descendants<Expander>(additional));
+            Assert.True(sections[0].IsSelected);
+            Assert.Single(sections, tab => tab.IsSelected);
 
             var property = typeof(CleanupViewModel).GetProperty("AdditionalSections");
             Assert.NotNull(property);
