@@ -48,7 +48,7 @@ Trois groupes : Sûr, À vérifier et Restes de logiciels. Analyse, lignes regro
 
 La sélection globale exclut les dossiers personnels, Téléchargements, Corbeille et Windows.old. Un fichier personnel admissible exige un choix individuel et une confirmation critique. Windows.old reste délégué aux outils Windows. Les restes détectés excluent les preuves d'installation ; un inventaire incomplet impose une vérification manuelle. Aucun scan ne garantit de trouver tous les restes de tous les logiciels. Les clés de registre sont en lecture seule.
 
-Les fichiers nettoyés par ce parcours passent par la quarantaine ; la Corbeille conserve son API distincte. Rétention : 7 jours par défaut, réglable de 1 à 30. La restauration vérifie taille et SHA-256 et refuse l'écrasement. L'expiration ne supprime rien seule : purge et vidage immédiat exigent un nouvel aperçu et un nouveau plan. Un déplacement en quarantaine ne constitue pas de l'espace disque libéré.
+Décision produit du 30/11. Le Nettoyage applique ses gardes à chaque fichier puis supprime définitivement les fichiers éligibles par `ICleanupDisk.DeleteFile` après confirmation. La Corbeille conserve son API Windows distincte et l’écran Quarantaine permet de restaurer ou de vider manuellement les anciens éléments, sans ajout lors du nettoyage ni purge automatique.
 
 `LongOperationViewModel` et `OperationProgressPanel` donnent progression et annulation dans Nettoyage. L'harmonisation des autres vues serait traitée en **cible L5**. La suppression des clés de registre resterait une **cible L5–L13, sous-lot non fixé**, avec sauvegarde et point de restauration ; aucune écriture de registre n'est promise ici.
 

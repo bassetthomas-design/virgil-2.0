@@ -49,7 +49,7 @@ public sealed record CleanupMaintenanceResult : ActionResult
         : base(actionId, step.Status == CleanupStepStatus.Completed,
             step.RefusalReason is not null, step.RefusalReason,
             step.Errors,
-            step.QuarantinedFiles > 0 ? new[] { step.QuarantineSummary } : step.DeletedFiles > 0 ? new[] { $"{step.DeletedFiles} fichiers supprimés, {step.DeletedBytes} octets libérés." } : Array.Empty<string>(),
+            step.DeletedFiles > 0 ? [CleanupDeletionSummary.Zone(step) + "."] : [],
             Array.Empty<string>())
     {
         Step = step;

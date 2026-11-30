@@ -36,15 +36,15 @@ public sealed class LotBureauCleanupTests
             DateTimeOffset.UtcNow.AddDays(-30), true, null);
         preview = preview with { Candidates = [injected], ExaminedFileCount = 1, EligibleFileCount = 1, EligibleBytes = 5, ExcludedFileCount = 0 };
         var effects = new RecordingStorage();
-        var result = await new CleanupExecutionService(effects, TestPlans.Authority, quarantine: effects)
+        var result = await new CleanupExecutionService(effects, TestPlans.Authority)
             .ExecuteZoneAsync(preview, TestPlans.Cleanup(preview), null, CancellationToken.None);
-        Assert.Equal(0, result.QuarantinedFiles);
+        Assert.Equal(0, result.DeletedFiles);
         Assert.Equal(1, result.SkippedFiles);
         // L'exécuteur compte les refus mais n'expose pas leur motif ; vérifier la même garde au moment de l'exécution.
         Assert.False(new CleanupSafetyClassifier().CanDeleteCandidate(preview.Definition, path, out var reason));
         Assert.Equal(IconReason, reason);
         Assert.Empty(result.Errors);
-        Assert.Empty(effects.Quarantined);
+        Assert.Empty(effects.Deleted);
         Assert.Empty(effects.Read);
         Assert.True(File.Exists(path));
     }
@@ -64,12 +64,12 @@ public sealed class LotBureauCleanupTests
             };
         }
         var effects = new RecordingStorage();
-        var service = new CleanupExecutionService(effects, TestPlans.Authority, quarantine: effects);
+        var service = new CleanupExecutionService(effects, TestPlans.Authority);
         var result = await service.ExecuteZoneAsync(preview, TestPlans.Cleanup(preview), null, CancellationToken.None);
         Assert.Equal(CleanupStepStatus.Completed, result.Status);
-        Assert.Equal(2, result.QuarantinedFiles);
+        Assert.Equal(2, result.DeletedFiles);
         var expected = new[] { Path.Combine(files.Root, "thumbcache_32.db"), Path.Combine(files.Root, "thumbcache_idx.db") };
-        Assert.Equal(expected, effects.Quarantined.Order());
+        Assert.Equal(expected, effects.Deleted.Order());
         Assert.Equal(expected, effects.Read.Order());
         Assert.All(preview.Candidates, c => Assert.True(File.Exists(c.FullPath)));
     }
@@ -167,17 +167,13 @@ public sealed class LotBureauCleanupTests
     private sealed class RecordingStorage : ICleanupDisk, IQuarantineStore, IRecycleBinService
     {
         public List<string> Read { get; } = new();
-        public List<string> Quarantined { get; } = new();
+        public List<string> Deleted { get; } = new();
         public IRecycleBinService RecycleBin => this;
         public RecycleBinState Query() => throw new InvalidOperationException();
         public RecycleBinActionResult Empty() => throw new InvalidOperationException();
         public CleanupFileState ReadFile(string path) { Read.Add(path); return new(5, DateTimeOffset.UtcNow.AddDays(-30)); }
-        public QuarantineEntry MoveToQuarantine(string path, CleanupZoneDefinition zone, DateTimeOffset now, int retentionDays)
-        {
-            Quarantined.Add(path);
-            return new(Guid.NewGuid(), path, zone, 5, "test", now, now.AddDays(retentionDays));
-        }
-        public void DeleteFile(string path) => throw new InvalidOperationException();
+        public QuarantineEntry MoveToQuarantine(string path, CleanupZoneDefinition zone, DateTimeOffset now, int retentionDays) => throw new InvalidOperationException();
+        public void DeleteFile(string path) => Deleted.Add(path);
         public IReadOnlyList<string> GetDirectories(string path) => throw new InvalidOperationException();
         public bool HasEntries(string path) => throw new InvalidOperationException();
         public void DeleteEmptyDirectory(string path) => throw new InvalidOperationException();

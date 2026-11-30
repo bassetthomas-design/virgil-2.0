@@ -16,8 +16,9 @@ public sealed partial class CleanupSelectionRow : ObservableObject
         : Preview.Definition.IsPersonalFolder ? Preview.Candidates.FirstOrDefault()?.FullPath ?? Preview.Definition.RootPath : Preview.Definition.SoftwareName;
     public string Summary => $"{CleanupViewModel.FormatBytes(Preview.EligibleBytes)} · {Preview.EligibleFileCount} fichiers" + (Preview.Definition.NeedsReview ? " · À vérifier" : "");
     public string NatureAndRisk => $"{CleanupItemNature.Label(CleanupItemNature.For(Preview))} · risque {CleanupViewModel.RiskLabel(Preview.Definition.RiskLevel)}";
-    public string Details => $"{Preview.Definition.Description}\n{Preview.EligibleBytes} octets, {Preview.EligibleFileCount} fichiers\n" +
-        (Preview.Definition.IsPersonalFolder ? "Dossier personnel — sélection ligne par ligne, confirmation critique, quarantaine uniquement.\n" : "") +
+    public string Details =>
+        (Preview.Definition.IsPersonalFolder ? "Dossier personnel — sélection ligne par ligne, confirmation critique, suppression définitive.\n" : "") +
+        $"{Preview.Definition.Description}\n{Preview.EligibleBytes} octets, {Preview.EligibleFileCount} fichiers\n" +
         (Preview.Definition.NeedsReview ? "À vérifier — confirmation récapitulative obligatoire.\n" : "") +
         Preview.Definition.RootPath + "\n" + string.Join("\n", Preview.Definition.RegistryKeys) + "\n" +
         string.Join("\n", Preview.Candidates.Select(c => c.FullPath)) + "\n" +

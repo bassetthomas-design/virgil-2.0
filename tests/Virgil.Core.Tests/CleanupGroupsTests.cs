@@ -108,7 +108,7 @@ public sealed class CleanupGroupsTests
         Assert.Throws<ConfirmationRefusedException>(() => authority.Issue(actionPreview, new(ConfirmationLevel.Reinforced, null)));
         Assert.Throws<ConfirmationRefusedException>(() => authority.Issue(actionPreview, new(ConfirmationLevel.Critical, "oui")));
         Assert.NotNull(authority.Issue(actionPreview, new(ConfirmationLevel.Critical, ConfirmationService.ExpectedCriticalText(actionPreview))));
-        Assert.All(CleanupActionPreviewFactory.Create(preview).Effects, e => Assert.Contains("quarantaine", e));
+        Assert.All(CleanupActionPreviewFactory.Create(preview).Effects, e => Assert.Equal("Suppression définitive des fichiers uniquement.", e));
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public sealed class CleanupGroupsTests
         var selection = cancel ? new[] { recycle, Preview } : new[] { recycle };
         var action = new CleanupSelectionAction(new CleanupExecutionService(disk, authority, () => Now), selection);
         var preview = await action.PreviewAsync(CancellationToken.None);
-        Assert.Equal(cancel ? Reversibility.Partial : Reversibility.None, preview.Reversibility);
+        Assert.Equal(Reversibility.None, preview.Reversibility);
         Assert.Equal(RiskLevel.Sensitive, preview.RiskLevel);
         Assert.Throws<ConfirmationRefusedException>(() => authority.Issue(preview, new(ConfirmationLevel.Simple, null)));
         Assert.Equal(0, disk.Calls);

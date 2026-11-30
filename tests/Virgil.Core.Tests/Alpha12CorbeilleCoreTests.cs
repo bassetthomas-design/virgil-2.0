@@ -29,7 +29,7 @@ public sealed class Alpha12CorbeilleCoreTests
         Assert.Equal(ConfirmationLevel.Reinforced, plan.ConfirmationLevel);
         var recycle = new CountingRecycle();
         var execution = new CleanupExecutionService(new NoEffectDisk(recycle), authority, () => now,
-            recycle, quarantine: new NoEffectQuarantine());
+            recycle);
         var result = await execution.ExecuteSelectionAsync(selection, plan, null, CancellationToken.None);
         Assert.False(result.WasRefused);
         Assert.Equal(1, recycle.EmptyCalls);

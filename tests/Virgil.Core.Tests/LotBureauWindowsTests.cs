@@ -17,26 +17,31 @@ public sealed class LotBureauWindowsTests
         var artifacts = Path.Combine(TestRepositoryRoot.FindRepositoryRoot(), "artifacts", "ui-smoke", "lot-bureau");
         Directory.CreateDirectory(artifacts);
         var zone = CleanupZoneCatalog.CreateDefault().Single(z => z.Id == CleanupZoneId.WindowsThumbnailCache);
+        var explorerRoot = zone.RootPath;
+        var sandbox = Path.Combine(Path.GetTempPath(), "virgil-lot-bureau", Guid.NewGuid().ToString("N"));
+        zone = zone with { RootPath = Path.Combine(sandbox, "miniatures") };
         Directory.CreateDirectory(zone.RootPath);
         var suffix = Guid.NewGuid().ToString("N");
         var thumbnail = Path.Combine(zone.RootPath, $"thumbcache_lotbureau_{suffix}.db");
         var icon = Path.Combine(zone.RootPath, $"iconcache_lotbureau_{suffix}.db");
         var quarantineRoot = Path.Combine(Path.GetTempPath(), "virgil-lot-bureau-quarantine", suffix);
-        foreach (var path in new[] { thumbnail, icon })
-        {
-            File.WriteAllText(path, "Fixture de preuve Windows du lot Bureau.");
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-30));
-        }
         try
         {
-            var before = Snapshot(zone.RootPath);
+            foreach (var path in new[] { thumbnail, icon })
+            {
+                File.WriteAllText(path, "Fixture de preuve Windows du lot Bureau.");
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-30));
+            }
+            var before = Snapshot(explorerRoot);
             File.WriteAllLines(Path.Combine(artifacts, "avant.txt"), before);
             var preview = Assert.Single(await new CleanupPreviewService([zone]).PreviewAsync(null, CancellationToken.None));
             File.WriteAllText(Path.Combine(artifacts, "apercu.json"), JsonSerializer.Serialize(preview));
-            var result = await new CleanupExecutionService(new CleanupDisk(), TestPlans.Authority,
-                    quarantine: new QuarantineStore(quarantineRoot))
+            Assert.StartsWith(Path.GetFullPath(sandbox) + Path.DirectorySeparatorChar,
+                Path.GetFullPath(preview.Definition.RootPath), StringComparison.OrdinalIgnoreCase);
+            Assert.False(string.Equals(explorerRoot, preview.Definition.RootPath, StringComparison.OrdinalIgnoreCase));
+            var result = await new CleanupExecutionService(new CleanupDisk(), TestPlans.Authority)
                 .ExecuteZoneAsync(preview, TestPlans.Cleanup(preview), null, CancellationToken.None);
-            var after = Snapshot(zone.RootPath);
+            var after = Snapshot(explorerRoot);
             File.WriteAllLines(Path.Combine(artifacts, "apres.txt"), after);
             File.WriteAllText(Path.Combine(artifacts, "execution.json"), JsonSerializer.Serialize(result));
             File.WriteAllLines(Path.Combine(artifacts, "comparaison.txt"),
@@ -45,7 +50,8 @@ public sealed class LotBureauWindowsTests
             Assert.Equal(before, after);
             Assert.Equal(CleanupStepStatus.Completed, result.Status);
             Assert.Equal(0, result.ErrorFiles);
-            Assert.True(result.QuarantinedFiles >= 1);
+            Assert.True(result.DeletedFiles >= 1);
+            Assert.False(Directory.Exists(quarantineRoot));
             Assert.False(File.Exists(thumbnail));
             Assert.True(File.Exists(icon));
             var excluded = Assert.Single(preview.Candidates, c => c.FullPath == icon);
@@ -54,9 +60,7 @@ public sealed class LotBureauWindowsTests
         }
         finally
         {
-            // Retirer uniquement les deux fichiers de fixture ; conserver la quarantaine réelle jusqu'à la fin du runner.
-            File.Delete(thumbnail);
-            File.Delete(icon);
+            Directory.Delete(sandbox, recursive: true);
         }
     }
 

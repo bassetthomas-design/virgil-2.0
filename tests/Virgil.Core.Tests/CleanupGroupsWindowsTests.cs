@@ -13,7 +13,7 @@ public sealed class CleanupGroupsWindowsTests
     [InlineData(KnownFolder.Pictures)] [InlineData(KnownFolder.Videos)] [InlineData(KnownFolder.Music)]
     [InlineData(KnownFolder.Documents)] [InlineData(KnownFolder.Desktop)] [InlineData(KnownFolder.OneDrive)]
     [Trait("Category", "Windows")]
-    public async Task PersonalRemnantNeedsCriticalAndMovesOnlyItsSelectedFileToQuarantine(KnownFolder kind)
+    public async Task PersonalRemnantNeedsCriticalAndDeletesOnlyItsSelectedFile(KnownFolder kind)
     {
         var root = Directory.CreateTempSubdirectory("VirgilPersonal-");
         try
@@ -28,7 +28,7 @@ public sealed class CleanupGroupsWindowsTests
             var preview = policy.Apply(Assert.Single(new LeftoverAnalyzer().Analyze(new([], [], [footprint]), now)));
             var quarantine = new QuarantineStore(Path.Combine(root.FullName, "quarantine"));
             var authority = new ConfirmationService(TimeProvider.System);
-            var action = new CleanupSelectionAction(new CleanupExecutionService(new CleanupDisk(), authority, quarantine: quarantine, personal: policy), [preview]);
+            var action = new CleanupSelectionAction(new CleanupExecutionService(new CleanupDisk(), authority, personal: policy), [preview]);
             var actionPreview = await action.PreviewAsync(CancellationToken.None);
             Assert.Equal(RiskLevel.Critical, actionPreview.RiskLevel);
             Assert.Throws<ConfirmationRefusedException>(() => authority.Issue(actionPreview, new(ConfirmationLevel.Reinforced, null)));
@@ -36,11 +36,14 @@ public sealed class CleanupGroupsWindowsTests
             var plan = authority.Issue(actionPreview, new(ConfirmationLevel.Critical, ConfirmationService.ExpectedCriticalText(actionPreview)));
             var result = Assert.IsType<CleanupSelectionActionResult>(await action.ExecuteAsync(plan, CancellationToken.None));
             Assert.True(result.Succeeded); Assert.False(File.Exists(selected)); Assert.True(File.Exists(untouched));
-            Assert.Equal(1, Assert.Single(result.Selection.Steps).QuarantinedFiles);
-            Assert.Equal(selected, Assert.Single(quarantine.List()).OriginalPath);
+            var step = Assert.Single(result.Selection.Steps);
+            Assert.Equal(1, step.DeletedFiles);
+            Assert.Equal(0, step.QuarantinedFiles);
+            Assert.Empty(quarantine.List());
+            Assert.False(Directory.Exists(Path.Combine(root.FullName, "quarantine")));
             Assert.True(Directory.Exists(remnant.FullName));
             var replay = await action.ExecuteAsync(plan, CancellationToken.None);
-            Assert.True(replay.WasRefused); Assert.Single(quarantine.List()); Assert.True(File.Exists(untouched));
+            Assert.True(replay.WasRefused); Assert.Empty(quarantine.List()); Assert.True(File.Exists(untouched));
         }
         finally { root.Delete(true); }
     }

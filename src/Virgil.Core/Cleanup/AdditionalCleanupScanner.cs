@@ -30,7 +30,7 @@ public sealed class AdditionalCleanupScanner(IKnownFoldersProvider folders, IDow
             if (candidates.Count == 0) continue;
             var zone = new CleanupZoneDefinition(CleanupZoneId.OldDownloads, "Téléchargements anciens ou volumineux", root.Path,
                 root.Path, TimeSpan.Zero, CleanupRiskLevel.Medium, "Fichiers de plus de 90 jours ou de plus de 500 Mo.",
-                "Mise en quarantaine après confirmation.", "Les autres dossiers ne sont pas parcourus pour les gros fichiers.", 450)
+                "Suppression définitive après confirmation, sans restauration possible.", "Les autres dossiers ne sont pas parcourus pour les gros fichiers.", 450)
             { Classification = CleanupClassification.AdvancedCleanable, RequiresReinforcedConfirmation = true };
             var eligibleCandidates = candidates.Where(c => c.IsEligible).ToArray();
             result.Add(new(zone, now, candidates.Count, eligibleCandidates.Length, eligibleCandidates.Sum(c => c.SizeBytes),

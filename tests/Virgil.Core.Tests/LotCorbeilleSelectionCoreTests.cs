@@ -21,12 +21,12 @@ public sealed class LotCorbeilleSelectionCoreTests
         CleanupZonePreview[] selection = [temp, recyclePreview];
         var preview = CleanupSelectionAction.CreatePreview(selection);
         Assert.Equal(RiskLevel.Sensitive, preview.RiskLevel);
-        Assert.Equal(Reversibility.Partial, preview.Reversibility);
+        Assert.Equal(Reversibility.None, preview.Reversibility);
         var authority = new ConfirmationService(TimeProvider.System);
         var recycle = new CountingRecycle();
         var disk = new NoEffectDisk(recycle);
         var quarantine = new NoEffectQuarantine();
-        var execution = new CleanupExecutionService(disk, authority, () => now, recycle, quarantine: quarantine);
+        var execution = new CleanupExecutionService(disk, authority, () => now, recycle);
         Assert.Throws<ConfirmationRefusedException>(() => authority.Issue(preview, new(ConfirmationLevel.Simple, null)));
         AssertNoEffects();
         Assert.Throws<ConfirmationRefusedException>(() => authority.Issue(preview, new(ConfirmationLevel.Critical, "oui")));

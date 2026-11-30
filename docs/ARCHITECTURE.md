@@ -35,13 +35,13 @@ Les modules Nettoyage et Diagnostic utilisent le contrat commun. Diagnostic est 
 
 Les gardes `CleanupPathGuard`, `CleanupSafetyClassifier`, `ProcessProtectionPolicy` et `ElevatedActionAllowlist` restent en place. Les fermetures lient l'identité du processus, la relisent avant l'effet et refusent les processus protégés. Fermeture forcée et fermeture propre sont des actions distinctes.
 
-## Nettoyage, quarantaine et progression
+## Nettoyage, suppression et progression
 
 `CleanupMaintenanceModule` produit les constats ; `CleanupSelectionAction` lie toute la sélection à l'aperçu. `LeftoverAnalyzer` exclut les preuves d'installation. `SoftwareFootprintSource` lit les empreintes Windows ; ses ports permettent aussi un faux PC en lecture seule pour les tests. Les clés de registre restent en lecture seule. Les lectures incomplètes produisent des restes possibles à vérifier.
 
 `CleanupViewModel` affiche les trois groupes et les sélections globales/par catégorie/individuelles. Les marqueurs personnels priment sur `CleanupItemNature`. Les dossiers personnels, Téléchargements, Corbeille et Windows.old sont exclus de la sélection globale. Le récapitulatif et `CleanupConfirmationSummary` lient nature, compteurs et phrase à l'aperçu confirmé. Les temporaires Windows et caches ne sont pas assimilés à des fichiers système sensibles par ce résumé.
 
-`CleanupExecutionService` applique les gardes par fichier et utilise `QuarantineStore` ; la Corbeille garde son parcours Windows distinct. Le stockage vérifie les restaurations par taille/SHA-256 et refuse d'écraser un fichier. Rétention de 7 jours par défaut, réglable de 1 à 30. La purge expirée ou immédiate reste une action distincte confirmée ; aucun effacement silencieux à l'échéance. Un déplacement en quarantaine ne libère pas l'espace correspondant.
+Décision produit du 30/11. `CleanupExecutionService` applique les gardes par fichier puis supprime définitivement par `ICleanupDisk.DeleteFile`. La Corbeille garde son parcours Windows distinct. L’écran Quarantaine permet de restaurer ou de vider manuellement les anciens éléments. Le nettoyage ne dépose plus d’éléments en quarantaine et aucune purge automatique n’est déclenchée.
 
 `OperationProgress`, `IOperationProgress` et `ThrottledOperationProgress` sont les contrats Core. `LongOperationViewModel` et `OperationProgressPanel` affichent étape, progression, durée, estimation et annulation dans Nettoyage seulement. Généralisation : **cible L5** ; le temps estimé n'est pas une mesure de performance Windows.
 
