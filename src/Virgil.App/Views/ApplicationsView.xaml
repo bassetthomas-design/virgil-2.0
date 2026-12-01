@@ -22,7 +22,7 @@
                     <DockPanel>
                         <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}" AutomationProperties.Name="Sélectionner cette application" VerticalAlignment="Center" Margin="0,0,10,0" />
                         <Grid Width="40" Height="40" Margin="0,0,10,0">
-                            <TextBlock Text="▦" FontSize="30" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="Gray" />
+                            <TextBlock Text="▦" Style="{StaticResource VirgilHudMetric}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource App.TextSecondaryBrush}" />
                             <Image Source="{Binding IconBytes, Converter={StaticResource ApplicationIcon}}" Width="40" Height="40" />
                         </Grid>
                     <TextBlock Text="{Binding DisplayName}" Style="{StaticResource VirgilHudSectionTitle}" TextWrapping="Wrap" Margin="0,0,0,6" />
@@ -56,7 +56,7 @@
                                                 AutomationProperties.Name="Mini noyau Virgil applications" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Applications"
-                                   Style="{StaticResource VirgilHudSectionTitle}" />
+                                   Style="{StaticResource VirgilSubtitle}" />
                         <TextBlock x:Name="ApplicationsStatusText"
                                    Text="{Binding StatusText}"
                                    Style="{StaticResource VirgilHudSecondaryText}"
@@ -80,13 +80,6 @@
                             IsEnabled="{Binding IsReportButtonEnabled}"
                             AutomationProperties.Name="Voir le rapport applications"
                             Command="{Binding ViewReportCommand}" />
-                    <Button x:Name="ReturnHomeButton"
-                            Content="RETOUR ACCUEIL"
-                            Style="{StaticResource VirgilSecondaryButton}"
-                            MinWidth="130"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Retour accueil"
-                            Command="{Binding ReturnHomeCommand}" />
                 </WrapPanel>
 
                 <WrapPanel>
@@ -139,25 +132,36 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="ApplicationSearchBox"
+                             Grid.ColumnSpan="2"
                              MinHeight="32"
                              Margin="0,0,8,0"
                              VerticalContentAlignment="Center"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                              IsEnabled="{Binding IsIdle}"
                              AutomationProperties.Name="Rechercher une application" />
-                    <ComboBox x:Name="ApplicationFilterBox"
-                              Grid.Column="1"
-                              MinHeight="32"
-                              SelectedValuePath="Content"
-                              SelectedValue="{Binding SelectedFilter}"
-                              IsEnabled="{Binding IsIdle}"
-                              AutomationProperties.Name="Filtrer les applications">
-                        <ComboBoxItem Content="Applications" />
-                        <ComboBoxItem Content="Jeux" />
-                        <ComboBoxItem Content="Store" />
-                        <ComboBoxItem Content="Système" />
-                    </ComboBox>
                 </Grid>
+
+                <ListBox x:Name="ApplicationFilterBox"
+                         Margin="0,0,0,8"
+                         SelectedValuePath="Content"
+                         SelectedValue="{Binding SelectedFilter}"
+                         IsEnabled="{Binding IsIdle}"
+                         AutomationProperties.Name="Filtrer les applications">
+                    <ListBox.Template>
+                        <ControlTemplate TargetType="ListBox">
+                            <ItemsPresenter />
+                        </ControlTemplate>
+                    </ListBox.Template>
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBoxItem Content="Applications" />
+                    <ListBoxItem Content="Jeux" />
+                    <ListBoxItem Content="Store" />
+                    <ListBoxItem Content="Système" />
+                </ListBox>
 
                 <TextBlock Text="APPLICATIONS"
                            Style="{StaticResource VirgilHudSectionTitle}"
@@ -173,7 +177,7 @@
         <Grid Grid.Row="1" x:Name="ApplicationDetailsOverlay"
               Panel.ZIndex="20"
               Visibility="{Binding IsDetailsOpen, Converter={StaticResource BoolVisibility}}"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -202,9 +206,7 @@
                         <TextBlock Text="VIRGIL" Style="{StaticResource VirgilHudSectionTitle}" />
                         <TextBlock x:Name="DetailsTitleText"
                                    Text="{Binding DetailsTitle}"
-                                   FontSize="22"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource App.TextPrimaryBrush}"
+                                   Style="{StaticResource VirgilSubtitle}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
 
@@ -275,11 +277,11 @@
             </Border>
         </Grid>
 
-        <Grid Grid.Row="1" Panel.ZIndex="40" Visibility="{Binding IsConfirmationOpen, Converter={StaticResource BoolVisibility}}" Background="#DD06090D" KeyboardNavigation.TabNavigation="Cycle">
+        <Grid Grid.Row="1" Panel.ZIndex="40" Visibility="{Binding IsConfirmationOpen, Converter={StaticResource BoolVisibility}}" Background="{DynamicResource App.OverlayScrimBrush}" KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}" MaxWidth="820" MaxHeight="700" Margin="16" VerticalAlignment="Center">
                 <Grid>
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                    <TextBlock Text="{Binding ConfirmationTitle}" Style="{StaticResource VirgilHudSectionTitle}" />
+                    <TextBlock Text="{Binding ConfirmationTitle}" Style="{StaticResource VirgilSubtitle}" />
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,12,0,12">
                         <TextBlock Text="{Binding ConfirmationBody}" TextWrapping="Wrap" Style="{StaticResource VirgilHudSecondaryText}" />
                     </ScrollViewer>
@@ -294,7 +296,7 @@
         <Grid Grid.Row="1" x:Name="ApplicationsReportOverlay"
               Panel.ZIndex="30"
               Visibility="{Binding IsReportOpen, Converter={StaticResource BoolVisibility}}"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -310,7 +312,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Text="RAPPORT APPLICATIONS"
-                               Style="{StaticResource VirgilHudSectionTitle}" />
+                               Style="{StaticResource VirgilSubtitle}" />
                     <ScrollViewer Grid.Row="1"
                                   Margin="0,18,0,18"
                                   VerticalScrollBarVisibility="Auto"
