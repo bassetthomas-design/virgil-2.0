@@ -33,6 +33,29 @@ public partial class ApplicationsView : UserControl
     public void CancelActiveOperation() => _viewModel.CancelActiveOperation();
     public bool TryCloseOverlay() => _viewModel.TryCloseOverlay();
 
+    private void OnApplicationFilterSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (sender is not ListBox filter || args.OriginalSource != filter || filter.SelectedIndex >= 0)
+            return;
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (filter.SelectedIndex >= 0 ||
+                filter.DataContext is not ApplicationsViewModel viewModel ||
+                viewModel.SelectedFilter is not { } selectedFilter)
+                return;
+
+            for (var index = 0; index < filter.Items.Count; index++)
+            {
+                if (filter.Items[index] is ListBoxItem { Content: string label } && label == selectedFilter)
+                {
+                    filter.SelectedIndex = index;
+                    return;
+                }
+            }
+        }), DispatcherPriority.Input);
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(ApplicationsViewModel.IsDetailsOpen) && _viewModel.IsDetailsOpen)

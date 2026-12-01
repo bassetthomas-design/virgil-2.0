@@ -30,7 +30,8 @@ public sealed class ThemeR5Tests(ITestOutputHelper output)
         AssertAttributes(choices[2], "Content=Date d’installation");
         Assert.All(choices, choice => Assert.Equal(Presentation + "ComboBoxItem", choice.Name));
         AssertAttributes(filter, "Name=ApplicationFilterBox", "Margin=0,0,0,8", "SelectedValuePath=Content",
-            "SelectedValue={Binding SelectedFilter}", "IsEnabled={Binding IsIdle}", "AutomationProperties.Name=Filtrer les applications");
+            "SelectedValue={Binding SelectedFilter}", "SelectionChanged=OnApplicationFilterSelectionChanged",
+            "IsEnabled={Binding IsIdle}", "AutomationProperties.Name=Filtrer les applications");
         var template = Assert.Single(filter.Element(Presentation + "ListBox.Template")!.Elements());
         Assert.Equal(Presentation + "ControlTemplate", template.Name);
         AssertAttributes(template, "TargetType=ListBox");
