@@ -30,7 +30,7 @@ public static class VirgilDownloadPolicy
         uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort
         && uri.HostNameType == UriHostNameType.Dns && uri.UserInfo.Length == 0
         && !uri.GetComponents(UriComponents.StrongAuthority, UriFormat.UriEscaped).Contains('@')
-        && AllowedHosts.Contains(uri.IdnHost, StringComparer.OrdinalIgnoreCase);
+        && AllowedHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase);
     public static bool TryParseChecksum(string content, string expectedFileName, out string sha256)
     {
         sha256 = "";

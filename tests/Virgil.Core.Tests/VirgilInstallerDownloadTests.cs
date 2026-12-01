@@ -38,6 +38,8 @@ public sealed class VirgilInstallerDownloadTests : IDisposable
     [InlineData("https://objects.githubusercontent.com/x", true)]
     [InlineData("https://release-assets.githubusercontent.com/x?sig=1", true)]
     [InlineData("https://GitHub.com/x", true)]
+    [InlineData("https://ＧitHub.com/x", false)]
+    [InlineData("https://@github.com/x", false)]
     [InlineData("http://github.com/x", false)]
     [InlineData("https://github.com:8443/x", false)]
     [InlineData("https://user@github.com/x", false)]

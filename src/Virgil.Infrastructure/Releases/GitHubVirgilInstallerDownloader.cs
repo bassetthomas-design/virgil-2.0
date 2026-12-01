@@ -86,7 +86,8 @@ public sealed class GitHubVirgilInstallerDownloader(HttpClient client, string di
                 ? VirgilInstallerFailure.Cancelled : VirgilInstallerFailure.OfflineOrTimeout);
         }
         catch (DownloadFailure failure) { return new VirgilInstallerDownload.Failed(failure.Reason); }
-        catch (HttpRequestException) { return new VirgilInstallerDownload.Failed(VirgilInstallerFailure.OfflineOrTimeout); }
+        catch (Exception ex) when (ex is HttpRequestException or HttpIOException)
+        { return new VirgilInstallerDownload.Failed(VirgilInstallerFailure.OfflineOrTimeout); }
         catch (IOException) { return new VirgilInstallerDownload.Failed(VirgilInstallerFailure.FileSystemError); }
         catch (UnauthorizedAccessException) { return new VirgilInstallerDownload.Failed(VirgilInstallerFailure.FileSystemError); }
         finally

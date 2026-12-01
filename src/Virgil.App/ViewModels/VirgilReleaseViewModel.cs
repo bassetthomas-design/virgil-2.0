@@ -145,7 +145,9 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
                         return;
                     }
                     if (lifetime.IsCancellationRequested) return;
-                    if (!installer.Recheck())
+                    var matches = await Task.Run(installer.Recheck);
+                    if (lifetime.IsCancellationRequested) return;
+                    if (!matches)
                     {
                         IsUpdateOffered = false;
                         Status = "Mise à jour refusée : le fichier a changé depuis sa vérification. Fichier supprimé, rien n'a été lancé. La page de release reste disponible.";
