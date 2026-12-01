@@ -13,6 +13,10 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
     private readonly ISettingsService _settings;
     private readonly IProcessRunner _runner;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly IVirgilInstallerDownloader? _downloader;
+    private readonly IVirgilUpdateDialog? _dialog;
+    private CancellationTokenSource? _downloadCancellation;
+    private VirgilInstallerPlan? _installerPlan;
     private Uri? _releasePage;
     private bool _disposed;
     private bool _started;
@@ -22,20 +26,14 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string settingsStatus = "";
     [ObservableProperty] private bool checkAtStartup;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsReleasePageOffered))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsReleasePageOffered)),
+        NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
     private bool isUpdateOffered;
     public bool IsReleasePageOffered => !IsUpdateOffered;
-    [ObservableProperty] private bool isDownloading;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CancelUpdateDownloadCommand))]
+    private bool isDownloading;
 
-    public event EventHandler? CloseRequested { add { } remove { } }
-
-    private static bool CanInstallUpdate() => false;
-    [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
-    private Task InstallUpdate() => Task.CompletedTask;
-
-    private static bool CanCancelUpdateDownload() => false;
-    [RelayCommand(CanExecute = nameof(CanCancelUpdateDownload))]
-    private void CancelUpdateDownload() { }
+    public event EventHandler? CloseRequested;
 
     public VirgilReleaseViewModel(VirgilReleaseChecker checker, ApplicationVersionService version,
         ISettingsService settings, IProcessRunner runner, IVirgilInstallerDownloader? downloader = null,
@@ -44,6 +42,8 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
         _checker = checker;
         _settings = settings;
         _runner = runner;
+        _downloader = downloader;
+        _dialog = dialog;
         CurrentVersion = "Virgil " + (version.Current?.Value ?? "— version indisponible");
         checkAtStartup = settings.Current.CheckVirgilUpdatesAtStartup;
     }
@@ -57,7 +57,7 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
 
     private bool CanWork() => !_busy && !_disposed;
     private void NotifyWorkCommands()
-    { CheckCommand.NotifyCanExecuteChanged(); SavePreferenceCommand.NotifyCanExecuteChanged(); OpenReleaseCommand.NotifyCanExecuteChanged(); }
+    { CheckCommand.NotifyCanExecuteChanged(); SavePreferenceCommand.NotifyCanExecuteChanged(); OpenReleaseCommand.NotifyCanExecuteChanged(); InstallUpdateCommand.NotifyCanExecuteChanged(); }
 
     [RelayCommand(CanExecute = nameof(CanWork))]
     private Task Check() => CheckAsync(false);
@@ -68,6 +68,8 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
         _busy = true;
         NotifyWorkCommands();
         _releasePage = null;
+        _installerPlan = null;
+        IsUpdateOffered = false;
         OpenReleaseCommand.NotifyCanExecuteChanged();
         try
         {
@@ -81,9 +83,135 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
                 ReleaseCheckResult.Impossible failure => "Vérification impossible : " + FailureText(failure.Reason),
                 _ => "Vérification impossible : réponse invalide."
             };
-            if (result is ReleaseCheckResult.NewVersion available) _releasePage = available.Release.Page;
+            if (result is ReleaseCheckResult.NewVersion available)
+            {
+                _releasePage = available.Release.Page;
+                if (_downloader is not null && _dialog is not null)
+                    _installerPlan = VirgilInstallerPlan.For(available.Release);
+                if (_installerPlan is not null)
+                {
+                    IsUpdateOffered = true;
+                    Status = $"Nouvelle version disponible : {available.Release.Version.Value} — {available.Release.PublishedAt:dd/MM/yyyy}. « Mettre à jour » télécharge l'installateur et vérifie son empreinte SHA-256 avant de vous demander confirmation.";
+                }
+            }
         }
         finally { _busy = false; NotifyWorkCommands(); }
+    }
+
+    private bool CanInstallUpdate() => CanWork() && IsUpdateOffered;
+    private bool CanCancelUpdateDownload() => IsDownloading;
+
+    [RelayCommand(CanExecute = nameof(CanCancelUpdateDownload))]
+    private void CancelUpdateDownload() => _downloadCancellation?.Cancel();
+
+    [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
+    private async Task InstallUpdate()
+    {
+        if (!CanInstallUpdate() || _installerPlan is not { } plan || _downloader is null || _dialog is null) return;
+
+        var lifetime = _lifetime.Token;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        _downloadCancellation = cancellation;
+        _busy = true;
+        IsDownloading = true;
+        NotifyWorkCommands();
+        var version = plan.Version.Value;
+        Status = $"Téléchargement de Virgil {version}…";
+        try
+        {
+            var progress = new Progress<int>(percent =>
+            {
+                if (IsDownloading && ReferenceEquals(_downloadCancellation, cancellation) && !cancellation.IsCancellationRequested)
+                    Status = $"Téléchargement de Virgil {version} : {percent} %";
+            });
+            var download = await _downloader.DownloadAsync(plan, progress, cancellation.Token);
+            _downloadCancellation = null;
+            IsDownloading = false;
+
+            if (download is VirgilInstallerDownload.Verified verified)
+            {
+                var installer = verified.Installer;
+                var launched = false;
+                try
+                {
+                    if (cancellation.IsCancellationRequested)
+                    {
+                        Status = CancelledDownload;
+                        return;
+                    }
+                    if (!_dialog.ConfirmInstall(version))
+                    {
+                        Status = "Installation non lancée : vous avez refusé. Fichier supprimé.";
+                        return;
+                    }
+                    if (lifetime.IsCancellationRequested) return;
+                    if (!installer.Recheck())
+                    {
+                        IsUpdateOffered = false;
+                        Status = "Mise à jour refusée : le fichier a changé depuis sa vérification. Fichier supprimé, rien n'a été lancé. La page de release reste disponible.";
+                        return;
+                    }
+
+                    try
+                    {
+                        var launch = await _runner.LaunchAsync(new ProcessLaunchRequest(installer.FilePath, [],
+                            UseShellExecute: true), lifetime);
+                        launched = launch.Started;
+                    }
+                    catch (Exception) { launched = false; }
+
+                    IsUpdateOffered = false;
+                    if (!launched)
+                    {
+                        Status = "Impossible de lancer l'installateur. Fichier supprimé. La page de release reste disponible.";
+                        return;
+                    }
+                }
+                finally
+                {
+                    if (launched) installer.Dispose();
+                    else installer.Discard();
+                }
+
+                Status = $"Installateur de Virgil {version} lancé. Suivez ses étapes pour terminer la mise à jour.";
+                if (!lifetime.IsCancellationRequested && _dialog.ConfirmClose(version))
+                    CloseRequested?.Invoke(this, EventArgs.Empty);
+            }
+            else if (download is VirgilInstallerDownload.Failed failure)
+            {
+                if (failure.Reason != VirgilInstallerFailure.Cancelled) IsUpdateOffered = false;
+                Status = DownloadFailureText(failure.Reason);
+            }
+        }
+        finally
+        {
+            _downloadCancellation = null;
+            IsDownloading = false;
+            _busy = false;
+            NotifyWorkCommands();
+        }
+    }
+
+    private const string CancelledDownload = "Téléchargement annulé. Fichier supprimé, rien n'a été lancé.";
+
+    private static string DownloadFailureText(VirgilInstallerFailure reason)
+    {
+        const string fallback = " Rien n'a été lancé. La page de release reste disponible.";
+        return reason switch
+        {
+            VirgilInstallerFailure.Cancelled => CancelledDownload,
+            VirgilInstallerFailure.HashMismatch => "Mise à jour refusée : l'empreinte SHA-256 du fichier téléchargé ne correspond pas à celle publiée. Fichier supprimé, rien n'a été lancé. La page de release reste disponible.",
+            VirgilInstallerFailure.HostNotAllowed => "Mise à jour refusée : le téléchargement passait par un domaine non autorisé." + fallback,
+            VirgilInstallerFailure.ChecksumMissing or VirgilInstallerFailure.ChecksumInvalid => "Mise à jour impossible : empreinte SHA-256 publiée introuvable ou illisible." + fallback,
+            _ => "Téléchargement impossible : " + (reason switch
+            {
+                VirgilInstallerFailure.TooLarge => "fichier plus gros que prévu.",
+                VirgilInstallerFailure.TooManyRedirects => "trop de redirections.",
+                VirgilInstallerFailure.OfflineOrTimeout => "hors ligne ou délai d'attente dépassé.",
+                VirgilInstallerFailure.FileSystemError => "écriture impossible dans le dossier temporaire.",
+                _ => "réponse inattendue de GitHub."
+            }) + fallback
+        };
     }
 
     public static string FailureText(ReleaseFailure reason) => reason switch
