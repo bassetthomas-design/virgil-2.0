@@ -31,6 +31,11 @@
                         Style="{StaticResource VirgilSecondaryButton}" HorizontalAlignment="Left" Margin="0,6,0,0" />
             </StackPanel>
         </DataTemplate>
+        <DataTemplate x:Key="UpdateSourceCardTemplate">
+            <Border Style="{StaticResource VirgilHudCard}" Margin="0,0,0,8">
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SingleUpdateCardTemplate}" Focusable="False" />
+            </Border>
+        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:UpdateItemViewModel}">
             <Border Style="{StaticResource VirgilHudCard}" Margin="0,0,0,8">
                 <StackPanel>
@@ -84,7 +89,7 @@
                                                 AutomationProperties.Name="Mini noyau Virgil mises à jour" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="MISES À JOUR"
-                                   Style="{StaticResource VirgilHudSectionTitle}" />
+                                   Style="{StaticResource VirgilSubtitle}" />
                         <TextBlock x:Name="UpdatesStatusText"
                                    Text="{Binding StatusText}"
                                    Style="{StaticResource VirgilHudSecondaryText}"
@@ -107,20 +112,6 @@
                             Margin="0,0,8,8"
                             AutomationProperties.Name="Tout mettre à jour"
                             Command="{Binding RunAllCommand}" />
-                    <Button x:Name="OpenWindowsUpdateButton" IsEnabled="{Binding IsIdle}"
-                            Content="OUVRIR WINDOWS UPDATE"
-                            Style="{StaticResource VirgilSecondaryButton}"
-                            MinWidth="175"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Ouvrir Windows Update"
-                            Command="{Binding OpenWindowsUpdateCommand}" />
-                    <Button x:Name="InspectDriversButton" IsEnabled="{Binding IsIdle}"
-                            Content="EXAMINER LES PILOTES"
-                            Style="{StaticResource VirgilSecondaryButton}"
-                            MinWidth="165"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Examiner les pilotes"
-                            Command="{Binding InspectDriversCommand}" />
                     <Button x:Name="ViewUpdatesReportButton" IsEnabled="{Binding IsReportButtonEnabled}"
                             Content="VOIR LE RAPPORT"
                             Style="{StaticResource VirgilSecondaryButton}"
@@ -137,9 +128,6 @@
                             Command="{Binding ReturnHomeCommand}" />
                 </WrapPanel>
 
-                <Button Content="INSTALLER LE MODULE WINGET" Command="{Binding InstallWingetModuleCommand}"
-                        IsEnabled="{Binding IsIdle}" Visibility="{Binding IsModuleInstallVisible, Converter={StaticResource BoolVisibility}}"
-                        Style="{StaticResource VirgilSecondaryButton}" HorizontalAlignment="Left" Margin="0,0,0,8" />
                 <Border Style="{StaticResource VirgilHudCard}" Margin="0,0,0,8">
                     <StackPanel>
                         <TextBlock Text="{Binding RebootStatusText}"
@@ -166,6 +154,9 @@
                                        Text="{Binding WingetStatus}" TextWrapping="Wrap"
                                    Style="{StaticResource VirgilHudSecondaryText}"
                                        Margin="0,4,0,0" />
+                            <Button Content="INSTALLER LE MODULE WINGET" Command="{Binding InstallWingetModuleCommand}"
+                                    IsEnabled="{Binding IsIdle}" Visibility="{Binding IsModuleInstallVisible, Converter={StaticResource BoolVisibility}}"
+                                    Style="{StaticResource VirgilSecondaryButton}" HorizontalAlignment="Left" Margin="0,8,0,0" />
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="1"
@@ -177,11 +168,25 @@
                                        Text="{Binding WindowsUpdateStatus}" TextWrapping="Wrap"
                                    Style="{StaticResource VirgilHudSecondaryText}"
                                        Margin="0,4,0,10" />
+                            <Button x:Name="OpenWindowsUpdateButton" IsEnabled="{Binding IsIdle}"
+                                    Content="OUVRIR WINDOWS UPDATE"
+                                    Style="{StaticResource VirgilSecondaryButton}"
+                                    MinWidth="175"
+                                    HorizontalAlignment="Left" Margin="0,0,0,10"
+                                    AutomationProperties.Name="Ouvrir Windows Update"
+                                    Command="{Binding OpenWindowsUpdateCommand}" />
                             <TextBlock Text="PILOTES" Style="{StaticResource VirgilMicroLabel}" />
                             <TextBlock x:Name="DriversStatusText"
                                        Text="{Binding DriversStatus}" TextWrapping="Wrap"
                                    Style="{StaticResource VirgilHudSecondaryText}"
                                        Margin="0,4,0,0" />
+                            <Button x:Name="InspectDriversButton" IsEnabled="{Binding IsIdle}"
+                                    Content="EXAMINER LES PILOTES"
+                                    Style="{StaticResource VirgilSecondaryButton}"
+                                    MinWidth="165"
+                                    HorizontalAlignment="Left" Margin="0,8,0,0"
+                                    AutomationProperties.Name="Examiner les pilotes"
+                                    Command="{Binding InspectDriversCommand}" />
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -192,18 +197,18 @@
                 <ItemsControl x:Name="UpdatesListPanel" ItemsSource="{Binding Entries}" KeyboardNavigation.TabNavigation="Continue" />
 
                 <TextBlock Text="{Binding SingleSourceSummary}" Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap" Margin="0,8,0,6" />
-                <ItemsControl ItemsSource="{Binding SourceCards}" ItemTemplate="{StaticResource SingleUpdateCardTemplate}" />
+                <ItemsControl ItemsSource="{Binding SourceCards}" ItemTemplate="{StaticResource UpdateSourceCardTemplate}" />
                 <TextBlock Text="PILOTES"
                            Style="{StaticResource VirgilHudSectionTitle}"
                            Margin="0,8,0,6" />
-                <ItemsControl ItemsSource="{Binding DriverSourceCards}" ItemTemplate="{StaticResource SingleUpdateCardTemplate}" />
+                <ItemsControl ItemsSource="{Binding DriverSourceCards}" ItemTemplate="{StaticResource UpdateSourceCardTemplate}" />
                 <ItemsControl x:Name="DriversListPanel" ItemsSource="{Binding DriverCards}" ItemTemplate="{StaticResource UpdatesTextCardTemplate}" KeyboardNavigation.TabNavigation="Continue" />
             </StackPanel>
         </ScrollViewer>
 
         <Grid Grid.Row="1" x:Name="UpdateValidationOverlay"
               Panel.ZIndex="20"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle" Visibility="{Binding IsValidationOpen, Converter={StaticResource BoolVisibility}}">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -232,9 +237,7 @@
                         <TextBlock Text="VIRGIL" Style="{StaticResource VirgilHudSectionTitle}" />
                         <TextBlock x:Name="ValidationTitleText"
                                    Text="{Binding ValidationTitle}"
-                                   FontSize="22"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource App.TextPrimaryBrush}"
+                                   Style="{StaticResource VirgilSubtitle}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
 
@@ -312,7 +315,7 @@
 
         <Grid Grid.Row="1" x:Name="UpdatesReportOverlay"
               Panel.ZIndex="30"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle" Visibility="{Binding IsReportOpen, Converter={StaticResource BoolVisibility}}">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -328,7 +331,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Text="RAPPORT MISES À JOUR"
-                               Style="{StaticResource VirgilHudSectionTitle}" />
+                               Style="{StaticResource VirgilSubtitle}" />
                     <ScrollViewer Grid.Row="1"
                                   Margin="0,16,0,16"
                                   VerticalScrollBarVisibility="Auto"
