@@ -547,7 +547,7 @@ public sealed class ThemeR8Tests(ITestOutputHelper output)
     }
 
     private static void AssertValues(string expected, IEnumerable<string> actual) =>
-        Assert.Equal(expected.Split('\n').Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
+        Assert.Equal(expected.ReplaceLineEndings("\n").Split('\n').Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
 
     private static Border? FindCard(DependencyObject element)
     {
