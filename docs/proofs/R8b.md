@@ -39,11 +39,11 @@ Le résultat de la CI du head contenant cette preuve figure dans la description 
 Sortie de `git diff --stat origin/main...HEAD`.
 
 ```text
- docs/proofs/R8b.md                                 |  52 +++++++++
+ docs/proofs/R8b.md                                 |  53 +++++++++
  src/Virgil.App/ViewModels/ApplicationsViewModel.cs |  12 +-
  src/Virgil.App/Views/ApplicationsView.xaml.cs      |  24 ++++
  .../ApplicationsFilterSelectionTests.cs            | 130 +++++++++++++++++++++
- 4 files changed, 217 insertions(+), 1 deletion(-)
+ 4 files changed, 218 insertions(+), 1 deletion(-)
 ```
 
 `git diff --check`, `git diff -w` et le contrôle UTF-8 sans BOM et LF ont été effectués.
