@@ -15,6 +15,7 @@ public partial class ApplicationsView : UserControl
     public ApplicationsView(ApplicationsViewModel viewModel)
     {
         InitializeComponent();
+        ApplicationFilterBox.SelectionChanged += OnApplicationFilterSelectionChanged;
         _viewModel = viewModel;
         DataContext = viewModel;
         viewModel.VirgilMessageRequested += message => VirgilMessageRequested?.Invoke(message);
@@ -32,6 +33,29 @@ public partial class ApplicationsView : UserControl
     public void FocusAnalyzeButton() => Dispatcher.BeginInvoke(new Action(() => AnalyzeApplicationsButton.Focus()), DispatcherPriority.Input);
     public void CancelActiveOperation() => _viewModel.CancelActiveOperation();
     public bool TryCloseOverlay() => _viewModel.TryCloseOverlay();
+
+    private void OnApplicationFilterSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (sender is not ListBox filter || args.OriginalSource != filter || filter.SelectedIndex >= 0)
+            return;
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (filter.SelectedIndex >= 0 ||
+                filter.DataContext is not ApplicationsViewModel viewModel ||
+                viewModel.SelectedFilter is not { } selectedFilter)
+                return;
+
+            for (var index = 0; index < filter.Items.Count; index++)
+            {
+                if (filter.Items[index] is ListBoxItem { Content: string label } && label == selectedFilter)
+                {
+                    filter.SelectedIndex = index;
+                    return;
+                }
+            }
+        }), DispatcherPriority.Background);
+    }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
