@@ -28,7 +28,7 @@
                                                 AutomationProperties.Name="Mini noyau Virgil ressources" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="RESSOURCES SYSTÈME"
-                                   Style="{StaticResource VirgilHudSectionTitle}" />
+                                   Style="{StaticResource VirgilSubtitle}" />
                         <TextBlock x:Name="ResourcesStatusText"
                                    Text="{Binding StatusText}"
                                    Style="{StaticResource VirgilHudSecondaryText}"
@@ -53,22 +53,6 @@
                             Margin="0,0,8,8"
                             AutomationProperties.Name="Afficher les processus lourds"
                             Command="{Binding HeavyProcessesCommand}" />
-                    <Button x:Name="ReleaseInactiveMemoryButton"
-                            IsEnabled="{Binding IsIdle}"
-                            Content="{Binding ReleaseInactiveMemoryLabel}"
-                            Style="{StaticResource VirgilSecondaryButton}"
-                            MinWidth="210"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Informations sur la libération de mémoire inactive"
-                            Command="{Binding ReleaseInactiveMemoryCommand}" />
-                    <Button x:Name="RestartExplorerButton"
-                            IsEnabled="{Binding IsIdle}"
-                            Content="RELANCER EXPLORER"
-                            Style="{StaticResource VirgilSecondaryButton}"
-                            MinWidth="160"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Relancer Explorer Windows"
-                            Command="{Binding RestartExplorerCommand}" />
                     <Button x:Name="ViewResourcesReportButton"
                             Content="VOIR LE RAPPORT"
                             Style="{StaticResource VirgilSecondaryButton}"
@@ -77,14 +61,6 @@
                             IsEnabled="{Binding IsReportButtonEnabled}"
                             AutomationProperties.Name="Voir le rapport ressources"
                             Command="{Binding ViewReportCommand}" />
-                    <Button x:Name="ReturnHomeButton"
-                            IsEnabled="{Binding IsIdle}"
-                            Content="RETOUR ACCUEIL"
-                            Style="{StaticResource VirgilSecondaryButton}"
-                            MinWidth="130"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Retour accueil"
-                            Command="{Binding ReturnHomeCommand}" />
                 </WrapPanel>
 
                 <Rectangle Style="{StaticResource VirgilSeparator}" />
@@ -106,6 +82,15 @@
                                        Text="{Binding MemorySummaryText}"
                                        Style="{StaticResource VirgilHudSecondaryText}"
                                        Margin="0,4,0,0" />
+                            <Button x:Name="ReleaseInactiveMemoryButton"
+                                    IsEnabled="{Binding IsIdle}"
+                                    Content="{Binding ReleaseInactiveMemoryLabel}"
+                                    Style="{StaticResource VirgilSecondaryButton}"
+                                    MinWidth="210"
+                                    Margin="0,8,0,0"
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Informations sur la libération de mémoire inactive"
+                                    Command="{Binding ReleaseInactiveMemoryCommand}" />
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="1" Style="{StaticResource VirgilHudCard}" Margin="6,0,0,8">
@@ -115,6 +100,15 @@
                                        Text="{Binding SessionSummaryText}"
                                        Style="{StaticResource VirgilHudSecondaryText}"
                                        Margin="0,4,0,10" />
+                            <Button x:Name="RestartExplorerButton"
+                                    IsEnabled="{Binding IsIdle}"
+                                    Content="RELANCER EXPLORER"
+                                    Style="{StaticResource VirgilSecondaryButton}"
+                                    MinWidth="160"
+                                    Margin="0,0,0,10"
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Relancer Explorer Windows"
+                                    Command="{Binding RestartExplorerCommand}" />
                             <TextBlock Text="GARDE-FOUS" Style="{StaticResource VirgilMicroLabel}" />
                             <TextBlock Text="Aucune fermeture automatique. Processus critiques bloqués. Aucun redémarrage forcé."
                                        Style="{StaticResource VirgilHudSecondaryText}"
@@ -163,9 +157,8 @@
                         <DataTemplate>
                             <Border Style="{StaticResource VirgilHudCard}" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <TextBlock Text="{Binding Header}" Style="{StaticResource VirgilHudSecondaryText}"
-                                               TextWrapping="Wrap" Margin="0,3,0,0" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource App.TextPrimaryBrush}" />
+                                    <TextBlock Text="{Binding Header}" Style="{StaticResource VirgilBodyStrong}"
+                                               TextWrapping="Wrap" Margin="0,3,0,0" />
                                     <TextBlock Text="{Binding UsageLine}" Style="{StaticResource VirgilHudSecondaryText}"
                                                TextWrapping="Wrap" Margin="0,3,0,0" />
                                     <TextBlock Text="{Binding PublisherLine}" Style="{StaticResource VirgilHudSecondaryText}"
@@ -200,7 +193,7 @@
         <Grid x:Name="ResourceValidationOverlay"
               Panel.ZIndex="20"
               Visibility="{Binding IsValidationOpen, Converter={StaticResource BoolToVisibility}}"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -229,9 +222,7 @@
                         <TextBlock Text="VIRGIL" Style="{StaticResource VirgilHudSectionTitle}" />
                         <TextBlock x:Name="ValidationTitleText"
                                    Text="{Binding ValidationTitle}"
-                                   FontSize="22"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource App.TextPrimaryBrush}"
+                                   Style="{StaticResource VirgilSubtitle}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
                     <ScrollViewer Grid.Row="1"
@@ -281,7 +272,7 @@
         <Grid x:Name="ResourcesReportOverlay"
               Panel.ZIndex="30"
               Visibility="{Binding IsReportOpen, Converter={StaticResource BoolToVisibility}}"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -297,7 +288,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Text="RAPPORT RESSOURCES"
-                               Style="{StaticResource VirgilHudSectionTitle}" />
+                               Style="{StaticResource VirgilSubtitle}" />
                     <ScrollViewer Grid.Row="1"
                                   Margin="0,16,0,16"
                                   VerticalScrollBarVisibility="Auto"
