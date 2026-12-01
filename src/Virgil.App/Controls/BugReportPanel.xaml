@@ -15,10 +15,9 @@
                        Text="Ouvre une page GitHub préremplie dans votre navigateur. Rien n'est envoyé sans vous." />
         </Grid>
         <TextBlock Text="{Binding ErrorText}" Margin="0,6,0,4" TextWrapping="Wrap"
-                   Foreground="{DynamicResource App.TextPrimaryBrush}"
+                   Style="{StaticResource VirgilBodyText}"
                    Visibility="{Binding HasError, Converter={StaticResource ErrorVisibility}}" />
         <TextBox Text="{Binding FailedUrl, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
-                 Foreground="{DynamicResource App.TextPrimaryBrush}" Background="{DynamicResource App.BackgroundBrush}"
                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
                  AutomationProperties.Name="Lien du signalement" AutomationProperties.AutomationId="BugReportUrlText"
                  Visibility="{Binding HasError, Converter={StaticResource ErrorVisibility}}" />
