@@ -15,6 +15,7 @@ public partial class ApplicationsView : UserControl
     public ApplicationsView(ApplicationsViewModel viewModel)
     {
         InitializeComponent();
+        ApplicationFilterBox.SelectionChanged += OnApplicationFilterSelectionChanged;
         _viewModel = viewModel;
         DataContext = viewModel;
         viewModel.VirgilMessageRequested += message => VirgilMessageRequested?.Invoke(message);
@@ -53,7 +54,7 @@ public partial class ApplicationsView : UserControl
                     return;
                 }
             }
-        }), DispatcherPriority.Input);
+        }), DispatcherPriority.Background);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
