@@ -309,7 +309,7 @@ public sealed class ThemeR2Tests(ITestOutputHelper output)
             ("Controls/ConnectionSecurityPanel.xaml",
             ["Actualiser", "CONNEXION ET SÉCURITÉ RÉSEAU", "Détails", "Internet", "Protection Wi-Fi", "VPN", "Voir l'écran Réseau"]),
             ("Views/VirgilReleaseView.xaml",
-            ["Enregistrer ce réglage", "Ouvrir la page de release", "Vérifier au démarrage (au plus une fois par 24 h)", "Vérifier les mises à jour de Virgil"])
+            ["Annuler le téléchargement", "Enregistrer ce réglage", "Mettre à jour", "Ouvrir la page de release", "Vérifier au démarrage (au plus une fois par 24 h)", "Vérifier les mises à jour de Virgil"])
         };
         foreach (var (path, labels) in sources)
         {

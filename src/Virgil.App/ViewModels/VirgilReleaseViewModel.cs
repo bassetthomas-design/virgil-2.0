@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Virgil.App.Services;
 using Virgil.Core.Processes;
 using Virgil.Core.Releases;
 using Virgil.Core.Settings;
@@ -21,8 +22,24 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string settingsStatus = "";
     [ObservableProperty] private bool checkAtStartup;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsReleasePageOffered))]
+    private bool isUpdateOffered;
+    public bool IsReleasePageOffered => !IsUpdateOffered;
+    [ObservableProperty] private bool isDownloading;
+
+    public event EventHandler? CloseRequested { add { } remove { } }
+
+    private static bool CanInstallUpdate() => false;
+    [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
+    private Task InstallUpdate() => Task.CompletedTask;
+
+    private static bool CanCancelUpdateDownload() => false;
+    [RelayCommand(CanExecute = nameof(CanCancelUpdateDownload))]
+    private void CancelUpdateDownload() { }
+
     public VirgilReleaseViewModel(VirgilReleaseChecker checker, ApplicationVersionService version,
-        ISettingsService settings, IProcessRunner runner)
+        ISettingsService settings, IProcessRunner runner, IVirgilInstallerDownloader? downloader = null,
+        IVirgilUpdateDialog? dialog = null)
     {
         _checker = checker;
         _settings = settings;
