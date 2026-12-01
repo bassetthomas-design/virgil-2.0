@@ -27,7 +27,7 @@
                                                 AutomationProperties.Name="Mini noyau Virgil rapports" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="RAPPORTS / HISTORIQUE"
-                                   Style="{StaticResource VirgilHudSectionTitle}" />
+                                   Style="{StaticResource VirgilSubtitle}" />
                         <TextBlock x:Name="ReportsStatusText" Text="{Binding StatusText}"
                                    Style="{StaticResource VirgilHudSecondaryText}"
                                    Margin="0,4,0,0" />
@@ -58,12 +58,6 @@
                             IsEnabled="{Binding IsExportEnabled}"
                             AutomationProperties.Name="Exporter manuellement le rapport sélectionné"
                             Command="{Binding ExportSelectedCommand}" />
-                    <Button Content="RETOUR ACCUEIL"
-                            Style="{StaticResource VirgilSecondaryButton}"
-                            MinWidth="130"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Retour accueil"
-                            Command="{Binding ReturnHomeCommand}" />
                 </WrapPanel>
 
                 <Border Style="{StaticResource VirgilHudCard}" Margin="0,2,0,8">
@@ -101,8 +95,8 @@
                         <DataTemplate>
                             <Border Style="{StaticResource VirgilHudCard}" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <TextBlock Text="{Binding Header}" Style="{StaticResource VirgilHudSecondaryText}"
-                                               TextWrapping="Wrap" Margin="0,3,0,0" FontWeight="SemiBold" Foreground="{DynamicResource App.TextPrimaryBrush}" />
+                                    <TextBlock Text="{Binding Header}" Style="{StaticResource VirgilBodyStrong}"
+                                               TextWrapping="Wrap" Margin="0,3,0,0" />
                                     <TextBlock Text="{Binding Title}" Style="{StaticResource VirgilHudSecondaryText}"
                                                TextWrapping="Wrap" Margin="0,3,0,0" />
                                     <TextBlock Text="{Binding Summary}" Style="{StaticResource VirgilHudSecondaryText}"
@@ -136,7 +130,7 @@
         <Grid x:Name="ReportDetailsOverlay"
               Panel.ZIndex="30"
               Visibility="{Binding IsDetailsOpen, Converter={StaticResource BooleanToVisibility}}"
-              Background="#CC06090D"
+              Background="{DynamicResource App.OverlayScrimBrush}"
               FocusManager.IsFocusScope="True"
               KeyboardNavigation.TabNavigation="Cycle">
             <Border Style="{StaticResource VirgilOverlayCard}"
@@ -152,7 +146,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock x:Name="DetailsTitleText" Text="{Binding DetailsTitle}"
-                               Style="{StaticResource VirgilHudSectionTitle}" />
+                               Style="{StaticResource VirgilSubtitle}" />
                     <ScrollViewer Grid.Row="1"
                                   Margin="0,16,0,16"
                                   VerticalScrollBarVisibility="Auto"
