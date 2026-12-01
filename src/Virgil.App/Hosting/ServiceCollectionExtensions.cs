@@ -211,8 +211,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<NetworkView>(sp => new NetworkView { DataContext = sp.GetRequiredService<NetworkViewModel>() });
         services.AddSingleton<StartupViewModel>(sp => new StartupViewModel(sp.GetRequiredService<IStartupInventorySource>(), sp.GetRequiredService<StartupChangeService>(), sp.GetRequiredService<IConfirmationService>()));
         services.AddSingleton<StartupView>(sp => new StartupView(sp.GetRequiredService<StartupViewModel>()));
+        services.AddSingleton<IVirgilInstallerDownloader>(_ => new GitHubVirgilInstallerDownloader(new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan }, Path.Combine(Path.GetTempPath(), "Virgil", "updates")));
+        services.AddSingleton<IVirgilUpdateDialog>(_ => new VirgilUpdateDialogService());
         services.AddSingleton<VirgilReleaseViewModel>(sp => new VirgilReleaseViewModel(sp.GetRequiredService<VirgilReleaseChecker>(),
-            sp.GetRequiredService<ApplicationVersionService>(), sp.GetRequiredService<Virgil.Core.Settings.ISettingsService>(), sp.GetRequiredService<IProcessRunner>()));
+            sp.GetRequiredService<ApplicationVersionService>(), sp.GetRequiredService<Virgil.Core.Settings.ISettingsService>(), sp.GetRequiredService<IProcessRunner>(),
+            sp.GetRequiredService<IVirgilInstallerDownloader>(), sp.GetRequiredService<IVirgilUpdateDialog>()));
         services.AddSingleton<VirgilReleaseView>(sp => new VirgilReleaseView(sp.GetRequiredService<VirgilReleaseViewModel>()));
         services.AddSingleton<DiagnosticViewModel>(sp => new DiagnosticViewModel(sp.GetRequiredService<DiagnosticModule>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IConfirmationService>(), sp.GetRequiredService<ISystemStatusStore>()));
         services.AddSingleton<DiagnosticView>(sp => new DiagnosticView(sp.GetRequiredService<DiagnosticViewModel>()));

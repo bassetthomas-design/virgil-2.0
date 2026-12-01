@@ -21,11 +21,11 @@ public sealed class ThemeR10Tests(ITestOutputHelper output)
     [Fact]
     public void Release_banner_rows_keep_spacing_when_wrapping()
     {
-        var stack = Assert.Single(Load(Release).Elements());
+        var stack = Assert.Single(Load(Release).Elements(), e => e.Name == Presentation + "StackPanel");
         Assert.Equal(Presentation + "StackPanel", stack.Name);
         Assert.Equal("0", (string?)stack.Attribute("Margin"));
         var leaves = stack.Descendants().Where(element => !element.HasElements).ToArray();
-        string?[] margins = ["0,0,12,4", "0,0,12,4", "0,0,0,4", "0,2,0,4", "0,0,12,4", "0,0,0,4", null];
+        string?[] margins = ["0,0,12,4", "0,0,12,4", "0,0,12,4", "0,0,12,4", "0,0,0,4", "0,2,0,4", "0,0,12,4", "0,0,0,4", null];
         Assert.Equal(margins, leaves.Select(element => (string?)element.Attribute("Margin")).ToArray());
         Assert.Equal(Presentation + "TextBlock", leaves[^1].Name);
     }
@@ -58,7 +58,7 @@ public sealed class ThemeR10Tests(ITestOutputHelper output)
                 "Visibility=" + ErrorVisibility]);
 
         Assert.Equal(
-            ["Enregistrer ce réglage", "Ouvrir la page de release",
+            ["Annuler le téléchargement", "Enregistrer ce réglage", "Mettre à jour", "Ouvrir la page de release",
                 "Vérifier au démarrage (au plus une fois par 24 h)", "Vérifier les mises à jour de Virgil"],
             Labels(release));
         Assert.Equal(
@@ -136,11 +136,15 @@ public sealed class ThemeR10Tests(ITestOutputHelper output)
         AssertTree(release,
             [
                 ("UserControl", ["x:Class=Virgil.App.Views.VirgilReleaseView"]),
+                ("UserControl/UserControl.Resources", []),
+                ("UserControl/UserControl.Resources/BooleanToVisibilityConverter", ["x:Key=ReleaseVisibility"]),
                 ("UserControl/StackPanel", ["Margin=0"]),
                 ("UserControl/StackPanel/WrapPanel", []),
                 ("UserControl/StackPanel/WrapPanel/TextBlock", ["Style={StaticResource VirgilHudSecondaryText}", "Text={Binding CurrentVersion}", "VerticalAlignment=Center"]),
                 ("UserControl/StackPanel/WrapPanel/Button", ["Style={StaticResource VirgilSecondaryButton}", "Content=Vérifier les mises à jour de Virgil", "Command={Binding CheckCommand}"]),
-                ("UserControl/StackPanel/WrapPanel/Button", ["Style={StaticResource VirgilSecondaryButton}", "Content=Ouvrir la page de release", "Command={Binding OpenReleaseCommand}"]),
+                ("UserControl/StackPanel/WrapPanel/Button", ["Style={StaticResource VirgilSecondaryButton}", "Content=Mettre à jour", "Command={Binding InstallUpdateCommand}", "Visibility={Binding IsUpdateOffered, Converter={StaticResource ReleaseVisibility}}"]),
+                ("UserControl/StackPanel/WrapPanel/Button", ["Style={StaticResource VirgilSecondaryButton}", "Content=Annuler le téléchargement", "Command={Binding CancelUpdateDownloadCommand}", "Visibility={Binding IsDownloading, Converter={StaticResource ReleaseVisibility}}"]),
+                ("UserControl/StackPanel/WrapPanel/Button", ["Style={StaticResource VirgilSecondaryButton}", "Content=Ouvrir la page de release", "Command={Binding OpenReleaseCommand}", "Visibility={Binding IsReleasePageOffered, Converter={StaticResource ReleaseVisibility}}"]),
                 ("UserControl/StackPanel/TextBlock", ["Style={StaticResource VirgilHudSecondaryText}", "Text={Binding Status}", "TextWrapping=Wrap"]),
                 ("UserControl/StackPanel/WrapPanel", []),
                 ("UserControl/StackPanel/WrapPanel/CheckBox", ["Content=Vérifier au démarrage (au plus une fois par 24 h)", "IsChecked={Binding CheckAtStartup}", "VerticalAlignment=Center"]),
@@ -165,7 +169,7 @@ public sealed class ThemeR10Tests(ITestOutputHelper output)
 
         var attributes = release.DescendantsAndSelf().Concat(report.DescendantsAndSelf())
             .SelectMany(element => element.Attributes()).ToArray();
-        string[] commands = ["{Binding CheckCommand}", "{Binding OpenReleaseCommand}",
+        string[] commands = ["{Binding CheckCommand}", "{Binding InstallUpdateCommand}", "{Binding CancelUpdateDownloadCommand}", "{Binding OpenReleaseCommand}",
             "{Binding SavePreferenceCommand}", "{Binding OpenCommand}"];
         Assert.Equal(commands, attributes.Where(attribute => attribute.Name == "Command")
             .Select(attribute => attribute.Value).ToArray());

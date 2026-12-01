@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using Virgil.App.ViewModels;
 
@@ -8,5 +9,6 @@ public partial class VirgilReleaseView : UserControl
     {
         InitializeComponent();
         DataContext = viewModel;
+        viewModel.CloseRequested += (_, _) => Window.GetWindow(this)?.Close();
     }
 }
