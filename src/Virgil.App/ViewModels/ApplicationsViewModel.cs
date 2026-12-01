@@ -80,7 +80,17 @@ public partial class ApplicationsViewModel : ObservableObject
     [ObservableProperty] private string searchText = string.Empty;
     [ObservableProperty] private string selectedFilter = "Applications";
     partial void OnSearchTextChanged(string value) => RenderApplications();
-    partial void OnSelectedFilterChanged(string value) => RenderApplications();
+    private string _lastSelectedFilter = "Applications";
+    partial void OnSelectedFilterChanged(string value)
+    {
+        if (value is null)
+        {
+            SelectedFilter = _lastSelectedFilter;
+            return;
+        }
+        _lastSelectedFilter = value;
+        RenderApplications();
+    }
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
     private bool isBusy;
