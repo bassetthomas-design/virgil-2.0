@@ -7,7 +7,7 @@
  <Grid Margin="0,8" Visibility="{Binding IsVisible, Converter={StaticResource OperationVisibility}}">
   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
   <StackPanel>
-   <TextBlock Foreground="White" TextWrapping="Wrap" Visibility="{Binding IsRunning, Converter={StaticResource OperationVisibility}}">
+   <TextBlock Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap" Visibility="{Binding IsRunning, Converter={StaticResource OperationVisibility}}">
     <TextBlock.Style><Style TargetType="TextBlock">
      <Setter Property="Text" Value="{Binding Step}"/>
      <Style.Triggers><DataTrigger Binding="{Binding IsRunning}" Value="False"><Setter Property="Text" Value=""/></DataTrigger></Style.Triggers>
@@ -23,18 +23,18 @@
      </Style.Triggers>
     </Style></ProgressBar.Style>
    </ProgressBar>
-   <TextBlock Text="{Binding Timing}" Foreground="White"/>
+   <TextBlock Text="{Binding Timing}" Foreground="{DynamicResource App.TextPrimaryBrush}"/>
    <ItemsControl ItemsSource="{Binding Steps}" Margin="0,8,0,0">
     <ItemsControl.ItemTemplate><DataTemplate>
      <StackPanel Margin="0,3">
-      <TextBlock Foreground="White" TextWrapping="Wrap"><Run Text="{Binding Title}"/><Run Text=" — "/><Run Text="{Binding Status}"/></TextBlock>
-      <TextBlock Text="{Binding Detail}" Foreground="White" TextWrapping="Wrap"/>
+      <TextBlock Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap"><Run Text="{Binding Title}"/><Run Text=" — "/><Run Text="{Binding Status}"/></TextBlock>
+      <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap"/>
      </StackPanel>
     </DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
-   <TextBlock Text="{Binding FinalSummary}" Foreground="White" TextWrapping="Wrap" Margin="0,8,0,0"/>
-   <TextBlock Text="{Binding Commentary}" Foreground="White" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasDistinctCommentary, Converter={StaticResource OperationVisibility}}"/>
-   <TextBlock speech:SpeechText.Text="{Binding Remark}" AutomationProperties.AutomationId="VirgilRemarkText" Foreground="White" TextWrapping="Wrap" Margin="0,6,0,0"/>
+   <TextBlock Text="{Binding FinalSummary}" Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+   <TextBlock Text="{Binding Commentary}" Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasDistinctCommentary, Converter={StaticResource OperationVisibility}}"/>
+   <TextBlock speech:SpeechText.Text="{Binding Remark}" AutomationProperties.AutomationId="VirgilRemarkText" Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/>
    <Button Content="Fermer le bilan" Command="{Binding DismissCommand}" HorizontalAlignment="Left" Margin="0,8,0,0">
     <Button.Style><Style TargetType="Button"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><DataTrigger Binding="{Binding IsRunning}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Button.Style>
    </Button>
