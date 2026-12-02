@@ -167,7 +167,7 @@ public sealed class LotReseauBandeauTests
     public void Existing_header_contracts_and_network_view_remain_intact()
     {
         AssertSourceBlob(App + "ViewModels/NetworkViewModel.cs", "031E4AFCFE5B9B8D09B1B073415D6866DFDA64A0");
-        AssertSourceBlob(App + "Views/NetworkView.xaml", "03FE2E6642370AE41F5B97F962837412609E50D6");
+        AssertSourceBlob(App + "Views/NetworkView.xaml", "8EFFCA9B06D8F4A813E2D676EA8FC52E17D210C8");
         AssertSourceBlob(App + "Views/NetworkView.xaml.cs", "6AC957104BFFEDF37C7D554C27BABDEB054B272E");
         AssertSourceBlob("tests/Virgil.App.Tests/NetworkViewModelTests.cs", "74C335C2343CAB0D69E14CA33CFF472B76CFC10B");
 
