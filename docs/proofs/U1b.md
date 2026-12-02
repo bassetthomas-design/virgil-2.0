@@ -19,7 +19,7 @@ Commit de contrats publié `42c040f0ab799d0623665317333820bbc6b31b47`. Commit lo
 | G1 — messages U1 et interdits de source | Garde, verte par construction. |
 | G2 — repères du téléchargeur, du dialogue, du lanceur et de la vue | Garde, verte par construction. |
 
-Exécution locale impossible (runtime WindowsDesktop absent). La CI Windows `build.yml` fait foi. Compilation locale Release avec `EnableWindowsTargeting=true` en cours de vérification.
+Exécution locale impossible (runtime WindowsDesktop absent). La CI Windows `build.yml` fait foi. La compilation locale Release avec `EnableWindowsTargeting=true` a réussi aux deux états (contrats seuls et correctif) avec 0 avertissement et 0 erreur. La vérification a utilisé le cache NuGet fourni et des copies temporaires hors dépôt.
 
 ## Fins de ligne et périmètre
 
@@ -28,17 +28,25 @@ FL vérifiée. Les trois fichiers sont en UTF-8 sans BOM et en LF. Les comparais
 Résultat de `git diff --stat origin/main...HEAD` pour ce lot.
 
 ```text
- docs/proofs/U1b.md                                 |  42 +++
- .../ViewModels/VirgilReleaseViewModel.cs           |  25 +-
- tests/Virgil.App.Tests/U1bTests.cs                 | 281 +++++++++++++++++++++
- 3 files changed, 346 insertions(+), 2 deletions(-)
+ docs/proofs/U1b.md                                  |  53 ++++++++
+ src/Virgil.App/ViewModels/VirgilReleaseViewModel.cs |  25 +++-
+ tests/Virgil.App.Tests/U1bTests.cs                  | 281 ++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 357 insertions(+), 2 deletions(-)
 ```
 
 Aucun fichier hors liste. Le téléchargeur, `ProcessRunner`, le dialogue, la vue et les workflows sont intacts, comme tous les tests existants.
 
 ## CI Windows
 
-Dernier commit touchant la production ou les tests `190829e5249b91f4bb4aed647c6c6f1572ce8e81`. En attente du premier run du brouillon. Le workflow se déclenche sur la PR vers `main`.
+Dernier commit touchant la production ou les tests `190829e5249b91f4bb4aed647c6c6f1572ce8e81`. Le premier commit de documentation était déjà inclus dans le brouillon pour que la preuve soit présente dès l'ouverture. Le run Windows [#592](https://github.com/bassetthomas-design/virgil-2.0/actions/runs/46867777478) a donc tourné sur `976412d6c4a65c69757bfda7e99faf9c5642119e`, dont la production et les tests sont identiques à ceux du dernier commit de code. Compilation réussie avec 0 avertissement et 0 erreur.
+
+| Projet | Tests réussis |
+| --- | ---: |
+| Virgil.Core.Tests | 1 492 |
+| Virgil.App.Tests | 1 032 |
+| Virgil.UiTests, filtre `Category=UI` | 14 |
+
+Le résultat du run sur le commit final de documentation figure dans la description de la PR.
 
 ## Vérifications sur un PC Windows
 
