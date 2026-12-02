@@ -40,6 +40,31 @@ public sealed class WingetScanS1Tests
     }
 
     [Fact]
+    public async Task Empty_module_and_empty_cli_table_report_no_application_updates()
+    {
+        var runner = new ScanRunner { IncludeVlc = false };
+        var service = new WingetUpdateScanService(new WingetAvailabilityService(runner, ["winget.exe"]), runner,
+            new UpdateRiskClassifier(), new WindowsUpdateStatusService(new EmptyPendingRebootProbe()), new DriverInformationService(runner));
+
+        var report = await service.ScanAsync(new UpdateScanRequest
+        {
+            IncludeApplicationUpdates = true,
+            IncludeDriverInventory = false
+        }, null, CancellationToken.None);
+
+        Assert.Empty(report.Items);
+        Assert.Empty(report.Errors);
+        AssertText("Aucune mise à jour applicative détectée", report.OverallStatus);
+        Assert.Contains(runner.Requests, request =>
+            request.Arguments.Contains("upgrade") && request.Arguments.Contains("--include-unknown"));
+        Assert.All(runner.Requests, request =>
+        {
+            Assert.DoesNotContain("Install-Module".ReplaceLineEndings("\n"), string.Join(" ", request.Arguments).ReplaceLineEndings("\n"));
+            Assert.DoesNotContain("--all", request.Arguments);
+        });
+    }
+
+    [Fact]
     public void Parser_skips_an_invalid_long_row_keeps_the_following_package_and_warns_once()
     {
         string[] lines =
@@ -108,12 +133,13 @@ public sealed class WingetScanS1Tests
 
     private sealed class ScanRunner : IProcessRunner
     {
+        public bool IncludeVlc { get; init; } = true;
         public List<ProcessRunRequest> Requests { get; } = [];
 
         public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
-            string[] lines = [Header, Separator, Vlc];
+            string[] lines = IncludeVlc ? [Header, Separator, Vlc] : [Header, Separator];
             var output = request.FileName == "powershell.exe" ? "[]"
                 : request.Arguments.Contains("--version") ? "1.8.0"
                 : request.Arguments.Contains("upgrade") ? string.Join("\n", lines)

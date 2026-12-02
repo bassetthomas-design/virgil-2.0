@@ -296,10 +296,13 @@ public sealed class LotMisesAJourTests
             var rows = new List<string>
             {
                 "Name       Id            Version Available Source",
-                "--------------------------------------------------",
-                "App One    App.One       1.0     2.0       winget"
+                "--------------------------------------------------"
             };
-            if (IncludeManaged) rows.Add("Courrier   9NBLGGH4NNS1  1.0     2.0       msstore");
+            if (IncludeApp)
+            {
+                rows.Add("App One    App.One       1.0     2.0       winget");
+                if (IncludeManaged) rows.Add("Courrier   9NBLGGH4NNS1  1.0     2.0       msstore");
+            }
             return string.Join('\n', rows);
         }
 
