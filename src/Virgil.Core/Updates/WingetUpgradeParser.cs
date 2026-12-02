@@ -12,6 +12,7 @@ public static class WingetUpgradeParser
         var lines = output.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         int[]? starts = null;
         var table = 0;
+        var ignoredRow = false;
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
@@ -30,15 +31,17 @@ public static class WingetUpgradeParser
                 continue;
             }
             var parts = starts.Select((start, column) => line[start..(column + 1 < starts.Length ? Math.Min(starts[column + 1], line.Length) : line.Length)].Trim()).ToArray();
-            // A row must occupy every column and identify a package source. Prose is never a warning.
+            // A row must occupy every column and identify a package source.
             if (parts.Any(string.IsNullOrWhiteSpace) || parts[1].Any(char.IsWhiteSpace) || parts[3].Any(char.IsWhiteSpace) || parts[4].Any(char.IsWhiteSpace))
             {
-                starts = null;
+                ignoredRow = true;
                 continue;
             }
             items.Add(Create(parts[1], parts[0], parts[2], parts[3], parts[4]) with { RequiresExplicitTarget = table > 1 });
         }
-        return new(items, Array.Empty<string>());
+        return new(items, ignoredRow
+            ? ["Une ligne du tableau WinGet a été ignorée (format inattendu). Les autres mises à jour restent listées."]
+            : Array.Empty<string>());
     }
 
     public static WingetParseResult ParseJson(string output)
