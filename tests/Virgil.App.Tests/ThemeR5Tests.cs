@@ -63,7 +63,8 @@ public sealed class ThemeR5Tests(ITestOutputHelper output)
             || ((a.Name.LocalName is "Background" or "Foreground" or "BorderBrush" or "Fill" or "Stroke")
                 && !a.Value.StartsWith('{')));
         Assert.True(!invalid.Any(), string.Join(Environment.NewLine, invalid.Select(a => $"{a.Parent!.Name.LocalName} {a}")));
-        foreach (var title in new[] { By(root, "Text", "Applications"), Named(root, "DetailsTitleText"),
+        Assert.Equal("{StaticResource VirgilPageTitle}", (string?)By(root, "Text", "Applications").Attribute("Style"));
+        foreach (var title in new[] { Named(root, "DetailsTitleText"),
             By(root, "Text", "RAPPORT APPLICATIONS"), By(root, "Text", "{Binding ConfirmationTitle}") })
         {
             Assert.Equal("{StaticResource VirgilSubtitle}", (string?)title.Attribute("Style"));

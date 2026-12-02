@@ -89,7 +89,7 @@
                                                 AutomationProperties.Name="Mini noyau Virgil mises à jour" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="MISES À JOUR"
-                                   Style="{StaticResource VirgilSubtitle}" />
+                                   Style="{StaticResource VirgilPageTitle}" />
                         <TextBlock x:Name="UpdatesStatusText"
                                    Text="{Binding StatusText}"
                                    Style="{StaticResource VirgilHudSecondaryText}"

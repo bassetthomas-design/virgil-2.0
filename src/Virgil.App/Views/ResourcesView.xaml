@@ -28,7 +28,7 @@
                                                 AutomationProperties.Name="Mini noyau Virgil ressources" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="RESSOURCES SYSTÈME"
-                                   Style="{StaticResource VirgilSubtitle}" />
+                                   Style="{StaticResource VirgilPageTitle}" />
                         <TextBlock x:Name="ResourcesStatusText"
                                    Text="{Binding StatusText}"
                                    Style="{StaticResource VirgilHudSecondaryText}"

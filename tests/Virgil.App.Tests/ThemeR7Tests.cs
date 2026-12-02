@@ -60,7 +60,7 @@ public sealed class ThemeR7Tests(ITestOutputHelper output)
             .ToArray();
         Assert.True(violations.Length == 0, string.Join(Environment.NewLine, violations));
 
-        Assert.Equal(Subtitle, (string?)ByAttribute(root, "Text", "MISES À JOUR").Attribute("Style"));
+        Assert.Equal("{StaticResource VirgilPageTitle}", (string?)ByAttribute(root, "Text", "MISES À JOUR").Attribute("Style"));
         Assert.Equal(Subtitle, (string?)ByAttribute(root, "Text", "RAPPORT MISES À JOUR").Attribute("Style"));
         Match(Named(root, "ValidationTitleText"), """
         <TextBlock x:Name="ValidationTitleText" Text="{Binding ValidationTitle}" Style="{StaticResource VirgilSubtitle}" TextWrapping="Wrap" />
@@ -111,7 +111,7 @@ public sealed class ThemeR7Tests(ITestOutputHelper output)
                 AssertSameCard(view, (Button)view.FindName("InspectDriversButton"), "DriversStatusText");
 
                 var title = Assert.Single(Descendants<TextBlock>(view), b => b.IsVisible && b.Text == "MISES À JOUR");
-                Assert.Same(view.FindResource("VirgilSubtitle"), title.Style);
+                Assert.Same(view.FindResource("VirgilPageTitle"), title.Style);
                 AssertSourceCards(view, fixture.Vm.SourceCards, "SourceCards");
                 AssertSourceCards(view, fixture.Vm.DriverSourceCards, "DriverSourceCards");
 

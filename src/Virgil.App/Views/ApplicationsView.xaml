@@ -56,7 +56,7 @@
                                                 AutomationProperties.Name="Mini noyau Virgil applications" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Applications"
-                                   Style="{StaticResource VirgilSubtitle}" />
+                                   Style="{StaticResource VirgilPageTitle}" />
                         <TextBlock x:Name="ApplicationsStatusText"
                                    Text="{Binding StatusText}"
                                    Style="{StaticResource VirgilHudSecondaryText}"

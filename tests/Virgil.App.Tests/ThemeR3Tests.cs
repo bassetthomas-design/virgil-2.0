@@ -67,7 +67,7 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
         }).Select(attribute => $"{attribute.Parent!.Name.LocalName} {attribute}").ToArray();
         Assert.True(invalid.Length == 0, string.Join(Environment.NewLine, invalid));
 
-        AssertStyle(With(document, "TextBlock", "Text", "NETTOYAGE COMPLET GUIDÉ V2"), "VirgilSubtitle");
+        AssertStyle(With(document, "TextBlock", "Text", "NETTOYAGE COMPLET GUIDÉ V2"), "VirgilPageTitle");
         AssertStyle(Named(document, "ValidationZoneTitleText"), "VirgilSubtitle");
         AssertStyle(With(document, "TextBlock", "Text", "RAPPORT NETTOYAGE"), "VirgilSubtitle");
         AssertStyle(Named(document, "ValidationReasonText"), "VirgilBodyStrong");

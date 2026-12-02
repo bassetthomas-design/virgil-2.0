@@ -409,7 +409,7 @@ public sealed class ThemeR9Tests(ITestOutputHelper output)
             Assert.DoesNotContain(Descendants<Button>(view), button => button.IsVisible && Equals(button.Content, "RETOUR ACCUEIL"));
             var blocks = Descendants<TextBlock>(view).Where(IsVisibleText).ToArray();
             var title = Assert.Single(blocks, block => block.Text == ReportsTitle);
-            Assert.Same(view.FindResource("VirgilSubtitle"), title.Style);
+            Assert.Same(view.FindResource("VirgilPageTitle"), title.Style);
 
             var item = Assert.Single(vm.Items);
             var historyPanel = Assert.IsType<ItemsControl>(view.FindName("HistoryPanel"));
