@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Virgil.App.Services;
@@ -124,7 +125,22 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
                 if (IsDownloading && ReferenceEquals(_downloadCancellation, cancellation) && !cancellation.IsCancellationRequested)
                     Status = $"Téléchargement de Virgil {version} : {percent} %";
             });
-            var download = await _downloader.DownloadAsync(plan, progress, cancellation.Token);
+            VirgilInstallerDownload download;
+            try
+            {
+                download = await _downloader.DownloadAsync(plan, progress, cancellation.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                Status = CancelledDownload;
+                return;
+            }
+            catch (Exception)
+            {
+                IsUpdateOffered = false;
+                Status = "La mise à jour n'a pas pu être téléchargée. Rien n'a été lancé. La page de release reste disponible.";
+                return;
+            }
             _downloadCancellation = null;
             IsDownloading = false;
 
@@ -154,18 +170,23 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
                         return;
                     }
 
+                    var elevationRefused = false;
                     try
                     {
                         var launch = await _runner.LaunchAsync(new ProcessLaunchRequest(installer.FilePath, [],
                             UseShellExecute: true), lifetime);
                         launched = launch.Started;
+                        elevationRefused = !launched && launch.LaunchError?.Contains("1223", StringComparison.Ordinal) == true;
                     }
+                    catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { elevationRefused = true; }
                     catch (Exception) { launched = false; }
 
                     IsUpdateOffered = false;
                     if (!launched)
                     {
-                        Status = "Impossible de lancer l'installateur. Fichier supprimé. La page de release reste disponible.";
+                        Status = elevationRefused
+                            ? "Installation annulée : l'autorisation administrateur a été refusée. Virgil reste ouvert."
+                            : "Impossible de lancer l'installateur. Fichier supprimé. La page de release reste disponible.";
                         return;
                     }
                 }
