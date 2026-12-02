@@ -10,7 +10,7 @@
     <Border Margin="18" Style="{StaticResource VirgilHudPanel}">
         <StackPanel>
             <TextBlock Text="{x:Static local:AlphaWarningWindow.WarningText}"
-                       TextWrapping="Wrap" FontSize="16" Margin="0,0,0,20" />
+                       TextWrapping="Wrap" FontSize="{StaticResource App.FontSize.BodyLarge}" Margin="0,0,0,20" />
             <Button Content="OK" IsDefault="True" IsCancel="True" Click="Accept_Click"
                     HorizontalAlignment="Right" MinWidth="90"
                     Style="{StaticResource VirgilPrimaryButton}" />
