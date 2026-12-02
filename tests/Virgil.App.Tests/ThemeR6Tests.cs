@@ -59,7 +59,7 @@ public sealed class ThemeR6Tests(ITestOutputHelper output)
             || ((a.Name.LocalName is "Background" or "Foreground" or "BorderBrush" or "Fill" or "Stroke") && !a.Value.StartsWith('{')))
             .Select(a => $"{a.Parent!.Name.LocalName} ({(string?)a.Parent.Attribute(Xaml + "Name")}) : {a}");
         Assert.True(!invalid.Any(), $"Attributs hors thème : {string.Join(Environment.NewLine, invalid)}");
-        Assert.Equal(Subtitle, (string?)By(root, "Text", "Réparation").Attribute("Style"));
+        Assert.Equal("{StaticResource VirgilPageTitle}", (string?)By(root, "Text", "Réparation").Attribute("Style"));
         Assert.Equal(Subtitle, (string?)By(root, "Text", "RAPPORT INTERVENTIONS").Attribute("Style"));
         AssertAttributes(Named(root, "ValidationTitleText"), "x:Name=ValidationTitleText", "Text={Binding ValidationTitle}",
             $"Style={Subtitle}", "TextWrapping=Wrap");
@@ -170,7 +170,7 @@ public sealed class ThemeR6Tests(ITestOutputHelper output)
 
             Assert.DoesNotContain(Descendants<Button>(view), b => b.IsVisible && Equals(b.Content, "RETOUR ACCUEIL"));
             var blocks = Descendants<TextBlock>(view).Where(IsVisibleText).ToArray();
-            Assert.Same(view.FindResource("VirgilSubtitle"), Assert.Single(blocks, b => b.Text == "Réparation").Style);
+            Assert.Same(view.FindResource("VirgilPageTitle"), Assert.Single(blocks, b => b.Text == "Réparation").Style);
             var cards = Descendants<CheckBox>(view).Where(c => c.IsVisible && c.DataContext is InterventionItemViewModel).ToArray();
             foreach (var id in ids)
                 Assert.Contains(cards, c => Equals(c.Content, id.ToString()));

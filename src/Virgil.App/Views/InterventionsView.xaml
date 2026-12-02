@@ -46,7 +46,7 @@
                                                 AutomationProperties.Name="Mini noyau Virgil interventions" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Réparation"
-                                   Style="{StaticResource VirgilSubtitle}" />
+                                   Style="{StaticResource VirgilPageTitle}" />
                         <TextBlock x:Name="InterventionsStatusText"
                                    Text="{Binding StatusText}"
                                    Style="{StaticResource VirgilHudSecondaryText}"

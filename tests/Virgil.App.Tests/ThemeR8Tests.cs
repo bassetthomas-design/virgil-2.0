@@ -69,8 +69,8 @@ public sealed class ThemeR8Tests(ITestOutputHelper output)
         var messages = violations.Select(attribute => $"{attribute.Parent!.Name.LocalName}.{attribute.Name} = {attribute.Value}").ToArray();
         Assert.True(messages.Length == 0, string.Join(Environment.NewLine, messages));
 
-        foreach (var caption in new[] { "RESSOURCES SYSTÈME", "RAPPORT RESSOURCES" })
-            Assert.Equal(Subtitle, (string?)With(root, "Text", caption).Attribute("Style"));
+        Assert.Equal("{StaticResource VirgilPageTitle}", (string?)With(root, "Text", "RESSOURCES SYSTÈME").Attribute("Style"));
+        Assert.Equal(Subtitle, (string?)With(root, "Text", "RAPPORT RESSOURCES").Attribute("Style"));
         Attributes(Named(root, "ValidationTitleText"),
             """x:Name="ValidationTitleText" Text="{Binding ValidationTitle}" Style="{StaticResource VirgilSubtitle}" TextWrapping="Wrap" """);
         Attributes(With(Named(root, "ProcessesPanel"), "Text", "{Binding Header}"),
@@ -178,7 +178,7 @@ public sealed class ThemeR8Tests(ITestOutputHelper output)
             }
 
             var blocks = Descendants<TextBlock>(view).Where(IsVisibleText).ToArray();
-            Assert.Same(view.FindResource("VirgilSubtitle"), Assert.Single(blocks, block => block.Text == "RESSOURCES SYSTÈME").Style);
+            Assert.Same(view.FindResource("VirgilPageTitle"), Assert.Single(blocks, block => block.Text == "RESSOURCES SYSTÈME").Style);
             var item = Assert.Single(vm.Items);
             var processes = Assert.IsType<ItemsControl>(view.FindName("ProcessesPanel"));
             var card = Assert.Single(Descendants<Border>(processes),

@@ -112,7 +112,7 @@
                 <StackPanel Grid.Column="1"
                             VerticalAlignment="Center">
                     <TextBlock Text="NETTOYAGE COMPLET GUIDÉ V2"
-                               Style="{StaticResource VirgilSubtitle}" />
+                               Style="{StaticResource VirgilPageTitle}" />
                     <TextBlock Text="SÉLECTION PAR GROUPE OU LIGNE, PUIS CONFIRMATION RÉCAPITULATIVE"
                                Style="{StaticResource VirgilHudSecondaryText}"
                                Margin="0,4,0,0" />

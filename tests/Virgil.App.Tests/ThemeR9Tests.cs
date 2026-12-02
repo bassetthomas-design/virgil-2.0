@@ -25,7 +25,7 @@ public sealed class ThemeR9Tests(ITestOutputHelper output)
     public void Reports_header_keeps_three_page_actions_without_return_home()
     {
         var root = LoadView();
-        Assert.Equal(Subtitle, (string?)WithAttribute(root, "Text", ReportsTitle).Attribute("Style"));
+        Assert.Equal("{StaticResource VirgilPageTitle}", (string?)WithAttribute(root, "Text", ReportsTitle).Attribute("Style"));
         var header = Assert.IsType<XElement>(Named(root, "LastPersistentReportButton").Parent);
         Assert.Equal("WrapPanel", header.Name.LocalName);
         Assert.Equal(new[] { "LastPersistentReportButton", "RefreshHistoryButton", "ExportSelectedReportButton" },
@@ -409,7 +409,7 @@ public sealed class ThemeR9Tests(ITestOutputHelper output)
             Assert.DoesNotContain(Descendants<Button>(view), button => button.IsVisible && Equals(button.Content, "RETOUR ACCUEIL"));
             var blocks = Descendants<TextBlock>(view).Where(IsVisibleText).ToArray();
             var title = Assert.Single(blocks, block => block.Text == ReportsTitle);
-            Assert.Same(view.FindResource("VirgilSubtitle"), title.Style);
+            Assert.Same(view.FindResource("VirgilPageTitle"), title.Style);
 
             var item = Assert.Single(vm.Items);
             var historyPanel = Assert.IsType<ItemsControl>(view.FindName("HistoryPanel"));
