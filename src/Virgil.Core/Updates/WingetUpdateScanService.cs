@@ -187,10 +187,9 @@ public sealed class WingetUpdateScanService : IUpdateScanService
         if (result.ExitCode != 0 || result.TimedOut || !string.IsNullOrWhiteSpace(result.LaunchError)) return (null, false);
         try
         {
-            var items = WingetUpgradeParser.ParseJson(result.StandardOutput).Items;
-            // Get-WinGetPackage exposes catalog versions, not the applicable upgrade version.
-            // Never pin the catalog maximum: ask the CLI to resolve applicability for nonempty inventories.
-            return (items.Count == 0 ? items : null, false);
+            WingetUpgradeParser.ParseJson(result.StandardOutput);
+            // The CLI resolves applicable versions and can find updates absent from the module inventory.
+            return (null, false);
         }
         catch (JsonException) { return (null, false); }
     }

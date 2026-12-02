@@ -49,10 +49,13 @@ public sealed class WingetClientModuleTests
         var service = new WingetUpdateScanService(new WingetAvailabilityService(runner, ["winget.exe"]), runner,
             new UpdateRiskClassifier(), new WindowsUpdateStatusService(new EmptyPendingRebootProbe()), new DriverInformationService(runner));
         var report = await service.ScanAsync(new UpdateScanRequest { Scope = UpdateScanScope.DeepPreview, IncludeApplicationUpdates = true }, null, CancellationToken.None);
-        Assert.Empty(report.Items);
+        var item = Assert.Single(report.Items);
+        Assert.Equal("Discord.Discord", item.Id);
+        Assert.Equal("2.0", item.AvailableVersion);
         Assert.False(report.IsWingetClientModuleMissing);
-        Assert.Equal(2, runner.Requests.Count);
-        Assert.DoesNotContain(runner.Requests, request => request.Arguments.Contains("upgrade"));
+        Assert.Equal(3, runner.Requests.Count);
+        Assert.Contains(runner.Requests, request =>
+            request.Arguments.Contains("upgrade") && request.Arguments.Contains("--include-unknown"));
         Assert.All(runner.Requests, request => Assert.DoesNotContain("Install-Module", string.Join(" ", request.Arguments)));
     }
 
