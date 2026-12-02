@@ -50,7 +50,7 @@ public sealed class ThemeR11Tests(ITestOutputHelper output)
             || (a.Name.LocalName == "Padding" && a.Parent?.Name == Wpf + "Button")
             || (a.Name.LocalName == "Background" && (a.Parent?.Name != Wpf + "Grid" || a.Value != Scrim)));
         Assert.True(!invalid.Any(), string.Join(Environment.NewLine, invalid.Select(a => $"{a.Parent?.Name.LocalName} {a}")));
-        var background = Assert.Single(attributes.Where(a => a.Name.LocalName == "Background"));
+        var background = Assert.Single(attributes, a => a.Name.LocalName == "Background");
         Assert.Equal(Scrim, background.Value);
         var texts = view.Descendants(Wpf + "TextBlock").ToArray();
         Assert.Equal(new[] { "{StaticResource VirgilPageTitle}", SecondaryText, SecondaryText, SecondaryText,
