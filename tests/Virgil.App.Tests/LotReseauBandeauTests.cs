@@ -115,7 +115,8 @@ public sealed class LotReseauBandeauTests
         var header = Find(window, "HeaderPanel");
         var status = Find(header, "StatusText");
         var session = Find(header, "SessionTimeText");
-        Find(header, "ReleasePanelHost");
+        Find(Find(window, "HomeContentGrid"), "ReleasePanelHost");
+        Assert.DoesNotContain(header.Descendants(), element => (string?)element.Attribute(Name) == "ReleasePanelHost");
         var host = Find(header, "ConnectionBadgesHost");
 
         var row = Assert.IsType<XElement>(status.Parent?.Parent);
