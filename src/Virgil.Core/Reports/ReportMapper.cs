@@ -266,22 +266,23 @@ public static class ReportMapper
     {
         var analysis = report.Analyses.LastOrDefault();
         var proposed = report.ProposedActions.Select(Proposed).ToList();
-        var executed = report.ExecutedActions.Select(result => new ReportAction
+        var actions = report.ExecutedActions.Select(result => new ReportAction
         {
             Name = $"{result.Action} - {result.Target}",
             Status = MapProcessActionStatus(result.Status),
             Risk = result.Action == ProcessActionKind.KillProcess ? "Moyen" : "Faible",
             Result = result.Summary,
-            ReadableError = result.ReadableError,
+            ReadableError = result.Status == ProcessActionStatus.InformationOnly ? null : result.ReadableError,
             TechnicalDetails = $"Horodatage : {result.Timestamp:O}"
-        }).ToList();
+        }).ToArray();
+        var executed = actions.Where(action => action.Status != ReportActionStatus.InformationOnly).ToList();
         var skipped = report.SkippedActions.Select(value => new ReportAction
         {
             Name = value,
             Status = ReportActionStatus.Skipped,
             Risk = "Information",
             Result = "Action passée."
-        }).ToList();
+        }).Concat(actions.Where(action => action.Status == ReportActionStatus.InformationOnly)).ToList();
         var severity = report.Errors.Count > 0
             ? ReportSeverity.Warning
             : analysis?.OverallHealth >= ResourceHealthLevel.InterventionRecommended

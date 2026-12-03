@@ -49,7 +49,6 @@ public sealed class ProcessActionService : IProcessActionService
                 action,
                 "Mémoire inactive",
                 ProcessActionStatus.InformationOnly,
-                "Action non exécutée.",
                 "Information seulement en V1 : aucune API sûre n'est retenue.");
         }
 

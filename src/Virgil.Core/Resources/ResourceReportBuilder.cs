@@ -28,22 +28,29 @@ public sealed class ResourceReportBuilder
             AppendProcesses(builder, "Processus CPU principaux", analysis.TopCpuProcesses, includeTechnicalDetails);
         }
 
+        var executed = report.ExecutedActions.Where(result => result.Status != ProcessActionStatus.InformationOnly).ToArray();
+        var information = report.ExecutedActions.Where(result => result.Status == ProcessActionStatus.InformationOnly)
+            .Select(DescribeAction).ToArray();
         builder.AppendLine($"Actions proposées : {report.ProposedActions.Count}");
-        builder.AppendLine($"Actions exécutées : {report.ExecutedActions.Count}");
+        builder.AppendLine($"Actions exécutées : {executed.Length}");
         builder.AppendLine($"Actions passées : {report.SkippedActions.Count}");
         builder.AppendLine($"Redémarrage conseillé : {(report.RestartRecommended ? "oui" : "non")}");
 
         AppendList(builder, "Actions proposées", report.ProposedActions);
         AppendList(builder, "Actions passées", report.SkippedActions);
 
-        foreach (var result in report.ExecutedActions)
+        foreach (var result in executed)
         {
-            builder.AppendLine($"- {result.Action} / {result.Target} : {result.Status} - {result.Summary}");
+            builder.AppendLine("- " + DescribeAction(result));
         }
 
+        AppendList(builder, "Informations", information);
         AppendList(builder, "Erreurs", report.Errors);
         return builder.ToString();
     }
+
+    private static string DescribeAction(ProcessActionResult result) =>
+        $"{result.Action} / {result.Target} : {result.Status} - {result.Summary}";
 
     private static void AppendProcesses(
         StringBuilder builder,
