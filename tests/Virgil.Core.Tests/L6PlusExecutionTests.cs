@@ -189,7 +189,10 @@ public sealed class L6PlusExecutionTests
         Assert.True(Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.MicrosoftUpdate).Succeeded);
         Assert.True(Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.Windows).Succeeded);
         Assert.Equal(new[] { InterventionId.PrepareMicrosoftUpdates, InterventionId.InstallMicrosoftUpdates }, f.Launcher.Requests.Select(r => r.ActionId));
-        Assert.Equal(2, f.Runner.Requests.Count(r => r.Arguments[0] == "upgrade"));
+        Assert.Collection(f.Runner.Requests.Where(r => r.Arguments[0] == "upgrade"),
+            first => Assert.Contains("--all", first.Arguments),
+            second => Assert.Contains("--all", second.Arguments),
+            final => Assert.Contains("--all", final.Arguments));
         Assert.Equal(1, f.Shutdown.Reads);
     }
 

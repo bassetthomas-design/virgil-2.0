@@ -51,11 +51,11 @@ public sealed class D1bisCPanelTests
             Assert.False(bios.IsSelected);
             Assert.Equal(BiosTitle, bios.Title);
             Assert.Contains("BIOS : information seulement, jamais installé par Virgil", f.Vm.ValidationCommand);
-            var provider = Assert.Single(f.Vm.SequenceChoices, c => c.Step.Id == "Provider:Autre fabricant");
+            var provider = Assert.Single(f.Vm.SequenceChoices, c => c.Step.Id == "drivers-unoffered");
             Assert.False(provider.CanSelect);
             Assert.False(provider.IsSelected);
-            Assert.Equal("Autre fabricant", provider.Title);
-            Assert.Equal("Autre fabricant — " + Unsupported, Assert.Single(f.Vm.ValidationCommand.Split('\n'), line => line.StartsWith("Autre fabricant", StringComparison.Ordinal)));
+            Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", provider.Title);
+            Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(f.Vm.ValidationCommand.Split('\n'), line => line.StartsWith("1 pilote sans mise à jour proposée", StringComparison.Ordinal)));
             Assert.Contains("point de restauration", f.Vm.ValidationDetails, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Aucun redémarrage automatique", f.Vm.ValidationSafety);
             var view = new UpdatesView(f.Vm);
@@ -66,7 +66,7 @@ public sealed class D1bisCPanelTests
                 Assert.DoesNotContain(Descendants<CheckBox>(view), box =>
                     box.DataContext is UpdateSequenceChoiceViewModel choice && choice.Step.Id == "BIOS" && box.IsVisible);
                 Assert.DoesNotContain(Descendants<CheckBox>(view), box =>
-                    box.DataContext is UpdateSequenceChoiceViewModel choice && choice.Step.Id == "Provider:Autre fabricant" && box.IsVisible);
+                    box.DataContext is UpdateSequenceChoiceViewModel choice && choice.Step.Id == "drivers-unoffered" && box.IsVisible);
             }
             finally { window.Close(); }
         }
@@ -132,8 +132,8 @@ public sealed class D1bisCPanelTests
             var package = Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:WinGet:" + PackageId);
             Assert.Equal(PackageName, package.Title);
             Assert.Equal(scenario == "cancelled" ? "non lancée" : "mis à jour", package.Status);
-            Assert.Equal(Unsupported, Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:Provider:Autre fabricant").Status);
-            Assert.Equal("Autre fabricant", Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:Provider:Autre fabricant").Title);
+            Assert.Equal(Unsupported, Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers-unoffered").Status);
+            Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers-unoffered").Title);
             Assert.DoesNotContain(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers");
             Assert.DoesNotContain("Tout est à jour", f.Vm.Operation.FinalSummary);
             Assert.DoesNotContain("Pilotes : à jour", source);
@@ -229,8 +229,8 @@ public sealed class D1bisCPanelTests
             {
                 var bios = Assert.Single(vm.SequenceChoices, choice => choice.Step.Id == "BIOS");
                 AssertInformationRow(host, bios, BiosTitle);
-                foreach (var provider in vm.SequenceChoices.Where(choice => choice.Step.Id.StartsWith("Provider:", StringComparison.Ordinal)))
-                    AssertInformationRow(host, provider, provider.Step.Id[9..]);
+                foreach (var provider in vm.SequenceChoices.Where(choice => choice.Step.Id == "drivers-unoffered"))
+                    AssertInformationRow(host, provider, "1 pilote sans mise à jour proposée : rien à faire");
                 Assert.All(vm.SequenceChoices.Where(choice => choice.Step.Component == UpdateComponent.Driver && choice.Step.IsInformational), choice =>
                 {
                     Assert.False(choice.CanSelect); Assert.False(choice.IsSelected);

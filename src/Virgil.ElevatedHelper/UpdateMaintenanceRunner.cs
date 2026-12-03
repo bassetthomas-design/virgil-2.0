@@ -50,8 +50,9 @@ public static class UpdateMaintenanceRunner
         {
             if (legacy && status != "INFO") finalMessage = message;
             output.Add("VIRGIL|" + step + "|" + status + "|" + message);
-            progress?.Report(new() { Step = message });
+            ReportProgress(message);
         }
+        void ReportProgress(string message) => progress?.Report(new() { Step = message });
         var driverIdentity = request.ActionId == InterventionId.InstallMicrosoftUpdates && request.UpdateIdentity.StartsWith("driver:", StringComparison.Ordinal)
             ? request.UpdateIdentity[7..] : null;
         var tokens = request.UpdateIdentity.Split(',').ToHashSet(StringComparer.Ordinal);
@@ -135,7 +136,7 @@ public static class UpdateMaintenanceRunner
         async Task<int> InstallKindAsync(string kind, bool feature)
         {
             var step = feature ? "windows-feature-upgrade" : kind == "Driver" ? "drivers" : "software";
-            Report(step, "INFO", "Recherche Windows Update — ne peut pas être interrompue");
+            ReportProgress("Recherche Windows Update — ne peut pas être interrompue");
             cancellationToken.ThrowIfCancellationRequested();
             var criteria = "IsInstalled=0 and IsHidden=0 and Type='" + kind + "'";
             if (feature) criteria += " and CategoryIDs contains '" + FeatureCategoryId + "'";
@@ -174,7 +175,7 @@ public static class UpdateMaintenanceRunner
             }
             foreach (var update in updates) { cancellationToken.ThrowIfCancellationRequested(); if (!update.EulaAccepted) update.AcceptEula(); }
             if (updates.Length == 0) { Report(step, "OK", legacy ? "Aucune mise à jour nécessaire." : "Rien à installer"); return 0; }
-            Report(step, "INFO", "Téléchargement Windows Update — ne peut pas être interrompu");
+            ReportProgress("Téléchargement Windows Update — ne peut pas être interrompu");
             cancellationToken.ThrowIfCancellationRequested();
             try { await agent.DownloadAsync(updates).ConfigureAwait(false); }
             catch (COMException)
@@ -191,7 +192,7 @@ public static class UpdateMaintenanceRunner
                     if (cancellationToken.IsCancellationRequested) { DriverResult(item, "non lancée", "Non lancée : annulation demandée."); continue; }
                     if (item.IsInstalled) { DriverResult(item, "à jour", "Ce pilote est déjà installé."); continue; }
                     if (!item.IsDownloaded) { success = false; DriverResult(item, "en erreur", "Téléchargement du pilote incomplet."); continue; }
-                    Report(step, "INFO", "Installation Windows Update — ne peut pas être interrompue");
+                    ReportProgress("Installation Windows Update — ne peut pas être interrompue");
                     try
                     {
                         var own = await agent.InstallAsync([item]).ConfigureAwait(false);
@@ -208,7 +209,7 @@ public static class UpdateMaintenanceRunner
             var downloaded = updates.Where(u => u.IsDownloaded).ToArray();
             if (downloaded.Length < updates.Length) { success = false; Report(step, "FAILED", legacy ? "Téléchargement incomplet ; installation bloquée." : "Téléchargement incomplet."); }
             if (downloaded.Length == 0) return 0;
-            Report(step, "INFO", "Installation Windows Update — ne peut pas être interrompue");
+            ReportProgress("Installation Windows Update — ne peut pas être interrompue");
             cancellationToken.ThrowIfCancellationRequested();
             WindowsUpdateInstallResult installed;
             try { installed = await agent.InstallAsync(downloaded).ConfigureAwait(false); }

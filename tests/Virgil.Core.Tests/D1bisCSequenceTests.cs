@@ -32,8 +32,8 @@ public sealed class D1bisCSequenceTests
         Assert.Equal("mis à jour", Card(result, "WU:first").VerifiedStatus);
         Assert.Equal("reste à installer", Card(result, "WU:second").VerifiedStatus);
         Assert.Equal("mis à jour", Card(result, "WinGet:" + AmdId).VerifiedStatus);
-        Assert.Equal(Unsupported, Card(result, "Provider:Autre fabricant").VerifiedStatus);
-        Assert.Equal("Autre fabricant", Card(result, "Provider:Autre fabricant").Step.Title);
+        Assert.Equal(Unsupported, Card(result, "drivers-unoffered").VerifiedStatus);
+        Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Card(result, "drivers-unoffered").Step.Title);
         var bios = Card(result, "BIOS");
         Assert.Equal(Unsupported, bios.VerifiedStatus);
         Assert.Contains("1.2.3", bios.Step.Title + bios.Message);
@@ -103,7 +103,7 @@ public sealed class D1bisCSequenceTests
         Assert.True(source.IsCurrent);
         Assert.Equal("à jour", Card(result, "WU:second").VerifiedStatus);
         Assert.Equal(Unsupported, Card(result, "BIOS").VerifiedStatus);
-        Assert.Equal(Unsupported, Card(result, "Provider:Autre fabricant").VerifiedStatus);
+        Assert.Equal(Unsupported, Card(result, "drivers-unoffered").VerifiedStatus);
     }
 
     [Theory]
@@ -134,16 +134,16 @@ public sealed class D1bisCSequenceTests
         var steps = await service.ScanAsync([], default);
         var bios = Assert.Single(steps, s => s.Id == "BIOS");
         Assert.True(bios.IsInformational);
-        var provider = Assert.Single(steps, s => s.Id == "Provider:Autre fabricant");
+        var provider = Assert.Single(steps, s => s.Id == "drivers-unoffered");
         Assert.True(provider.IsInformational);
-        Assert.Equal("Autre fabricant", provider.Title);
+        Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", provider.Title);
         Assert.Equal("BIOS : information seulement, jamais installé par Virgil — 1.2.3", bios.Title);
         var preview = service.CreatePreview(steps);
         Assert.Contains(preview.Effects, e => e.Contains("Windows Update : pilotes", StringComparison.Ordinal));
         Assert.Contains(preview.Effects, e => e.Contains(AmdName, StringComparison.Ordinal));
         Assert.Contains(preview.Effects, e => e.Contains("BIOS : information seulement, jamais installé par Virgil", StringComparison.Ordinal));
-        Assert.Equal("Autre fabricant — " + Unsupported, Assert.Single(preview.Effects, e => e.StartsWith("Autre fabricant", StringComparison.Ordinal)));
-        Assert.Equal("Autre fabricant — " + Unsupported, Assert.Single(preview.Targets, e => e.StartsWith("Autre fabricant", StringComparison.Ordinal)));
+        Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(preview.Effects, e => e.StartsWith("1 pilote sans mise à jour proposée", StringComparison.Ordinal)));
+        Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(preview.Targets, e => e.StartsWith("1 pilote sans mise à jour proposée", StringComparison.Ordinal)));
         Assert.Equal("Windows Update : pilotes (jusqu'à 3 passes)", Assert.Single(preview.Effects, e => e.StartsWith("Windows Update : pilotes", StringComparison.Ordinal)));
         Assert.Equal(AmdName, Assert.Single(preview.Effects, e => e.StartsWith(AmdName, StringComparison.Ordinal)));
         Assert.Equal(bios.Title, Assert.Single(preview.Effects, e => e.StartsWith("BIOS :", StringComparison.Ordinal)));
@@ -151,7 +151,7 @@ public sealed class D1bisCSequenceTests
         Assert.DoesNotContain(preview.Effects, e => e.Contains("WinGet", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(preview.Effects, e => e.Contains("pnputil", StringComparison.OrdinalIgnoreCase));
         await Run(service, authority, steps.Where(s => s.Component == UpdateComponent.Driver).ToArray());
-        Assert.DoesNotContain(backend.Executed, s => s.Id == "BIOS" || s.Id.StartsWith("Provider:", StringComparison.Ordinal));
+        Assert.DoesNotContain(backend.Executed, s => s.Id is "BIOS" or "drivers-unoffered" || s.Id.StartsWith("Provider:", StringComparison.Ordinal));
         Assert.DoesNotContain(backend.Executed, s => s.Application?.Id == FirmwareId);
         Assert.DoesNotContain(backend.InstalledPackages, id => id == FirmwareId);
         Assert.Equal(1, backend.PackageScans);
