@@ -49,7 +49,7 @@ public sealed class ThemeContrastTests(ITestOutputHelper output)
         try
         {
             var headers = Descendants<Expander>(view).Where(e => e.DataContext is Virgil.App.ViewModels.CleanupCategoryItem).ToArray();
-            Assert.Equal(4, headers.Length);
+            Assert.Equal(3, headers.Length);
             var restes = Assert.Single(headers, h => h.Header.ToString()!.StartsWith("Restes de logiciels désinstallés", StringComparison.Ordinal));
             Assert.Contains("(20)", restes.Header.ToString());
             restes.IsExpanded = true;

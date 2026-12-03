@@ -113,9 +113,6 @@
                             VerticalAlignment="Center">
                     <TextBlock Text="NETTOYAGE COMPLET GUIDÉ V2"
                                Style="{StaticResource VirgilPageTitle}" />
-                    <TextBlock Text="SÉLECTION PAR GROUPE OU LIGNE, PUIS CONFIRMATION RÉCAPITULATIVE"
-                               Style="{StaticResource VirgilHudSecondaryText}"
-                               Margin="0,4,0,0" />
                     <TextBlock x:Name="CleanupStatusText"
                                Text="{Binding StatusText}"
                                Style="{StaticResource VirgilHudSecondaryText}"
@@ -131,11 +128,12 @@
                         Style="{StaticResource VirgilPrimaryButton}"
                         AutomationProperties.Name="Analyser les zones de nettoyage"
                         Command="{Binding AnalyzeZonesCommand}"
+                        Visibility="{Binding IsAnalyzeVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
                         IsEnabled="{Binding IsAnalyzeEnabled}" />
                 <Button x:Name="LaunchCleanupButton"
                         Content="NETTOYER LA SÉLECTION"
                         Style="{StaticResource VirgilPrimaryButton}"
-                        Margin="8,0,0,0"
+                        Visibility="{Binding HasCompletedAnalysis, Converter={StaticResource BooleanToVisibilityConverter}}"
                         IsEnabled="{Binding IsLaunchCleanupEnabled}"
                         AutomationProperties.Name="Lancer le nettoyage guidé"
                         Command="{Binding LaunchCleanupSafeCommand}" />
@@ -146,20 +144,6 @@
                         IsEnabled="{Binding IsAdvancedCleanupEnabled}"
                         AutomationProperties.Name="Lancer le nettoyage avancé guidé"
                         Command="{Binding LaunchCleanupAdvancedCommand}" />
-                <Button x:Name="ReviewManualButton"
-                        Content="À REVOIR MANUELLEMENT"
-                        Style="{StaticResource VirgilSecondaryButton}"
-                        Margin="8,0,0,0"
-                        IsEnabled="{Binding IsReviewManualEnabled}"
-                        AutomationProperties.Name="Afficher les éléments à revoir manuellement"
-                        Command="{Binding ReviewManualCommand}" />
-                <Button x:Name="ViewCleanupReportButton"
-                        Content="VOIR LE DERNIER RAPPORT"
-                        Style="{StaticResource VirgilSecondaryButton}"
-                        Margin="8,0,0,0"
-                        IsEnabled="{Binding IsReportButtonEnabled}"
-                        AutomationProperties.Name="Voir le dernier rapport de nettoyage"
-                        Command="{Binding ViewReportCommand}" />
             </WrapPanel>
 
             <Grid Grid.Row="2">
@@ -177,6 +161,21 @@
                             <Button Content="TOUT DÉSÉLECTIONNER" Command="{Binding DeselectAllCommand}" Style="{StaticResource VirgilSecondaryButton}" Margin="8,0,0,0"/>
                         </WrapPanel>
                         <TextBlock Text="La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » coche aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée." Style="{StaticResource VirgilBodyText}"/>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button x:Name="ReviewManualButton"
+                                    Content="À REVOIR MANUELLEMENT"
+                                    Style="{StaticResource VirgilSecondaryButton}"
+                                    IsEnabled="{Binding IsReviewManualEnabled}"
+                                    AutomationProperties.Name="Afficher les éléments à revoir manuellement"
+                                    Command="{Binding ReviewManualCommand}" />
+                            <Button x:Name="ViewCleanupReportButton"
+                                    Content="VOIR LE DERNIER RAPPORT"
+                                    Style="{StaticResource VirgilSecondaryButton}"
+                                    Margin="8,0,0,0"
+                                    IsEnabled="{Binding IsReportButtonEnabled}"
+                                    AutomationProperties.Name="Voir le dernier rapport de nettoyage"
+                                    Command="{Binding ViewReportCommand}" />
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
                 <ListBox Grid.Row="2" x:Name="ZonesPanel" ItemContainerStyle="{StaticResource CleanupRowContainer}" Foreground="{DynamicResource App.TextPrimaryBrush}" ItemsSource="{Binding Categories}" Background="{DynamicResource App.BackgroundBrush}" BorderThickness="0"
@@ -249,25 +248,6 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <StackPanel Grid.Row="3">
-                    <Expander Header="Informations complémentaires (lecture seule)">
-                        <TabControl ItemsSource="{Binding AdditionalSections}"
-                                    AutomationProperties.Name="Informations complémentaires (lecture seule)"
-                                    Margin="0,8,0,0">
-                            <TabControl.ItemTemplate>
-                                <DataTemplate DataType="{x:Type vm:CleanupInfoSection}">
-                                    <TextBlock Text="{Binding Header}" />
-                                </DataTemplate>
-                            </TabControl.ItemTemplate>
-                            <TabControl.ContentTemplate>
-                                <DataTemplate DataType="{x:Type vm:CleanupInfoSection}">
-                                    <ListBox ItemsSource="{Binding Items}" MaxHeight="240" Margin="0,8,0,0"
-                                             Background="{DynamicResource App.BackgroundBrush}" Foreground="{DynamicResource App.TextPrimaryBrush}" BorderThickness="0"
-                                             ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
-                                             VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"/>
-                                </DataTemplate>
-                            </TabControl.ContentTemplate>
-                        </TabControl>
-                    </Expander>
                     <Expander Header="Quarantaine">
                         <Grid Margin="12">
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

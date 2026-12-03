@@ -27,6 +27,10 @@ public partial class CleanupViewModel : ObservableObject
     private readonly ISystemStatusStore? _statusStore;
     public LongOperationViewModel Operation { get; }
     public ObservableCollection<CleanupCategoryItem> Categories { get; } = new();
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAnalyzeVisible))]
+    private bool hasCompletedAnalysis;
+    public bool IsAnalyzeVisible => !HasCompletedAnalysis;
     public string Summary => $"{FormatBytes(Groups.SelectMany(g => g.Rows).Where(r => r.CanSelect).Sum(r => r.Preview.EligibleBytes))} récupérables · {Groups.SelectMany(g => g.Rows).Where(r => r.CanSelect).Sum(r => r.Preview.EligibleFileCount)} fichiers";
     public string SafetySummary => $"Sans risque : {FormatBytes(Groups.SelectMany(g => g.Rows).Where(r => r.CanSelect && r.CanGroupSelect && r.Preview.Definition.Group == CleanupGroup.Sur).Sum(r => r.Preview.EligibleBytes))} · À vérifier : {FormatBytes(Groups.SelectMany(g => g.Rows).Where(r => r.CanSelect && (!r.CanGroupSelect || r.Preview.Definition.Group != CleanupGroup.Sur)).Sum(r => r.Preview.EligibleBytes))}";
 
@@ -342,6 +346,7 @@ public partial class CleanupViewModel : ObservableObject
             OnPropertyChanged(nameof(SafetySummary));
             await RenderPreviewsAsync();
             UpdateCommandState();
+            HasCompletedAnalysis = true;
             StatusText = "Prévisualisation disponible. Validation par zone requise.";
             RequestVirgilState(VirgilCoreState.Success, "PRÊT");
             AnnouncePreviewResult();
@@ -374,6 +379,7 @@ public partial class CleanupViewModel : ObservableObject
         }
         if (selected.Any(zone => DateTimeOffset.UtcNow - zone.GeneratedAt > CleanupExecutionService.PreviewValidity))
         {
+            HasCompletedAnalysis = false;
             StatusText = "Analyse expirée : relancez l'analyse avant de nettoyer.";
             VirgilMessageRequested?.Invoke(StatusText);
             return;
@@ -982,14 +988,11 @@ public partial class CleanupViewModel : ObservableObject
 
     private static string CategoryLabel(CleanupZoneId id) => id switch
     {
-        CleanupZoneId.BrowserEdgeCache or CleanupZoneId.BrowserChromeCache or CleanupZoneId.BrowserFirefoxCache or CleanupZoneId.BrowserBraveCache or CleanupZoneId.BrowserOperaCache or CleanupZoneId.InternetCache => "Caches navigateurs",
-        CleanupZoneId.DirectXShaderCache or CleanupZoneId.BattleNetCache => "Caches jeux / launchers",
         CleanupZoneId.SoftwareLeftovers => "Restes de logiciels désinstallés",
-        CleanupZoneId.WindowsUpdateCache or CleanupZoneId.DeliveryOptimizationCache => "Windows Update (cache de téléchargement)",
         CleanupZoneId.RecycleBin => "Corbeille",
-        CleanupZoneId.OldDownloads => "Téléchargements anciens ou volumineux",
-        CleanupZoneId.WindowsOld => "Ancienne installation Windows (info)",
-        _ => "Fichiers temporaires"
+        CleanupZoneId.WindowsOld or CleanupZoneId.PrefetchInformation or CleanupZoneId.WindowsUpdateCache
+            or CleanupZoneId.DeliveryOptimizationCache or CleanupZoneId.OldDownloads => "Informations et à vérifier",
+        _ => "Temporaires et caches"
     };
 
     private bool HasSelection() => Groups.SelectMany(g => g.Rows).Any(r => r.CanSelect);
