@@ -130,6 +130,14 @@
                         Command="{Binding AnalyzeZonesCommand}"
                         Visibility="{Binding IsAnalyzeVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
                         IsEnabled="{Binding IsAnalyzeEnabled}" />
+                <Button x:Name="AnalyzeAgainButton"
+                        Content="ANALYSER À NOUVEAU"
+                        Style="{StaticResource VirgilSecondaryButton}"
+                        Margin="0,0,8,0"
+                        AutomationProperties.Name="Analyser à nouveau"
+                        Command="{Binding AnalyzeZonesCommand}"
+                        Visibility="{Binding HasCompletedAnalysis, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        IsEnabled="{Binding IsAnalyzeEnabled}" />
                 <Button x:Name="LaunchCleanupButton"
                         Content="NETTOYER LA SÉLECTION"
                         Style="{StaticResource VirgilPrimaryButton}"

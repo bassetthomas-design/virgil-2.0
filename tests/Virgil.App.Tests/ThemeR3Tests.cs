@@ -96,6 +96,7 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
         Assert.Equal(new[]
         {
             "AdvancedCleanupButton",
+            "AnalyzeAgainButton",
             "AnalyzeZonesButton",
             "CancelAllButton",
             "CleanupConfirmationSummaryText",
@@ -129,11 +130,13 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
         Assert.Equal(new[]
         {
             "ANALYSER NETTOYAGE COMPLET",
+            "ANALYSER À NOUVEAU",
             "ANNULER TOUT",
             "AVERTISSEMENT",
             "Actualiser",
             "Afficher les éléments à revoir manuellement",
             "Analyser les zones de nettoyage",
+            "Analyser à nouveau",
             "Anciens éléments mis en quarantaine par les versions précédentes de Virgil. Le Nettoyage supprime désormais directement et n'y ajoute plus rien : restaurez-les ou videz la quarantaine pour libérer l'espace.",
             "Annuler tout le nettoyage guidé",
             "CONFIRMER LA SÉLECTION",
@@ -184,6 +187,15 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "IsEnabled={Binding IsAnalyzeEnabled}",
             "Name=AnalyzeZonesButton",
             "Visibility={Binding IsAnalyzeVisible, Converter={StaticResource BooleanToVisibilityConverter}}");
+        var again = Named(document, "AnalyzeAgainButton");
+        AssertAttributes(again,
+            "AutomationProperties.Name=Analyser à nouveau",
+            "Command={Binding AnalyzeZonesCommand}",
+            "Content=ANALYSER À NOUVEAU",
+            "IsEnabled={Binding IsAnalyzeEnabled}",
+            "Name=AnalyzeAgainButton",
+            "Visibility={Binding HasCompletedAnalysis, Converter={StaticResource BooleanToVisibilityConverter}}");
+        AssertStyle(again, "VirgilSecondaryButton");
         AssertAttributes(Named(document, "LaunchCleanupButton"),
             "AutomationProperties.Name=Lancer le nettoyage guidé",
             "Command={Binding LaunchCleanupSafeCommand}",
@@ -353,7 +365,13 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             await Settle(window);
             Assert.Empty(Descendants<TabControl>(view));
             Assert.False(Assert.IsType<Button>(view.FindName("AnalyzeZonesButton")).IsVisible);
-            Assert.True(Assert.IsType<Button>(view.FindName("LaunchCleanupButton")).IsVisible);
+            var launch = Assert.IsType<Button>(view.FindName("LaunchCleanupButton"));
+            Assert.True(launch.IsVisible);
+            Assert.True(Assert.IsType<Button>(view.FindName("AnalyzeAgainButton")).IsVisible);
+            var bar = Assert.IsType<WrapPanel>(launch.Parent);
+            var primaryStyle = view.FindResource("VirgilPrimaryButton");
+            Assert.Same(launch, Assert.Single(bar.Children.OfType<Button>(),
+                button => button.IsVisible && ReferenceEquals(button.Style, primaryStyle)));
 
             var zones = Assert.IsType<ListBox>(view.FindName("ZonesPanel"));
             var categories = Descendants<Expander>(zones).Where(expander => expander.DataContext is CleanupCategoryItem).ToArray();

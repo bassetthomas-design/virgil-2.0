@@ -353,12 +353,14 @@ public partial class CleanupViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
+            HasCompletedAnalysis = false;
             StatusText = "Analyse annulée.";
             RequestVirgilState(VirgilCoreState.Idle, "REPOS");
             VirgilMessageRequested?.Invoke("Nettoyage interrompu.\nLes zones restantes n'ont pas été modifiées.");
         }
         catch
         {
+            HasCompletedAnalysis = false;
             StatusText = "Analyse nettoyage indisponible.";
             RequestVirgilState(VirgilCoreState.Error, "ERREUR");
             VirgilMessageRequested?.Invoke("Analyse nettoyage indisponible.\nAucune action effectuée.");
@@ -392,6 +394,7 @@ public partial class CleanupViewModel : ObservableObject
         var sessionErrors = new List<string>();
         const string invalidPhraseMessage = "Phrase de confirmation absente ou incorrecte : les dossiers personnels n'ont pas été touchés.";
         string? confirmationMessage = null;
+        var executionStarted = false;
         try
         {
             var action = _module.Select(selected, CreateProgress());
@@ -454,9 +457,17 @@ public partial class CleanupViewModel : ObservableObject
                 if (plan is not null)
                 {
                     var outcome = (CleanupSelectionActionResult)await Task.Run(
-                        () => action.ExecuteAsync(plan, _operationCancellation.Token), _operationCancellation.Token);
+                        () =>
+                        {
+                            executionStarted = true;
+                            return action.ExecuteAsync(plan, _operationCancellation.Token);
+                        }, _operationCancellation.Token);
                     results.AddRange(outcome.Selection.Steps);
-                    if (outcome.WasRefused) sessionErrors.Add(outcome.RefusalReason!);
+                    if (outcome.WasRefused)
+                    {
+                        executionStarted = false;
+                        sessionErrors.Add(outcome.RefusalReason!);
+                    }
                     if (confirmationMessage is not null && !outcome.WasRefused)
                     {
                         var cleaned = outcome.Selection.Steps.Sum(step => step.DeletedFiles + step.QuarantinedFiles);
@@ -471,10 +482,15 @@ public partial class CleanupViewModel : ObservableObject
                 if (choice == CleanupZoneDecision.CancelAll) sessionErrors.Add("Session annulée par l'utilisateur.");
             }
         }
-        catch (OperationCanceledException) { sessionErrors.Add("Session annulée."); }
+        catch (OperationCanceledException)
+        {
+            HasCompletedAnalysis = false;
+            sessionErrors.Add("Session annulée.");
+        }
         catch { sessionErrors.Add("Erreur pendant le nettoyage guidé."); }
         finally
         {
+            if (executionStarted) HasCompletedAnalysis = false;
             try { await LoadQuarantineAsync(CancellationToken.None); }
             catch { sessionErrors.Add("Lecture de la quarantaine impossible."); }
             if (confirmationMessage is not null) sessionErrors.Add(confirmationMessage);
