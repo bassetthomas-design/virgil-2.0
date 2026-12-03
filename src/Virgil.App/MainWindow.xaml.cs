@@ -89,6 +89,7 @@ public partial class MainWindow : Window
         NetworkModuleView = networkView;
         ((Virgil.App.ViewModels.NetworkViewModel)networkView.DataContext).RepairRequested += (_, _) => ShowInterventions();
         InitializeComponent();
+        ScrollWheelForwarding.Register();
         SourceInitialized += (_, _) => Virgil.App.Themes.DarkTitleBar.Apply(this);
         PrioritiesPanel.DataContext = HomePriorities;
         PriorityTile.DataContext = HomePriorities;
