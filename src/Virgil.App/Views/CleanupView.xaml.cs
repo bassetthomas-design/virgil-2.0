@@ -30,7 +30,11 @@ public partial class CleanupView : UserControl
     public event EventHandler? ReturnHomeRequested;
     public event EventHandler? ReportPersisted;
 
-    public void FocusAnalyzeButton() => AnalyzeZonesButton.Focus();
+    public void FocusAnalyzeButton()
+    {
+        if (AnalyzeZonesButton.IsVisible) AnalyzeZonesButton.Focus();
+        else LaunchCleanupButton.Focus();
+    }
     public void CancelActiveOperation() => _viewModel.CancelActiveOperation();
     public bool TryCloseOverlay() => _viewModel.TryCloseOverlay();
 

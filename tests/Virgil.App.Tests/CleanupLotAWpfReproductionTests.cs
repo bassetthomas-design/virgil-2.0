@@ -133,7 +133,7 @@ public sealed class CleanupLotAWpfReproductionTests(ITestOutputHelper output)
             Assert.Contains(blocks, b => b.Text == fixture.Vm.Summary);
             Assert.Contains(blocks, b => b.Text == fixture.Vm.SafetySummary);
             Assert.Contains(blocks, b => b.Text.StartsWith("La sélection globale et par catégorie exclut", StringComparison.Ordinal));
-            Assert.Contains(blocks, b => b.Text == "Informations complémentaires (lecture seule)");
+            Assert.Contains(blocks, b => b.Text == Assert.IsType<CleanupCategoryItem>(category.DataContext).Header);
             Assert.Contains(blocks, b => b.Text == "Quarantaine");
             Assert.All(Descendants<ScrollViewer>(view).Where(s => s.IsVisible),
                 s => Assert.Equal((byte)255, Assert.IsType<SolidColorBrush>(s.Background).Color.A));
@@ -190,7 +190,7 @@ public sealed class CleanupLotAWpfReproductionTests(ITestOutputHelper output)
 
     private static Expander Downloads(DependencyObject view) => Assert.Single(Descendants<Expander>(view),
         e => e.DataContext is CleanupCategoryItem category && category.Rows.Any(r => r.Preview.Definition.Id == CleanupZoneId.OldDownloads)
-            && e.Header is string header && header.StartsWith("Téléchargements", StringComparison.Ordinal));
+            && category.Title == "Informations et à vérifier" && Equals(e.Header, category.Header));
 
     private static void AssertDownloadUnchecked(DependencyObject view)
     {

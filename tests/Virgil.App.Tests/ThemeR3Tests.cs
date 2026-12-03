@@ -19,36 +19,17 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
     private const string CategorySelection = "Sélectionner toute la catégorie";
 
     [Fact]
-    public void Cleanup_has_one_nesting_level_and_flat_information_tabs()
+    public void Cleanup_has_one_nesting_level_without_duplicate_information_tabs()
     {
         var document = Load();
         var expanders = document.Descendants(Wpf + "Expander").ToArray();
-        Assert.Equal(4, expanders.Length);
+        Assert.Equal(3, expanders.Length);
         var nested = Assert.Single(expanders, element => element.Ancestors(Wpf + "Expander").Any());
         Assert.Equal("Détails techniques", (string?)nested.Attribute("Header"));
 
-        var additional = With(document, "Expander", "Header", Information);
-        Assert.Null(additional.Attribute("IsExpanded"));
-        var tabs = Assert.Single(additional.Descendants(Wpf + "TabControl"));
-        Assert.Equal("{Binding AdditionalSections}", (string?)tabs.Attribute("ItemsSource"));
-        Assert.Equal(Information, (string?)tabs.Attribute("AutomationProperties.Name"));
-
-        var header = Assert.Single(tabs.Element(Wpf + "TabControl.ItemTemplate")!.Descendants(Wpf + "TextBlock"));
-        AssertExactAttributes(header, "Text={Binding Header}");
-        var list = Assert.Single(tabs.Element(Wpf + "TabControl.ContentTemplate")!.Descendants(Wpf + "ListBox"));
-        AssertExactAttributes(list,
-            "Background={DynamicResource App.BackgroundBrush}",
-            "BorderThickness=0",
-            "Foreground={DynamicResource App.TextPrimaryBrush}",
-            "ItemsSource={Binding Items}",
-            "Margin=0,8,0,0",
-            "MaxHeight=240",
-            "ScrollViewer.CanContentScroll=True",
-            "VirtualizingPanel.IsVirtualizing=True",
-            "VirtualizingPanel.ScrollUnit=Pixel",
-            "VirtualizingPanel.VirtualizationMode=Recycling");
-        Assert.DoesNotContain(document.Descendants(Wpf + "ItemsControl"),
-            element => (string?)element.Attribute("ItemsSource") == "{Binding AdditionalSections}");
+        Assert.DoesNotContain(expanders, element => (string?)element.Attribute("Header") == Information);
+        Assert.DoesNotContain(document.Descendants(), element =>
+            (string?)element.Attribute("ItemsSource") == "{Binding AdditionalSections}");
         Assert.Empty(Quarantine(document).Ancestors(Wpf + "Expander"));
         Assert.Null(Quarantine(document).Attribute("Visibility"));
     }
@@ -164,7 +145,6 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "FERMER",
             "Fermer le rapport nettoyage",
             "IGNORER",
-            "Informations complémentaires (lecture seule)",
             "La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » coche aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée.",
             "Lancer le nettoyage avancé guidé",
             "Lancer le nettoyage guidé",
@@ -182,7 +162,6 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "RACINE LOGIQUE",
             "RAPPORT NETTOYAGE",
             "Restaurer",
-            "SÉLECTION PAR GROUPE OU LIGNE, PUIS CONFIRMATION RÉCAPITULATIVE",
             "Sélectionner toute la catégorie",
             "TOUT DÉSÉLECTIONNER",
             "TOUT SÉLECTIONNER",
@@ -203,13 +182,15 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "Command={Binding AnalyzeZonesCommand}",
             "Content=ANALYSER NETTOYAGE COMPLET",
             "IsEnabled={Binding IsAnalyzeEnabled}",
-            "Name=AnalyzeZonesButton");
+            "Name=AnalyzeZonesButton",
+            "Visibility={Binding IsAnalyzeVisible, Converter={StaticResource BooleanToVisibilityConverter}}");
         AssertAttributes(Named(document, "LaunchCleanupButton"),
             "AutomationProperties.Name=Lancer le nettoyage guidé",
             "Command={Binding LaunchCleanupSafeCommand}",
             "Content=NETTOYER LA SÉLECTION",
             "IsEnabled={Binding IsLaunchCleanupEnabled}",
-            "Name=LaunchCleanupButton");
+            "Name=LaunchCleanupButton",
+            "Visibility={Binding HasCompletedAnalysis, Converter={StaticResource BooleanToVisibilityConverter}}");
         AssertAttributes(Named(document, "AdvancedCleanupButton"),
             "AutomationProperties.Name=Lancer le nettoyage avancé guidé",
             "Command={Binding LaunchCleanupAdvancedCommand}",
@@ -319,7 +300,13 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
         var advanced = Named(document, "AdvancedCleanupButton");
         Assert.Equal(Wpf + "WrapPanel", advanced.Parent!.Name);
         Assert.Same(Named(document, "LaunchCleanupButton"), advanced.ElementsBeforeSelf().Last());
-        Assert.Same(Named(document, "ReviewManualButton"), advanced.ElementsAfterSelf().First());
+        Assert.Empty(advanced.ElementsAfterSelf());
+        foreach (var name in new[] { "ReviewManualButton", "ViewCleanupReportButton" })
+        {
+            var button = Named(document, name);
+            Assert.NotSame(advanced.Parent, button.Parent);
+            AssertStyle(button, "VirgilSecondaryButton");
+        }
     }
 
     [Fact]
@@ -356,34 +343,38 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
 
     [Fact]
     [Trait("Category", "Windows")]
-    public Task Rendered_information_tabs_show_one_panel_and_meet_contrast() => ThemeContrastTests.OnSta(async () =>
+    public Task Rendered_categories_start_closed_and_meet_contrast() => ThemeContrastTests.OnSta(async () =>
     {
         var vm = await CleanupViewModelTests.ContrastFixture();
         var view = new CleanupView(vm);
         var window = Show(view);
         try
         {
-            var additional = Assert.Single(Descendants<Expander>(view), expander => Equals(expander.Header, Information));
-            Assert.False(additional.IsExpanded);
-            additional.IsExpanded = true;
             await Settle(window);
+            Assert.Empty(Descendants<TabControl>(view));
+            Assert.False(Assert.IsType<Button>(view.FindName("AnalyzeZonesButton")).IsVisible);
+            Assert.True(Assert.IsType<Button>(view.FindName("LaunchCleanupButton")).IsVisible);
 
-            var tabs = Assert.Single(Descendants<TabControl>(additional));
-            var items = Descendants<TabItem>(tabs).ToArray();
-            Assert.Equal(5, items.Length);
-            Assert.Same(items[0], Assert.Single(items, tab => tab.IsSelected));
-            Assert.Equal(ThemeColor("App.TextPrimaryBrush"), BrushColor(items[0].Foreground));
-            Assert.All(items.Skip(1), tab => Assert.Equal(ThemeColor("App.TextSecondaryBrush"), BrushColor(tab.Foreground)));
-            var list = Assert.Single(Descendants<ListBox>(tabs), panel => panel.IsVisible);
-            Assert.Equal(Assert.IsType<CleanupInfoSection>(tabs.Items[0]).Items.Count, list.Items.Count);
-            Assert.Empty(Descendants<Expander>(additional));
+            var zones = Assert.IsType<ListBox>(view.FindName("ZonesPanel"));
+            var categories = Descendants<Expander>(zones).Where(expander => expander.DataContext is CleanupCategoryItem).ToArray();
+            Assert.Equal(vm.Categories.Count, categories.Length);
+            Assert.All(categories, category => Assert.False(category.IsExpanded));
+            var first = categories[0];
+            var header = Assert.IsType<CleanupCategoryItem>(first.DataContext).Header;
+            Assert.Equal(header, first.Header);
+            first.IsExpanded = true;
+            await Settle(window);
+            Assert.Equal(header, first.Header);
+            var details = Descendants<Expander>(first).ToArray();
+            Assert.NotEmpty(details);
+            Assert.All(details, expander => Assert.False(expander.IsExpanded));
 
             var measures = Descendants<TextBlock>(view)
                 .Where(block => block.IsVisible && block.ActualWidth > 0 && block.ActualHeight > 0 &&
                     !string.IsNullOrWhiteSpace(block.Text))
                 .Select(Measure).OrderBy(measure => measure.Ratio).ToArray();
             Assert.NotEmpty(measures);
-            output.WriteLine($"Contraste minimum des onglets et de la vue (y compris les textes désactivés) : {measures[0].Message}");
+            output.WriteLine($"Contraste minimum des catégories et de la vue (y compris les textes désactivés) : {measures[0].Message}");
             var failures = measures.Where(measure => measure.Ratio < 4.5).Select(measure => measure.Message).ToArray();
             Assert.True(failures.Length == 0, string.Join(Environment.NewLine, failures));
         }

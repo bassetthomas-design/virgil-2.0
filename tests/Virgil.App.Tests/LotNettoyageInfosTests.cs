@@ -1,6 +1,3 @@
-using System.Collections;
-using System.IO;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -31,9 +28,15 @@ public sealed class LotNettoyageInfosTests
         {
             await Settle(window);
             var beforeAnalysis = VisibleTexts(view);
+            var analyze = Assert.IsType<Button>(view.FindName("AnalyzeZonesButton"));
+            var launch = Assert.IsType<Button>(view.FindName("LaunchCleanupButton"));
+            Assert.True(analyze.IsVisible);
+            Assert.False(launch.IsVisible);
 
             await fixture.Analyze().WaitAsync(TimeSpan.FromSeconds(10));
             await Settle(window);
+            Assert.False(analyze.IsVisible);
+            Assert.True(launch.IsVisible);
             Assert.Contains(DefaultSelection, VisibleTexts(view));
             Assert.Contains(EmptySelection, beforeAnalysis);
 
@@ -65,7 +68,7 @@ public sealed class LotNettoyageInfosTests
     });
 
     [Fact]
-    public Task Rendered_additional_information_is_split_into_collapsed_sections_with_totals() =>
+    public Task Rendered_safety_totals_are_visible_without_additional_information_tabs() =>
         ThemeContrastTests.OnSta(async () =>
     {
         var fixture = CreateFixture();
@@ -75,38 +78,8 @@ public sealed class LotNettoyageInfosTests
         try
         {
             await Settle(window);
-            var additional = Assert.Single(Descendants<Expander>(view),
-                e => Equals(e.Header, "Informations complémentaires (lecture seule)"));
-            additional.IsExpanded = true;
-            await Settle(window);
-
-            var tabControl = Assert.Single(Descendants<TabControl>(additional));
-            var sections = Descendants<TabItem>(tabControl).ToArray();
-            var headers = sections.Select(tab => Assert.Single(Descendants<TextBlock>(tab), block => block.IsVisible).Text).ToArray();
-            WriteSections(headers, sections.Select(tab => Assert.IsType<CleanupInfoSection>(tab.DataContext).Items.Count));
-
-            Assert.Equal(new[]
-            {
-                "Nettoyage sûr — 1 zone(s) · 2 Ko sélectionnables",
-                "Nettoyage avancé — 3 zone(s) · 3 Ko sélectionnables",
-                "Nettoyage technique bloqué",
-                "À revoir manuellement — 0 élément(s)",
-                "Protégé"
-            }, headers);
-            Assert.Empty(Descendants<Expander>(additional));
-            Assert.True(sections[0].IsSelected);
-            Assert.Single(sections, tab => tab.IsSelected);
-
-            var property = typeof(CleanupViewModel).GetProperty("AdditionalSections");
-            Assert.NotNull(property);
-            var models = Assert.IsAssignableFrom<IEnumerable>(property.GetValue(fixture.Vm)).Cast<object>().ToArray();
-            var counts = models.Select(section =>
-            {
-                var items = section.GetType().GetProperty("Items");
-                Assert.NotNull(items);
-                return Assert.IsAssignableFrom<IEnumerable>(items.GetValue(section)).Cast<object>().Count();
-            }).ToArray();
-            Assert.Equal(new[] { 1, 3, 1, 1, 1 }, counts);
+            Assert.Empty(Descendants<TabControl>(view));
+            Assert.Contains("Sans risque : 2 Ko · À vérifier : 3 Ko", VisibleTexts(view));
         }
         finally
         {
@@ -169,14 +142,6 @@ public sealed class LotNettoyageInfosTests
         };
         fixture.Previews.Items = [safe, advanced, recycle, information];
         return fixture;
-    }
-
-    private static void WriteSections(string[] headers, IEnumerable<int> counts)
-    {
-        var directory = Path.Combine(TestRepositoryRoot.FindRepositoryRoot(), "artifacts", "ui-smoke", "lot-t3c");
-        Directory.CreateDirectory(directory);
-        File.WriteAllLines(Path.Combine(directory, "sections.txt"),
-            headers.Zip(counts, (header, count) => $"{header}|{count}"), new UTF8Encoding(false));
     }
 
     private static Window Show(FrameworkElement view)
