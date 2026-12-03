@@ -109,7 +109,7 @@ public sealed class WindowsUpdateSequenceBackend(
             cancellationToken.ThrowIfCancellationRequested();
             var capabilities = WingetAvailabilityService.GetCapabilities(detection.Version);
             var notes = new List<string>();
-            if (!_sourceUpdated || step.Component == UpdateComponent.WingetFinal)
+            if (!_sourceUpdated || step.Component == UpdateComponent.WingetFinal && step.Id != UpdateSequenceService.WingetBulkId)
             {
                 var source = await runner.RunAsync(new(detection.ExecutablePath, ["source", "update"], TimeSpan.FromMinutes(2)), cancellationToken).ConfigureAwait(false);
                 notes.Add(source.ExitCode == 0 ? "Sources des applications actualisées." : "Actualisation des sources des applications impossible ; poursuite de la passe.");
@@ -120,8 +120,15 @@ public sealed class WindowsUpdateSequenceBackend(
             if (step.Component == UpdateComponent.Winget) args.AddRange(["--version", app!.AvailableVersion]);
             if (step.Component == UpdateComponent.WingetFinal && !capabilities.SupportsIncludePinned) notes.Add("Version ancienne du gestionnaire d’applications : option --include-pinned retirée.");
             var result = await runner.RunAsync(new(detection.ExecutablePath, args, TimeSpan.FromMinutes(20)), CancellationToken.None).ConfigureAwait(false);
-            var success = result.ExitCode == 0 && !result.TimedOut && !result.Cancelled && result.LaunchError is null;
-            return new(step, success, result.ExitCode == 3010, string.Join("\n", notes.Append(success ? "Application mise à jour." : "Mise à jour non terminée.")));
+            var (message, alreadyCurrent) = WingetExitCodeMessages.Describe(result, app?.Id, app?.Name);
+            var completed = !result.TimedOut && !result.Cancelled && result.LaunchError is null;
+            var current = completed && step.Component == UpdateComponent.Winget && alreadyCurrent;
+            var success = completed && (result.ExitCode == 0 || current);
+            if (success && !current) message = "Application mise à jour.";
+            else if (!completed) message = "Exécution WinGet interrompue ou impossible.";
+            else if (alreadyCurrent && !current) message = $"Mise à jour non terminée (code WinGet {result.ExitCode}).";
+            return new(step, success, result.ExitCode == 3010, string.Join("\n", notes.Append(message)))
+                { VerifiedStatus = current ? "à jour" : null };
         }
         var grouped = await ExecuteGroupAsync([step], cancellationToken).ConfigureAwait(false);
         return grouped.First(result => result.Step == step);
@@ -129,7 +136,8 @@ public sealed class WindowsUpdateSequenceBackend(
 
     public static IReadOnlyList<string> BuildFinalArguments(WingetCapabilities capabilities)
     {
-        var args = new List<string> { "upgrade", "--all", "--include-unknown" };
+        var args = new List<string> { "upgrade", "--all" };
+        if (capabilities.SupportsIncludeUnknown) args.Add("--include-unknown");
         if (capabilities.SupportsIncludePinned) args.Add("--include-pinned");
         args.AddRange(["--force", "--accept-source-agreements", "--accept-package-agreements", "--silent", "--disable-interactivity"]);
         return args;
@@ -160,7 +168,7 @@ public sealed class WindowsUpdateSequenceBackend(
         if (prepare)
         {
             var restoreNotes = output.Where(line => line.Step == "restore-point" && line.Status != "OK").Select(line => line.Message);
-            var restoreMessage = _prepared ? string.Join("\n", restoreNotes.Prepend($"Point de restauration vérifié (numéro {_restorePointSequenceNumber}).")) : ReadableOutput(result.Message);
+            var restoreMessage = _prepared ? WithoutProgressMessages(string.Join("\n", restoreNotes.Prepend($"Point de restauration vérifié (numéro {_restorePointSequenceNumber})."))) : ReadableOutput(result.Message);
             results.Add(new(new("restore", "Point de restauration", UpdateComponent.Restore), _prepared, false, restoreMessage) { RestorePointVerified = _prepared, SafetyBlocked = !_prepared });
         }
         foreach (var step in steps)
@@ -173,7 +181,7 @@ public sealed class WindowsUpdateSequenceBackend(
                 if (items.Length > 0)
                 {
                     results.AddRange(items.Select(item => new UpdateSequenceStepResult(new("WU:" + item.Identity, item.Title, UpdateComponent.Driver),
-                        item.Status is "mis à jour" or "à jour", item.RebootRequired, item.Message)
+                        item.Status is "mis à jour" or "à jour", item.RebootRequired, WithoutProgressMessages(item.Message))
                         { VerifiedStatus = item.Status, WasSkipped = item.Status is "non lancée" or "non pris en charge automatiquement" }));
                     continue;
                 }
@@ -185,6 +193,7 @@ public sealed class WindowsUpdateSequenceBackend(
             var message = lines.Length == 0
                 ? (output.Count == 0 ? ReadableOutput(result.Message) : string.Join("\n", output.Where(line => line.Step == "maintenance").Select(line => line.Message)))
                 : string.Join("\n", lines.Select(line => line.Message).Distinct(StringComparer.Ordinal));
+            message = WithoutProgressMessages(message);
             if (wasUnavailable) message = "Scan Store non disponible sur ce PC (information, best effort).";
             if (string.IsNullOrWhiteSpace(message)) message = succeeded ? "Étape terminée." : "Étape non terminée.";
             if (prepare && !_prepared)
@@ -206,9 +215,13 @@ public sealed class WindowsUpdateSequenceBackend(
     private static string ReadableOutput(string message)
     {
         var lines = ParseOutput(message);
-        if (lines.Count == 0) return message.Replace("VIRGIL|", "", StringComparison.Ordinal);
-        return string.Join("\n", lines.Where(line => line.Step != "restore-point" || line.Status != "OK").Select(line => line.Message));
+        if (lines.Count == 0) return WithoutProgressMessages(message.Replace("VIRGIL|", "", StringComparison.Ordinal));
+        return WithoutProgressMessages(string.Join("\n", lines.Where(line => line.Step != "restore-point" || line.Status != "OK").Select(line => line.Message)));
     }
+    private static string WithoutProgressMessages(string message) =>
+        string.Join("\n", message.ReplaceLineEndings("\n").Split('\n')
+            .Where(line => !line.Contains("ne peut pas être interrompu", StringComparison.OrdinalIgnoreCase)));
+
     private static string Token(UpdateComponent component) => component switch
     {
         UpdateComponent.Defender => "defender", UpdateComponent.MicrosoftUpdate => "microsoft-update",

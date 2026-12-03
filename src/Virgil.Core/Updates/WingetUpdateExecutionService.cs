@@ -114,9 +114,9 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
                 CompactTechnicalOutput(result));
         }
 
-        return BuildResult(item, UpdateItemStatus.Failed, startedAt, stopwatch.Elapsed,
-            $"Mise à jour non terminée : {item.Name}.",
-            CompactTechnicalOutput(result));
+        var (message, alreadyCurrent) = WingetExitCodeMessages.Describe(result, item.Id, item.Name);
+        return BuildResult(item, alreadyCurrent ? UpdateItemStatus.Completed : UpdateItemStatus.Failed,
+            startedAt, stopwatch.Elapsed, message, CompactTechnicalOutput(result));
     }
 
     public UpdateExecutionResult Skip(UpdateItem item)
@@ -218,14 +218,7 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
 
     private static string CompactTechnicalOutput(ProcessRunResult result)
     {
-        var lines = string.Join("\n", new[] { result.StandardOutput, result.StandardError }
-                .Where(value => !string.IsNullOrWhiteSpace(value)))
-            .Replace("\r\n", "\n")
-            .Replace('\r', '\n')
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Take(8);
-
-        var output = string.Join("\n", lines);
+        var output = WingetExitCodeMessages.CompactOutput(result);
         return string.IsNullOrWhiteSpace(output)
             ? $"WinGet exit code {result.ExitCode}."
             : $"WinGet exit code {result.ExitCode}.\n{output}";

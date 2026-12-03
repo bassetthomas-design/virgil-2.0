@@ -31,6 +31,7 @@ public sealed record UpdateSequenceStepResult(UpdateSequenceStep Step, bool Succ
     public bool WasUnavailable { get; init; }
     public bool? RestorePointVerified { get; init; }
     public bool? SafetyBlocked { get; init; }
+    public string? TechnicalDetails { get; init; }
 }
 public sealed record UpdateSequenceResult(bool WasRefused, bool WasCancelled, bool RebootRequired, IReadOnlyList<UpdateSequenceStepResult> Steps, string Message)
 {
@@ -73,11 +74,14 @@ public interface IUpdateSequenceService
 }
 public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfirmedPlanGate gate, IPendingRebootProbe? rebootProbe = null, LauncherShutdownPolicy? launcherShutdown = null, TimeProvider? clock = null) : IUpdateSequenceService
 {
+    public const string WingetBulkId = "winget-all";
+    private const string UnofferedDriversId = "drivers-unoffered";
     public const string BiosInformationMessage = "Virgil n'installe jamais le BIOS ni le firmware ; passez par l'outil officiel du fabricant de l'ordinateur si une mise à jour est proposée.";
     public IReadOnlyList<UpdateSequenceStepResult> SingleItems { get; private set; } = [];
     private IReadOnlyList<UpdateItem> _unsupported = [];
     private IReadOnlyList<UpdateSequenceStepResult> _driverInformation = [];
     private IReadOnlyList<DriverPackageOffer> _driverOffers = [];
+    private IReadOnlyList<string> _driverProviders = [];
     public async Task<IReadOnlyList<UpdateSequenceStep>> ScanAsync(IReadOnlyList<UpdateItem> apps, CancellationToken cancellationToken)
     {
         var steps = new List<UpdateSequenceStep>
@@ -98,7 +102,7 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             }
             steps.Add(new(name, name, UpdateComponent.Launcher) { SteamSession = session });
         }
-        _driverInformation = []; _driverOffers = [];
+        _driverInformation = []; _driverOffers = []; _driverProviders = [];
         steps.AddRange(apps.Where(a => a.Status == UpdateItemStatus.Available && !DriverOfficialPackageCatalog.IsFirmware(a)
             && !(backend is IDriverSequenceBackend && DriverOfficialPackageCatalog.IsDriverPackage(a)))
             .Select(a => new UpdateSequenceStep(a.Id, a.Name, UpdateComponent.Winget, a)));
@@ -122,9 +126,9 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 { VerifiedStatus = DriverCardSummary.Unsupported, WasSkipped = true });
             Info("BIOS", "BIOS : information seulement, jamais installé par Virgil" + (bios.Version.Length > 0 ? " — " + bios.Version : " — version non disponible"),
                 BiosInformationMessage);
-            foreach (var provider in inventory.Drivers.Select(driver => driver.Provider).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase))
-                Info("Provider:" + provider, provider,
-                    "Ce pilote n'est proposé ni par Windows Update ni par une source officielle connue ; passez par l'outil du fabricant si besoin.");
+            _driverProviders = inventory.Drivers.Select(driver => driver.Provider)
+                .Where(provider => !string.IsNullOrWhiteSpace(provider)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (_driverProviders.Count > 0) information.Add(UnofferedDrivers(_driverProviders));
             if (inventory.Errors.Count > 0) Info("inventory", "Matériel : lecture incomplète", "Inventaire du matériel incomplet ; les fournisseurs ne sont pas tous connus.");
             var packages = new List<UpdateSequenceStep>();
             foreach (var offer in _driverOffers)
@@ -252,6 +256,21 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
         return new(new("WU:" + item.Identity, item.Title, UpdateComponent.Driver) { InformationOnly = firmware }, false, false,
             firmware ? BiosInformationMessage : item.Message) { VerifiedStatus = firmware ? DriverCardSummary.Unsupported : item.Status };
     }
+    private static UpdateSequenceStepResult UnofferedDrivers(IReadOnlyList<string> providers)
+    {
+        var label = $"{providers.Count} " + (providers.Count == 1 ? "pilote" : "pilotes") + " sans mise à jour proposée : rien à faire";
+        return new(new(UnofferedDriversId, label, UpdateComponent.Driver) { InformationOnly = true }, false, false, label)
+        {
+            VerifiedStatus = DriverCardSummary.Unsupported,
+            WasSkipped = true,
+            TechnicalDetails = string.Join("\n", providers.Select(provider => provider
+                + " — Ce pilote n'est proposé ni par Windows Update ni par une source officielle connue ; passez par l'outil du fabricant si besoin."))
+        };
+    }
+
+    private static string DriverInformationLabel(UpdateSequenceStepResult result) =>
+        result.Step.Id is "BIOS" or UnofferedDriversId ? result.Step.Title : result.Step.Title + " — " + result.VerifiedStatus;
+
     private static bool IsIndividualCandidate(UpdateSequenceStep step) => step.Component is UpdateComponent.Winget or UpdateComponent.OutsideWinget
         || step.Component == UpdateComponent.Store && step.Application is not null
         || step.Component == UpdateComponent.Launcher && step.Id != "launchers"
@@ -264,11 +283,11 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
         return new(
         "updates.sequence", "Tout mettre à jour", RiskLevel.Sensitive,
         selected.Select(s => s.Component == UpdateComponent.Launcher && s.Id != "launchers" ? LauncherCardSummary.Confirmation(s) : s.Title)
-            .Concat(_driverInformation.Select(r => r.Step.Title + (r.Step.Id == "BIOS" ? "" : " — " + r.VerifiedStatus))).ToArray(),
+            .Concat(_driverInformation.Select(DriverInformationLabel)).ToArray(),
         new Dictionary<string, string> { ["Steps"] = JsonSerializer.Serialize(selected) },
         new[] { "Installer les composants cochés dans l’ordre présenté.", "Un redémarrage peut être nécessaire ; il restera manuel.", "Les pilotes et Windows exigent un point de restauration vérifié." }
             .Concat(selected.Where(s => s.Component == UpdateComponent.Driver).Select(s => s.Title))
-            .Concat(_driverInformation.Select(r => r.Step.Title + (r.Step.Id == "BIOS" ? "" : " — " + r.VerifiedStatus))).ToArray(),
+            .Concat(_driverInformation.Select(DriverInformationLabel)).ToArray(),
         selected.Any(s => IsElevated(s.Component)), true, Reversibility.Partial, ["Point de restauration"]);
     }
     public static bool IsElevated(UpdateComponent component) => component is UpdateComponent.Windows or UpdateComponent.Driver or UpdateComponent.Defender or UpdateComponent.MicrosoftUpdate or UpdateComponent.Store or UpdateComponent.WindowsFeatureUpgrade;
@@ -337,10 +356,23 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                     (protectedResults.All(r => r.RestorePointVerified is null) && protectedResults.Any(r => !r.Succeeded));
             }
         }
-        foreach (var step in snapshot)
+        var bulkBackend = !single && !microsoftBlocked && snapshot.Any(s => s.Component == UpdateComponent.Winget)
+            && snapshot.Any(s => s.Component == UpdateComponent.WingetFinal && s.Id == "winget-final")
+            ? backend as IDriverFinalPassBackend : null;
+        HashSet<string>? remainingApplications = null;
+        var bulkPending = bulkBackend is not null;
+        var executionOrder = bulkPending ? snapshot.OrderBy(s => s.Component != UpdateComponent.Launcher) : snapshot.AsEnumerable();
+        foreach (var step in executionOrder)
         {
             if (handled.Contains((step.Component, step.Id))) continue;
             if (cancellationToken.IsCancellationRequested) break;
+            if (bulkPending && step.Component != UpdateComponent.Launcher)
+            {
+                bulkPending = false;
+                remainingApplications = await ExecuteBulkApplicationsAsync(bulkBackend!, results, progress, snapshot.Length, cancellationToken)
+                    .ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested) break;
+            }
             if (microsoftBlocked && IsElevated(step.Component))
             {
                 results.Add(new(step, false, false, "Installation Microsoft bloquée : point de restauration non vérifié.") { SafetyBlocked = true });
@@ -453,6 +485,12 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                     foreach (var member in group) handled.Add((member.Component, member.Id));
                     results.AddRange(await backend.ExecuteGroupAsync(group, cancellationToken).ConfigureAwait(false));
                 }
+                else if (step.Component == UpdateComponent.Winget && step.Application is { } app
+                    && remainingApplications is not null && !remainingApplications.Contains(app.Id))
+                {
+                    results.Add(new(step, true, false, "Application à jour après la passe d'ensemble.") { VerifiedStatus = "à jour" });
+                    handled.Add((step.Component, step.Id));
+                }
                 else
                 {
                     results.Add(await backend.ExecuteAsync(step, cancellationToken).ConfigureAwait(false));
@@ -480,7 +518,7 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 else
                     results.AddRange(await new SteamUpdateService(steamSource).ExecuteAsync(steamStep, steamGames,
                         () => steamMayRestart && launcherShutdown is not null ? launcherShutdown.CanRestartSteamAsync(cancellationToken) : Task.FromResult(false),
-                        results.Any(r => r.Step.Component == UpdateComponent.WingetFinal && r.Succeeded && !r.WasSkipped),
+                        results.Any(r => r.Step.Component == UpdateComponent.WingetFinal && r.Step.Id != WingetBulkId && r.Succeeded && !r.WasSkipped),
                         () => progress?.Report(new(results.Count, snapshot.Length, steamStep.Title, LauncherCardSummary.Waiting)
                             { StepId = steamStep.Id, Component = steamStep.Component }), cancellationToken, single && steamMayRestart).ConfigureAwait(false));
             }
@@ -495,10 +533,14 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
         }
         results.AddRange(snapshot.Where(s => !handled.Contains((s.Component, s.Id)) && !results.Any(r => r.Step.Component == s.Component && r.Step.Id == s.Id)).Select(s => new UpdateSequenceStepResult(s, false, false, "Non lancée : annulation demandée.")));
         if (snapshot.Any(s => s.Component == UpdateComponent.Driver))
-            results.AddRange(_driverInformation.Where(info => !info.Step.Id.StartsWith("Provider:", StringComparison.Ordinal)
-                || !results.Any(r => r.Step.Component == UpdateComponent.Driver && !r.Step.IsInformational && r.Step.Id != "drivers"
-                    && r.VerifiedStatus != DriverCardSummary.Unsupported && DriverOfficialPackageCatalog.Provider(r.Step.Title + " " + r.Step.Application?.Publisher)
-                        .Contains(DriverOfficialPackageCatalog.Provider(info.Step.Id[9..]), StringComparison.OrdinalIgnoreCase))));
+        {
+            var providers = _driverProviders.Where(provider => !results.Any(r => r.Step.Component == UpdateComponent.Driver
+                && !r.Step.IsInformational && r.Step.Id != "drivers" && r.VerifiedStatus != DriverCardSummary.Unsupported
+                && DriverOfficialPackageCatalog.Provider(r.Step.Title + " " + r.Step.Application?.Publisher)
+                    .Contains(DriverOfficialPackageCatalog.Provider(provider), StringComparison.OrdinalIgnoreCase))).ToArray();
+            results.AddRange(_driverInformation.Where(info => info.Step.Id != UnofferedDriversId));
+            if (providers.Length > 0) results.Add(UnofferedDrivers(providers));
+        }
         // Lectures seulement : même après annulation, aucune installation supplémentaire.
         var checks = new List<UpdateSourceVerification>();
         foreach (var component in snapshot.Select(s => s.Component).Distinct().Where(c => IsElevated(c)))
@@ -555,6 +597,63 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
         var message = cancellationToken.IsCancellationRequested ? "Séquence annulée entre deux étapes." : results.Any(r => !r.Succeeded && !r.Step.IsInformational && !r.WasSkipped && !r.WasUnavailable) ? "Séquence terminée avec erreurs ; consultez les étapes." : "Séquence terminée.";
         return new(false, cancellationToken.IsCancellationRequested, reboot, results, message) { Verifications = checks, UnsupportedApplications = _unsupported.ToArray() };
     }
+    private async Task<HashSet<string>?> ExecuteBulkApplicationsAsync(IDriverFinalPassBackend inventoryBackend,
+        List<UpdateSequenceStepResult> results, IProgress<UpdateSequenceProgress>? progress, int total, CancellationToken token)
+    {
+        var step = new UpdateSequenceStep(WingetBulkId, "Passe d'ensemble des applications", UpdateComponent.WingetFinal);
+        var inventory = await ReadInventoryAsync().ConfigureAwait(false);
+        if (!CanRunBulk(inventory)) return null;
+
+        var index = results.Count;
+        Report("En cours");
+        try
+        {
+            results.Add(await backend.ExecuteAsync(step, token).ConfigureAwait(false));
+            inventory = await ReadInventoryAsync().ConfigureAwait(false);
+            if (CanRunBulk(inventory) && inventory!.Items.Count > 0)
+            {
+                var second = await backend.ExecuteAsync(step, token).ConfigureAwait(false);
+                var first = results[index];
+                results[index] = second with
+                {
+                    Message = string.Join("\n", new[] { first.Message, second.Message }),
+                    RebootRequired = first.RebootRequired || second.RebootRequired
+                };
+            }
+            inventory = await ReadInventoryAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch
+        {
+            var failure = new UpdateSequenceStepResult(step, false, false, "Passe d'ensemble des applications impossible.");
+            if (results.Count == index) results.Add(failure);
+            else results[index] = results[index] with { Succeeded = false, Message = results[index].Message + "\n" + failure.Message };
+            inventory = null;
+        }
+        if (results.Count > index)
+        {
+            if (token.IsCancellationRequested)
+                results[index] = results[index] with { Message = results[index].Message + " Étape terminée après annulation." };
+            Report(results[index].Message);
+        }
+        return inventory is { IsComplete: true } && !token.IsCancellationRequested
+            ? inventory.Items.Select(app => app.Id).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+
+        static bool CanRunBulk(DriverFinalPassInventory? inventory) =>
+            inventory is { IsComplete: true } && !inventory.Items.Any(app =>
+                DriverOfficialPackageCatalog.IsFirmware(app) || DriverOfficialPackageCatalog.IsDriverPackage(app));
+
+        async Task<DriverFinalPassInventory?> ReadInventoryAsync()
+        {
+            if (token.IsCancellationRequested) return null;
+            try { return await inventoryBackend.ReadFinalApplicationsAsync(token).ConfigureAwait(false); }
+            catch { return null; }
+        }
+
+        void Report(string status) =>
+            progress?.Report(new(index + 1, total, step.Title, status) { StepId = step.Id, Component = step.Component });
+    }
+
     public static bool IsSingleTarget(UpdateSequenceStep step)
     {
         if (step.IsInformational || !IsIndividualCandidate(step)) return false;
