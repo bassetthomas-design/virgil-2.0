@@ -33,7 +33,7 @@ public partial class CleanupView : UserControl
     public void FocusAnalyzeButton()
     {
         if (AnalyzeZonesButton.IsVisible) AnalyzeZonesButton.Focus();
-        else LaunchCleanupButton.Focus();
+        else if (AnalyzeAgainButton.IsVisible) AnalyzeAgainButton.Focus();
     }
     public void CancelActiveOperation() => _viewModel.CancelActiveOperation();
     public bool TryCloseOverlay() => _viewModel.TryCloseOverlay();

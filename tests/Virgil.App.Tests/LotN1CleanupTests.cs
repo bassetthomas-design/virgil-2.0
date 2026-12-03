@@ -51,7 +51,7 @@ public sealed class LotN1CleanupTests
             !button.Ancestors().Any(parent => (string?)parent.Attribute(Xaml + "Name") is
                 "ZoneValidationOverlay" or "CleanupReportOverlay")).ToArray();
 
-        foreach (var name in new[] { "AnalyzeZonesButton", "LaunchCleanupButton", "AdvancedCleanupButton",
+        foreach (var name in new[] { "AnalyzeZonesButton", "AnalyzeAgainButton", "LaunchCleanupButton", "AdvancedCleanupButton",
                      "ReviewManualButton", "ViewCleanupReportButton", "ZonesPanel", "ExecuteZoneButton" })
             Assert.True(controls.ContainsKey(name), name);
 
@@ -66,6 +66,10 @@ public sealed class LotN1CleanupTests
             (string?)controls["AnalyzeZonesButton"].Attribute("Visibility"));
         Assert.Equal("{Binding HasCompletedAnalysis" + VisibilityConverter,
             (string?)controls["LaunchCleanupButton"].Attribute("Visibility"));
+        Assert.DoesNotContain(controls["AnalyzeAgainButton"], primary);
+        Assert.Equal("{StaticResource VirgilSecondaryButton}", (string?)controls["AnalyzeAgainButton"].Attribute("Style"));
+        Assert.Equal("{Binding HasCompletedAnalysis" + VisibilityConverter,
+            (string?)controls["AnalyzeAgainButton"].Attribute("Visibility"));
     }
 
     [Fact]

@@ -37,6 +37,7 @@ public sealed class LotNettoyageInfosTests
             await Settle(window);
             Assert.False(analyze.IsVisible);
             Assert.True(launch.IsVisible);
+            Assert.True(Assert.IsType<Button>(view.FindName("AnalyzeAgainButton")).IsVisible);
             Assert.Contains(DefaultSelection, VisibleTexts(view));
             Assert.Contains(EmptySelection, beforeAnalysis);
 
