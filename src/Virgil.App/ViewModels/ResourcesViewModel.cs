@@ -498,7 +498,8 @@ public partial class ResourcesViewModel : ObservableObject
     private void RecordResult(ProcessActionResult result)
     {
         _actions.Add(result);
-        if (!string.IsNullOrWhiteSpace(result.ReadableError))
+        if (result.Status is ProcessActionStatus.Failed or ProcessActionStatus.PartialFailure
+            && !string.IsNullOrWhiteSpace(result.ReadableError))
         {
             _errors.Add(result.ReadableError);
         }

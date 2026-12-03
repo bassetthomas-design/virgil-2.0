@@ -23,6 +23,8 @@ public partial class UpdatesViewModel
     public ObservableCollection<UpdateSequenceChoiceViewModel> SequenceChoices { get; } = new();
     public ObservableCollection<string> SequenceProgress { get; } = new();
     private readonly Dictionary<string, int> _sequenceProgressIndices = new(StringComparer.Ordinal);
+    private readonly object _sequenceProgressLock = new();
+    private bool _acceptingSequenceProgress;
     private string? _sequenceFinalSummary;
     private bool _sequenceWasCancelled;
     private bool _isWaitingForSteam;
@@ -129,15 +131,15 @@ public partial class UpdatesViewModel
             RequestVirgilState(VirgilCoreState.Executing, "MISES À JOUR");
             foreach (var step in _confirmedSequenceSteps.Where(step => !step.IsInformational))
                 Operation.SetStep(SequenceStepKey(step), DisplaySequenceTitle(step), "Non lancée");
-            var acceptingProgress = true;
-            var sequenceProgressLock = new object();
             var sequenceCancellation = _operationCancellation;
+            lock (_sequenceProgressLock) _acceptingSequenceProgress = !Operation.IsCancelling;
             var result = await _sequenceService.ExecuteAsync(_confirmedSequenceSteps.Concat(Array.Empty<UpdateSequenceStep>()).ToArray(), plan,
                 new Progress<UpdateSequenceProgress>(progress =>
                 {
-                    lock (sequenceProgressLock)
+                    lock (_sequenceProgressLock)
                     {
-                        if (!acceptingProgress || !ReferenceEquals(sequenceCancellation, _operationCancellation) || !Operation.IsRunning || Operation.IsCancelling) return;
+                        if (!_acceptingSequenceProgress || !ReferenceEquals(sequenceCancellation, _operationCancellation)
+                            || !Operation.IsRunning || Operation.IsCancelling) return;
                         Operation.Report(new Virgil.Core.Operations.OperationProgress(progress.Title, progress.Current, progress.Total));
                         SequenceStepText = $"Étape {progress.Current}/{progress.Total} — {progress.Title} : {progress.Status}";
                         StatusText = SequenceStepText;
@@ -155,7 +157,7 @@ public partial class UpdatesViewModel
                         Operation.SetStep(key, confirmed.Title, "En cours", progress.Status);
                     }
                 }), _operationCancellation.Token);
-            lock (sequenceProgressLock) acceptingProgress = false;
+            lock (_sequenceProgressLock) _acceptingSequenceProgress = false;
             _sequenceWasCancelled = result.WasCancelled;
             RebootRequired = result.RebootRequired;
             Operation.Commentary = "Contrôle final des sources en lecture seule…";
@@ -263,12 +265,15 @@ public partial class UpdatesViewModel
                 Severity = allCurrent ? ReportSeverity.Success : ReportSeverity.Warning,
                 SkippedActions = result.Steps.Where(step => step.Step.IsInformational || step.WasSkipped || step.WasUnavailable).Select(step => new ReportAction
                 {
-                    Name = step.Step.Title, Status = ReportActionStatus.InformationOnly, Result = step.WasUnavailable ? "Non disponible sur ce PC (information)" : DisplaySequenceText(step.Message)
+                    Name = step.Step.Title, Status = ReportActionStatus.InformationOnly,
+                    Result = step.WasUnavailable ? "Non disponible sur ce PC (information)" : DisplaySequenceText(step.Message),
+                    TechnicalDetails = step.TechnicalDetails ?? string.Empty
                 }).ToArray(),
                 ExecutedActions = result.Steps.Where(step => !step.Step.IsInformational && !step.WasSkipped && !step.WasUnavailable).Select(step => new ReportAction
                 {
                     Name = step.Step.Title, Status = step.Succeeded ? ReportActionStatus.Executed : ReportActionStatus.Failed,
-                    Result = DisplaySequenceText(step.Message), RestartRequired = step.RebootRequired
+                    Result = DisplaySequenceText(step.Message), RestartRequired = step.RebootRequired,
+                    TechnicalDetails = step.TechnicalDetails ?? string.Empty
                 }).ToArray()
             });
             RequestVirgilState(result.WasCancelled ? VirgilCoreState.Idle : allCurrent ? VirgilCoreState.Success : VirgilCoreState.Warning, "MISES À JOUR");
@@ -296,6 +301,7 @@ public partial class UpdatesViewModel
         }
         finally
         {
+            lock (_sequenceProgressLock) _acceptingSequenceProgress = false;
             IsSequencePreview = false;
             _isWaitingForSteam = false;
             EndOperation();

@@ -37,7 +37,7 @@ public sealed class VirgilReleaseViewModelTests
         var url = new Uri("https://github.com/bassetthomas-design/virgil-2.0/releases/tag/v2.0.0-beta");
         var source = new Source(new ReleaseSourceResult.Published([new(SemanticVersion.Parse("2.0.0-beta")!, DateTimeOffset.UnixEpoch, url)]));
         var runner = new Runner(); using var vm = Create(source, runner, new Settings());
-        Assert.False(vm.OpenReleaseCommand.CanExecute(null));
+        Assert.True(vm.OpenReleaseCommand.CanExecute(null));
         await vm.StartAsync(); await vm.StartAsync();
         Assert.Equal(1, source.Calls); Assert.Empty(runner.Launches);
         Assert.Contains("Nouvelle version disponible : 2.0.0-beta", vm.Status);
@@ -61,7 +61,10 @@ public sealed class VirgilReleaseViewModelTests
         var runner = new Runner(); using var vm = Create(new Source(new ReleaseSourceResult.Unavailable(reason)), runner, new Settings());
         await vm.CheckCommand.ExecuteAsync(null);
         Assert.Contains("Vérification impossible", vm.Status); Assert.Contains(expected, vm.Status);
-        Assert.False(vm.OpenReleaseCommand.CanExecute(null)); Assert.Empty(runner.Launches);
+        Assert.True(vm.OpenReleaseCommand.CanExecute(null)); Assert.Empty(runner.Launches);
+        Assert.False(vm.InstallUpdateCommand.CanExecute(null));
+        await vm.OpenReleaseCommand.ExecuteAsync(null);
+        Assert.Equal("https://github.com/bassetthomas-design/virgil-2.0/releases", Assert.Single(runner.Launches).FileName);
     }
     [Fact]
     public async Task DisablingIsSavedAndManualCheckStillWorks()
@@ -79,9 +82,13 @@ public sealed class VirgilReleaseViewModelTests
     {
         var source = new Source(new ReleaseSourceResult.Published([new(SemanticVersion.Parse("2.0.0-alpha")!, DateTimeOffset.UnixEpoch,
             new Uri("https://github.com/bassetthomas-design/virgil-2.0/releases/tag/v2.0.0-alpha"))]));
-        using var vm = Create(source, new Runner(), new Settings());
+        var runner = new Runner();
+        using var vm = Create(source, runner, new Settings());
         await vm.CheckCommand.ExecuteAsync(null);
-        Assert.StartsWith("À jour.", vm.Status); Assert.False(vm.OpenReleaseCommand.CanExecute(null));
+        Assert.StartsWith("À jour.", vm.Status); Assert.True(vm.OpenReleaseCommand.CanExecute(null));
+        Assert.Empty(runner.Launches);
+        await vm.OpenReleaseCommand.ExecuteAsync(null);
+        Assert.Equal("https://github.com/bassetthomas-design/virgil-2.0/releases", Assert.Single(runner.Launches).FileName);
         vm.Dispose(); // Fermeture de la fenêtre puis libération par DI : idempotent.
     }
 }

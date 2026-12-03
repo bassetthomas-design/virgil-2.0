@@ -32,8 +32,20 @@ public sealed class ReportExportService : IReportExportService
         builder.AppendLine($"Redémarrage requis : {(sanitized.RestartRequired ? "oui" : "non")}");
         builder.AppendLine();
         AppendActions(builder, "Actions proposées", sanitized.ProposedActions);
-        AppendActions(builder, "Actions exécutées", sanitized.ExecutedActions);
-        AppendActions(builder, "Actions passées", sanitized.SkippedActions);
+        var executed = sanitized.ExecutedActions;
+        var skipped = sanitized.SkippedActions;
+        IReadOnlyList<ReportAction> information = [];
+        if (sanitized.Kind == ReportKind.Resources)
+        {
+            information = executed.Concat(skipped)
+                .Where(action => action.Status == ReportActionStatus.InformationOnly).ToArray();
+            executed = executed.Where(action => action.Status != ReportActionStatus.InformationOnly).ToArray();
+            skipped = skipped.Where(action => action.Status != ReportActionStatus.InformationOnly).ToArray();
+        }
+
+        AppendActions(builder, "Actions exécutées", executed);
+        AppendActions(builder, "Actions passées", skipped);
+        if (information.Count > 0) AppendActions(builder, "Informations", information);
         AppendValues(builder, "Erreurs", sanitized.Errors);
         builder.AppendLine("Vue simple :");
         builder.AppendLine(string.IsNullOrWhiteSpace(sanitized.SimpleView) ? sanitized.Summary : sanitized.SimpleView);
@@ -116,7 +128,7 @@ public sealed class ReportExportService : IReportExportService
         {
             foreach (var action in actions)
             {
-                var error = string.IsNullOrWhiteSpace(action.ReadableError)
+                var error = action.Status == ReportActionStatus.InformationOnly || string.IsNullOrWhiteSpace(action.ReadableError)
                     ? string.Empty
                     : $" - erreur : {action.ReadableError}";
                 builder.AppendLine($"- {action.Name} [{action.Status}] : {action.Result}{error}");

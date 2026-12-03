@@ -5,6 +5,7 @@ using Virgil.App.Services;
 using Virgil.Core.Processes;
 using Virgil.Core.Releases;
 using Virgil.Core.Settings;
+using Virgil.Infrastructure.Releases;
 
 namespace Virgil.App.ViewModels;
 
@@ -18,7 +19,9 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
     private readonly IVirgilUpdateDialog? _dialog;
     private CancellationTokenSource? _downloadCancellation;
     private VirgilInstallerPlan? _installerPlan;
-    private Uri? _releasePage;
+    private const string ReleaseCatalogueUrl = "https://github.com/bassetthomas-design/virgil-2.0/releases";
+    private static readonly Uri ReleaseCatalogue = new(ReleaseCatalogueUrl);
+    private Uri? _releasePage = ReleaseCatalogue;
     private bool _disposed;
     private bool _started;
     private bool _busy;
@@ -96,7 +99,12 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
                 }
             }
         }
-        finally { _busy = false; NotifyWorkCommands(); }
+        finally
+        {
+            _releasePage ??= ReleaseCatalogue;
+            _busy = false;
+            NotifyWorkCommands();
+        }
     }
 
     private bool CanInstallUpdate() => CanWork() && IsUpdateOffered;
@@ -248,14 +256,19 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
         _ => "réponse invalide."
     };
 
-    private bool CanOpenRelease() => !_busy && _releasePage is not null;
+    private bool CanOpenRelease() => CanWork() && _releasePage is { } page && IsAllowedReleasePage(page);
+
+    private static bool IsAllowedReleasePage(Uri page) =>
+        GitHubVirgilReleaseSource.IsReleasePage(page)
+        || (page.IsAbsoluteUri && string.Equals(page.OriginalString, ReleaseCatalogueUrl, StringComparison.Ordinal));
+
     [RelayCommand(CanExecute = nameof(CanOpenRelease))]
     private async Task OpenRelease()
     {
-        if (!CanOpenRelease()) return;
+        if (!CanWork() || _releasePage is not { } page || !IsAllowedReleasePage(page)) return;
         try
         {
-            var result = await _runner.LaunchAsync(new ProcessLaunchRequest(_releasePage!.AbsoluteUri, [],
+            var result = await _runner.LaunchAsync(new ProcessLaunchRequest(page.AbsoluteUri, [],
                 UseShellExecute: true), _lifetime.Token);
             if (!result.Started) Status = "Impossible d'ouvrir la page de release dans le navigateur.";
         }
