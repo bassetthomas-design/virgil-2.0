@@ -201,7 +201,7 @@ public sealed class ThemeR6Tests(ITestOutputHelper output)
         AssertAttributes(Assert.Single(card.Descendants(Presentation + "Border")), "Style={StaticResource VirgilHudCard}", "Margin=0,0,0,8");
         AssertAttributes(Assert.Single(card.Descendants(Presentation + "CheckBox")), "Content={Binding Title}", "IsChecked={Binding IsSelected, Mode=TwoWay}", "IsEnabled={Binding IsAvailable}", "Margin=0,0,0,8", "Foreground={DynamicResource App.TextPrimaryBrush}");
         AssertAttributes(Assert.Single(card.Descendants(Presentation + "ItemsControl")), "ItemsSource={Binding Lines}");
-        AssertAttributes(Assert.Single(Named(root, "InterventionsTechnicalDetails").Descendants(Presentation + "TextBox")), "Text={Binding TechnicalDetailsText, Mode=OneWay}", "IsReadOnly=True", "TextWrapping=Wrap", "MaxHeight=240", "VerticalScrollBarVisibility=Auto", "AutomationProperties.Name=Détails techniques de la vérification");
+        AssertAttributes(Assert.Single(Named(root, "InterventionsTechnicalDetails").Descendants(Presentation + "TextBox")), "Text={Binding TechnicalDetailsText, Mode=OneWay}", "IsReadOnly=True", "TextWrapping=Wrap", "VerticalScrollBarVisibility=Disabled", "AutomationProperties.Name=Détails techniques de la vérification");
         AssertAttributes(By(root, "IsChecked", "{Binding IncludeDeepScan}"), "Content=Analyse approfondie de l’image (DISM ScanHealth, facultatif)", "IsChecked={Binding IncludeDeepScan}", "IsEnabled={Binding IsIdle}", "Margin=0,0,0,8");
         var buttons = Named(root, "AnalyzeInterventionsButton").Parent!;
         Assert.Equal(Presentation + "WrapPanel", buttons.Name);

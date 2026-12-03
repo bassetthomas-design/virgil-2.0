@@ -62,7 +62,7 @@
                                 </Style>
                             </Expander.Style>
                             <TextBox Text="{Binding TechnicalDetailsText, Mode=OneWay}" IsReadOnly="True"
-                                     TextWrapping="Wrap" MaxHeight="240" VerticalScrollBarVisibility="Auto"
+                                     TextWrapping="Wrap" VerticalScrollBarVisibility="Disabled"
                                      AutomationProperties.Name="Détails techniques de la vérification" />
                         </Expander>
                     </StackPanel>
