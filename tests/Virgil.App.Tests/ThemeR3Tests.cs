@@ -230,9 +230,10 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "ItemContainerStyle={StaticResource CleanupRowContainer}",
             "ItemsSource={Binding Categories}",
             "Name=ZonesPanel",
-            "ScrollViewer.CanContentScroll=True",
+            "ScrollViewer.CanContentScroll=False",
             "ScrollViewer.HorizontalScrollBarVisibility=Disabled",
-            "VirtualizingPanel.IsVirtualizing=True",
+            "ScrollViewer.VerticalScrollBarVisibility=Disabled",
+            "VirtualizingPanel.IsVirtualizing=False",
             "VirtualizingPanel.ScrollUnit=Pixel",
             "VirtualizingPanel.VirtualizationMode=Recycling");
         AssertAttributes(Named(document, "ExecuteZoneButton"),
@@ -304,6 +305,7 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "MaxHeight=240",
             "ScrollViewer.CanContentScroll=True",
             "ScrollViewer.HorizontalScrollBarVisibility=Disabled",
+            "ScrollViewer.VerticalScrollBarVisibility=Auto",
             "VirtualizingPanel.IsVirtualizing=True",
             "VirtualizingPanel.ScrollUnit=Pixel",
             "VirtualizingPanel.VirtualizationMode=Recycling");

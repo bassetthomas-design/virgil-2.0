@@ -104,9 +104,9 @@ public sealed class ThemeR2Tests(ITestOutputHelper output)
         Assert.Equal("Border", border.Name.LocalName);
         Assert.Null(border.Attribute(X + "Name"));
         Style(border, "VirgilHudCard");
-        Attr(border, "Grid.Row", "1");
-        Attr(border, "Grid.ColumnSpan", "2");
-        Attr(border, "Margin", "0,12,0,0");
+        Assert.Null(border.Attribute("Grid.Row"));
+        Assert.Null(border.Attribute("Grid.ColumnSpan"));
+        Attr(border, "Margin", "0,0,0,12");
         var release = Load("Views/VirgilReleaseView.xaml");
         var releaseContent = Assert.Single(release.Elements(), e => e.Name.LocalName == "StackPanel");
         Attr(releaseContent, "Margin", "0");
