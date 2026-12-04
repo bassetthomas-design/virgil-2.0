@@ -8,6 +8,9 @@
         Background="{DynamicResource App.BackgroundBrush}"
         Foreground="{DynamicResource App.TextPrimaryBrush}"
         FocusManager.FocusedElement="{Binding ElementName=CleanupReviewNoButton}">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+    </Window.Resources>
     <Grid Margin="20" KeyboardNavigation.TabNavigation="Cycle">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

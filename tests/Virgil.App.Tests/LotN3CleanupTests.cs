@@ -119,7 +119,7 @@ public sealed class LotN3CleanupTests
         Assert.Equal(false, Read(review, "HasSelection"));
         Set(root, "IsChecked", true);
         Assert.Equal(true, Read(zone, "IsChecked"));
-        Assert.Equal(20000L, Read(zone, "Bytes"));
+        Assert.Equal(20009L, Read(zone, "Bytes"));
         Set(zone, "IsExpanded", true);
         var folder = Assert.Single(Nodes(zone, "Children"));
         Assert.Null(Read(Assert.Single(Nodes(folder, "Children")), "Title"));

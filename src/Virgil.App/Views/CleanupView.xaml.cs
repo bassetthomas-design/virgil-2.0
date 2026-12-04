@@ -67,13 +67,20 @@ public partial class CleanupView : UserControl
         }
 
         if (_reviewWindow is not null || Window.GetWindow(this) is not { IsVisible: true } owner) return;
-        var dialog = new CleanupReviewWindow { DataContext = _viewModel, Owner = owner };
-        _reviewWindow = dialog;
-        dialog.Closed += (_, _) =>
+        try
+        {
+            var dialog = new CleanupReviewWindow { DataContext = _viewModel, Owner = owner };
+            _reviewWindow = dialog;
+            dialog.Closed += (_, _) =>
+            {
+                if (_viewModel.IsValidationOpen) _viewModel.CancelDecisionCommand.Execute(null);
+            };
+            dialog.ShowDialog();
+        }
+        finally
         {
             _reviewWindow = null;
             if (_viewModel.IsValidationOpen) _viewModel.CancelDecisionCommand.Execute(null);
-        };
-        dialog.ShowDialog();
+        }
     }
 }

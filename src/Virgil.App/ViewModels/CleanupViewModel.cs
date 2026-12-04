@@ -532,7 +532,7 @@ public partial class CleanupViewModel : ObservableObject
                 + $"\n{_lastReport.Results.Count(result => result.Status == CleanupStepStatus.Completed)} zones traitées. " + StatusText
                 + $"\n{selected.Count - _lastReport.Results.Count(result => result.Status == CleanupStepStatus.Completed)} zones non terminées ; {_lastReport.ErrorFiles} fichiers en erreur."
                 + (results.Any(result => result.Zone.Id == CleanupZoneId.SoftwareLeftovers && result.Items.Any(item =>
-                    item.Result == CleanupItemResult.Deleted && (string.Equals(item.Path, result.Zone.RootPath, StringComparison.OrdinalIgnoreCase) ||
+                    item is { Result: CleanupItemResult.Deleted } && (string.Equals(item.Path, result.Zone.RootPath, StringComparison.OrdinalIgnoreCase) ||
                         result.Zone.RemnantZones.Any(zone => string.Equals(zone.RootPath, item.Path, StringComparison.OrdinalIgnoreCase)))))
                     ? " Fichiers hors sélection conservés." : " Fichiers hors sélection et racines conservés.");
             if (confirmationMessage is not null)
@@ -766,22 +766,14 @@ public partial class CleanupViewModel : ObservableObject
     private void PruneAfterExecution(IReadOnlyList<CleanupStepResult> results)
     {
         var items = results.SelectMany(step => step.Items).ToLookup(item => item.Path, StringComparer.OrdinalIgnoreCase);
-        var recycle = results.FirstOrDefault(step => step.Zone.Id == CleanupZoneId.RecycleBin &&
-            step.Status == CleanupStepStatus.Completed && step.DeletedFiles > 0);
-        if (items.Count == 0 && recycle is null) return;
+        if (items.Count == 0) return;
 
         for (var index = _lastPreview.Count - 1; index >= 0; index--)
         {
             var preview = _lastPreview[index];
-            if (preview.Definition.Id == CleanupZoneId.RecycleBin)
-            {
-                if (recycle is not null) _lastPreview.RemoveAt(index);
-                continue;
-            }
-
             if (!preview.Candidates.Any(candidate => items.Contains(candidate.FullPath))) continue;
             var candidates = preview.Candidates.Where(candidate =>
-                    !items[candidate.FullPath].Any(item => item.Result == CleanupItemResult.Deleted))
+                    !items[candidate.FullPath].Any(item => item is { Result: CleanupItemResult.Deleted }))
                 .Select(candidate => items[candidate.FullPath].LastOrDefault()?.Reason is { } reason
                     ? candidate with { ExclusionReason = reason }
                     : candidate).ToArray();
@@ -1041,7 +1033,7 @@ public partial class CleanupViewModel : ObservableObject
         }
 
         var items = report.Results.SelectMany(result => result.Items).ToArray();
-        var reasons = items.Where(item => item.Result != CleanupItemResult.Deleted)
+        var reasons = items.Where(item => item is not { Result: CleanupItemResult.Deleted })
             .GroupBy(item => item.Reason ?? item.Code ?? "Motif indisponible.");
         if (reasons.Any())
         {
@@ -1060,10 +1052,10 @@ public partial class CleanupViewModel : ObservableObject
             builder.AppendLine("Journal par élément");
             foreach (var item in items.Take(200))
             {
-                var outcome = item.Result switch
+                var outcome = item switch
                 {
-                    CleanupItemResult.Deleted => "supprimé",
-                    CleanupItemResult.Skipped => $"ignoré : {item.Reason}",
+                    { Result: CleanupItemResult.Deleted } => "supprimé",
+                    { Result: CleanupItemResult.Skipped } => $"ignoré : {item.Reason}",
                     _ => $"échec : {item.Code}"
                 };
                 builder.AppendLine($"{item.Path} — {outcome}");

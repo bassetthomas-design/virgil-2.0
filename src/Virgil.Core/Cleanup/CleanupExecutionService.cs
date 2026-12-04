@@ -201,7 +201,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
 
             var candidate = eligible[index];
             var result = TryDeleteCandidate(preview.Definition, candidate);
-            items.Add(new(candidate.FullPath, result.Result, result.Reason, result.Code, result.Bytes));
+            items.Add(new(candidate.FullPath, result.Outcome, result.Reason, result.Code, result.Bytes));
             deletedFiles += result.Deleted ? 1 : 0;
             deletedBytes += result.Deleted ? result.Bytes : 0;
             skippedFiles += result.Skipped ? 1 : 0;
@@ -262,7 +262,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
     {
         // Parcourir uniquement les ancêtres des fichiers effectivement supprimés par ce plan.
         var directories = new Dictionary<string, CleanupZoneDefinition>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in items.Where(item => item.Result == CleanupItemResult.Deleted))
+        foreach (var item in items.Where(item => item is { Result: CleanupItemResult.Deleted }))
         {
             var remnant = zone.RemnantZones.Count == 0 ? zone : CleanupRemnantResolver.Resolve(zone, item.Path);
             if (remnant is null || !HasValidatedRoot(remnant)) continue;
@@ -444,11 +444,11 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
         $"{exception.GetType().Name} (0x{exception.HResult:X8})";
 
     private sealed record CandidateDeleteResult(
-        CleanupItemResult Result, long Bytes, string? Error, string? Reason, string? Code)
+        CleanupItemResult Outcome, long Bytes, string? Error, string? Reason, string? Code)
     {
-        public bool Deleted => Result == CleanupItemResult.Deleted;
-        public bool Skipped => Result == CleanupItemResult.Skipped;
-        public bool Failed => Result == CleanupItemResult.Failed;
+        public bool Deleted => Outcome == CleanupItemResult.Deleted;
+        public bool Skipped => Outcome == CleanupItemResult.Skipped;
+        public bool Failed => Outcome == CleanupItemResult.Failed;
 
         public static CandidateDeleteResult DeletedFile(long bytes) =>
             new(CleanupItemResult.Deleted, bytes, null, null, null);

@@ -213,9 +213,9 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "VirtualizingPanel.VirtualizationMode=Recycling");
         var review = LoadReview();
         var yes = With(review, "Button", "AutomationProperties.AutomationId", "CleanupReviewYesButton");
-        AssertAttributes(yes, "Command={Binding ExecuteDecisionCommand}", "Content=OUI", "IsEnabled={Binding CanAcceptReview}", "Name=CleanupReviewYesButton");
+        AssertAttributes(yes, "AutomationProperties.AutomationId=CleanupReviewYesButton", "Command={Binding ExecuteDecisionCommand}", "Content=OUI", "IsEnabled={Binding CanAcceptReview}", "Name=CleanupReviewYesButton");
         var no = With(review, "Button", "AutomationProperties.AutomationId", "CleanupReviewNoButton");
-        AssertAttributes(no, "Command={Binding CancelDecisionCommand}", "Content=NON", "Name=CleanupReviewNoButton", "IsCancel=True", "IsDefault=True");
+        AssertAttributes(no, "AutomationProperties.AutomationId=CleanupReviewNoButton", "Command={Binding CancelDecisionCommand}", "Content=NON", "Name=CleanupReviewNoButton", "IsCancel=True", "IsDefault=True");
         AssertAttributes(Named(document, "CloseCleanupReportButton"),
             "AutomationProperties.Name=Fermer le rapport nettoyage",
             "Command={Binding CloseReportCommand}",
@@ -336,9 +336,9 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             first.IsExpanded = true;
             await Settle(window);
             Assert.Equal(header, first.Header);
-            var details = Descendants<Expander>(first).ToArray();
-            Assert.NotEmpty(details);
-            Assert.All(details, expander => Assert.False(expander.IsExpanded));
+            Assert.Empty(Descendants<Expander>(first));
+            var details = With(LoadReview(), "Expander", "Header", "Détails techniques");
+            Assert.Equal("False", (string?)details.Attribute("IsExpanded"));
 
             var measures = Descendants<TextBlock>(view)
                 .Where(block => block.IsVisible && block.ActualWidth > 0 && block.ActualHeight > 0 &&
