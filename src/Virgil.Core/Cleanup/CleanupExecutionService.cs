@@ -2,6 +2,7 @@ using Virgil.Core.Actions;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -224,7 +225,8 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
                 errorFiles);
         }
 
-        // Les dossiers sont conservés : seuls les fichiers éligibles sont supprimés.
+        if (preview.Definition.Id == CleanupZoneId.SoftwareLeftovers && _personal is not null)
+            RemoveEmptiedRemnantDirectories(preview.Definition, items, cancellationToken);
         stopwatch.Stop();
 
         if (status != CleanupStepStatus.Cancelled)
@@ -254,6 +256,63 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             stopwatch.Elapsed,
             errors.Distinct(StringComparer.OrdinalIgnoreCase).ToList()) { Items = items.AsReadOnly() };
     }
+
+    private void RemoveEmptiedRemnantDirectories(CleanupZoneDefinition zone, List<CleanupItemOutcome> items,
+        CancellationToken cancellationToken)
+    {
+        // Parcourir uniquement les ancêtres des fichiers effectivement supprimés par ce plan.
+        var directories = new Dictionary<string, CleanupZoneDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items.Where(item => item.Result == CleanupItemResult.Deleted))
+        {
+            var remnant = zone.RemnantZones.Count == 0 ? zone : CleanupRemnantResolver.Resolve(zone, item.Path);
+            if (remnant is null || !HasValidatedRoot(remnant)) continue;
+
+            for (var directory = Path.GetDirectoryName(item.Path); directory is not null &&
+                CleanupPathGuard.IsStrictlyUnderRoot(directory, remnant.RootPath); directory = Path.GetDirectoryName(directory))
+                directories.TryAdd(directory, remnant);
+
+            directories.TryAdd(remnant.RootPath, remnant);
+        }
+
+        foreach (var (directory, remnant) in directories.OrderByDescending(entry => entry.Key.Length))
+        {
+            if (cancellationToken.IsCancellationRequested) return;
+            try
+            {
+                var isRoot = string.Equals(directory, remnant.RootPath, StringComparison.OrdinalIgnoreCase);
+                if (!HasValidatedRoot(remnant) || CleanupPathGuard.HasReparsePointAtPath(directory) ||
+                    (!isRoot && (!_safetyClassifier.CanDeleteEmptyDirectory(remnant, directory) ||
+                        CleanupPathGuard.ContainsReparsePoint(directory, remnant.RootPath))) ||
+                    !_personal!.CanQuarantine(remnant, directory))
+                {
+                    items.Add(new(directory, CleanupItemResult.Skipped, "Dossier protégé ou hors racine validée.", null, 0));
+                    continue;
+                }
+
+                if (_disk.HasEntries(directory))
+                {
+                    items.Add(new(directory, CleanupItemResult.Skipped, "Dossier non vide.", null, 0));
+                    continue;
+                }
+
+                _disk.DeleteEmptyDirectory(directory);
+                items.Add(new(directory, CleanupItemResult.Deleted, null, null, 0));
+            }
+            catch (Exception exception)
+            {
+                var reason = exception is UnauthorizedAccessException
+                    ? "Suppression du dossier impossible : droits administrateur ou fichier en lecture seule."
+                    : "Suppression du dossier impossible.";
+                items.Add(new(directory, CleanupItemResult.Failed, reason, FailureCode(exception), 0));
+            }
+        }
+    }
+
+    private static bool HasValidatedRoot(CleanupZoneDefinition zone) =>
+        zone.ValidatedRemnantRoot is not null && zone.RemnantAllowedRoot is { } allowed &&
+        string.Equals(zone.RootPath, zone.ValidatedRemnantRoot, StringComparison.OrdinalIgnoreCase) &&
+        CleanupPathGuard.IsStrictlyUnderRoot(zone.RootPath, allowed) &&
+        !CleanupPathGuard.ContainsReparsePoint(zone.RootPath, allowed);
 
     private CandidateDeleteResult TryDeleteCandidate(
         CleanupZoneDefinition zone,
