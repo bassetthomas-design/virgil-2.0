@@ -188,7 +188,7 @@ public sealed class LotN3CleanupExecutionTests
 
         public string FileAt(string relativePath)
         {
-            var path = Path.Combine(Root, relativePath);
+            var path = Path.GetFullPath(Path.Combine(Root, relativePath));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, "test");
             return path;
