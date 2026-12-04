@@ -176,6 +176,11 @@ public sealed record CleanupProgress(
     int SkippedFiles = 0,
     int ErrorFiles = 0);
 
+public enum CleanupItemResult { Deleted, Skipped, Failed }
+
+public sealed record CleanupItemOutcome(
+    string Path, CleanupItemResult Result, string? Reason, string? Code, long Bytes);
+
 public sealed record CleanupStepResult(
     CleanupZoneDefinition Zone,
     CleanupStepStatus Status,
@@ -186,6 +191,7 @@ public sealed record CleanupStepResult(
     TimeSpan Duration,
     IReadOnlyList<string> Errors)
 {
+    public IReadOnlyList<CleanupItemOutcome> Items { get; init; } = Array.Empty<CleanupItemOutcome>();
     public int QuarantinedFiles { get; init; }
     public long QuarantinedBytes { get; init; }
     public int QuarantineRetentionDays { get; init; } = 7;

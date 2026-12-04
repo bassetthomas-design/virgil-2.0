@@ -183,6 +183,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
                 string.IsNullOrWhiteSpace(recycleResult.ReadableError) ? Array.Empty<string>() : new[] { recycleResult.ReadableError });
         }
 
+        var items = new List<CleanupItemOutcome>();
         var eligible = preview.Candidates.Where(candidate => candidate.IsEligible).ToList();
         Report(progress, preview.Definition.Id, "Suppression", 0, eligible.Count, preview.Definition.DisplayName);
 
@@ -192,11 +193,14 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             {
                 status = CleanupStepStatus.Cancelled;
                 skippedFiles += eligible.Count - index;
+                items.AddRange(eligible.Skip(index).Select(candidate => new CleanupItemOutcome(
+                    candidate.FullPath, CleanupItemResult.Skipped, "Nettoyage annulé.", null, 0)));
                 break;
             }
 
             var candidate = eligible[index];
             var result = TryDeleteCandidate(preview.Definition, candidate);
+            items.Add(new(candidate.FullPath, result.Result, result.Reason, result.Code, result.Bytes));
             deletedFiles += result.Deleted ? 1 : 0;
             deletedBytes += result.Deleted ? result.Bytes : 0;
             skippedFiles += result.Skipped ? 1 : 0;
@@ -248,7 +252,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             skippedFiles,
             errorFiles,
             stopwatch.Elapsed,
-            errors.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+            errors.Distinct(StringComparer.OrdinalIgnoreCase).ToList()) { Items = items.AsReadOnly() };
     }
 
     private CandidateDeleteResult TryDeleteCandidate(
@@ -289,9 +293,11 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             _disk.DeleteFile(fullPath);
             return CandidateDeleteResult.DeletedFile(bytes);
         }
-        catch
+        catch (Exception exception)
         {
-            return CandidateDeleteResult.FailedFile($"Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : {candidate.LogicalPath}.");
+            return CandidateDeleteResult.FailedFile(
+                $"Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : {candidate.LogicalPath}.",
+                exception);
         }
     }
 
@@ -375,26 +381,25 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             errorFiles));
     }
 
+    private static string FailureCode(Exception exception) =>
+        $"{exception.GetType().Name} (0x{exception.HResult:X8})";
+
     private sealed record CandidateDeleteResult(
-        bool Deleted,
-        bool Skipped,
-        bool Failed,
-        long Bytes,
-        string? Error)
+        CleanupItemResult Result, long Bytes, string? Error, string? Reason, string? Code)
     {
-        public static CandidateDeleteResult DeletedFile(long bytes)
-        {
-            return new CandidateDeleteResult(true, false, false, bytes, null);
-        }
+        public bool Deleted => Result == CleanupItemResult.Deleted;
+        public bool Skipped => Result == CleanupItemResult.Skipped;
+        public bool Failed => Result == CleanupItemResult.Failed;
 
-        public static CandidateDeleteResult SkippedFile(string reason)
-        {
-            return new CandidateDeleteResult(false, true, false, 0, null);
-        }
+        public static CandidateDeleteResult DeletedFile(long bytes) =>
+            new(CleanupItemResult.Deleted, bytes, null, null, null);
 
-        public static CandidateDeleteResult FailedFile(string error)
-        {
-            return new CandidateDeleteResult(false, false, true, 0, error);
-        }
+        public static CandidateDeleteResult SkippedFile(string reason) =>
+            new(CleanupItemResult.Skipped, 0, null, reason, null);
+
+        public static CandidateDeleteResult FailedFile(string error, Exception exception) =>
+            new(CleanupItemResult.Failed, 0, error, exception is UnauthorizedAccessException
+                ? "Suppression impossible : droits administrateur ou fichier en lecture seule."
+                : error, FailureCode(exception));
     }
 }
