@@ -328,22 +328,7 @@ public partial class CleanupViewModel : ObservableObject
             foreach (var zone in _lastPreview)
                 Operation.SetStep(zone.Definition.Id.ToString(), zone.Definition.DisplayName, "Terminée",
                     $"{zone.EligibleFileCount} fichiers éligibles ; aucune modification.");
-            foreach (var row in Groups.SelectMany(group => group.Rows))
-                row.PropertyChanged -= OnSelectionRowChanged;
-            Groups.Clear();
-            foreach (var group in groups)
-            {
-                foreach (var row in group.Rows)
-                    row.PropertyChanged += OnSelectionRowChanged;
-                Groups.Add(group);
-            }
-            OnPropertyChanged(nameof(SelectionSummary));
-            var categories = await Task.Run(() => groups.SelectMany(g => g.Rows).GroupBy(r => CategoryLabel(r.Preview.Definition.Id))
-                .Select(g => new CleanupCategoryItem(g.Key, g)).OrderByDescending(c => c.Bytes).ToArray(), token);
-            Categories.Clear();
-            foreach (var category in categories) Categories.Add(category);
-            OnPropertyChanged(nameof(Summary));
-            OnPropertyChanged(nameof(SafetySummary));
+            RebuildSelection(groups);
             await RenderPreviewsAsync();
             UpdateCommandState();
             HasCompletedAnalysis = true;
@@ -376,7 +361,9 @@ public partial class CleanupViewModel : ObservableObject
         var selected = Groups.SelectMany(g => g.Rows).Where(r => r.CanSelect && r.IsSelected).Select(r => r.Preview).ToList();
         if (selected.Count == 0)
         {
-            VirgilMessageRequested?.Invoke("Aucune zone éligible.\nRelancez une analyse.");
+            VirgilMessageRequested?.Invoke(Groups.SelectMany(group => group.Rows).Any(row => row.CanSelect)
+                ? "Rien n'est coché.\nCochez au moins un élément à nettoyer."
+                : "Aucune zone éligible.\nRelancez une analyse.");
             return;
         }
         if (selected.Any(zone => DateTimeOffset.UtcNow - zone.GeneratedAt > CleanupExecutionService.PreviewValidity))
@@ -508,6 +495,7 @@ public partial class CleanupViewModel : ObservableObject
             };
             await PersistReportAsync(ReportMapper.FromCleanup(_lastReport, _lastPreview.Count));
             IsReportButtonEnabled = true;
+            PruneAfterExecution(results);
             await RenderPreviewsAsync();
             CompleteSessionState(_lastReport);
             foreach (var result in _lastReport.Results)
@@ -515,7 +503,7 @@ public partial class CleanupViewModel : ObservableObject
                     $"{CleanupDeletionSummary.Files(result.DeletedFiles)} ; {result.SkippedFiles + result.ErrorFiles} non traités.");
             foreach (var zone in selected.Where(zone => !_lastReport.Results.Any(result => result.Zone.Id == zone.Definition.Id)))
                 Operation.SetStep(zone.Definition.Id.ToString(), zone.Definition.DisplayName, "Non lancée", "Aucun résultat confirmé pour cette zone.");
-            StatusText = (IsCancellationReport(_lastReport) ? "Nettoyage interrompu." : (HasBlockingFailure(_lastReport) || _lastReport.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Failed)) ? "Nettoyage terminé avec erreurs." : "Nettoyage terminé.")
+            StatusText = (IsCancellationReport(_lastReport) ? "Nettoyage interrompu." : (HasBlockingFailure(_lastReport) || _lastReport.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Failed)) ? "Nettoyage terminé avec erreurs." : NoDeletionMessage(_lastReport) ?? "Nettoyage terminé.")
                 + $"\n{_lastReport.Results.Count(result => result.Status == CleanupStepStatus.Completed)} zones traitées. " + StatusText
                 + $"\n{selected.Count - _lastReport.Results.Count(result => result.Status == CleanupStepStatus.Completed)} zones non terminées ; {_lastReport.ErrorFiles} fichiers en erreur. Fichiers hors sélection et racines conservés.";
             if (confirmationMessage is not null)
@@ -710,8 +698,69 @@ public partial class CleanupViewModel : ObservableObject
 
     private void OnSelectionRowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(CleanupSelectionRow.IsSelected))
-            OnPropertyChanged(nameof(SelectionSummary));
+        if (e.PropertyName != nameof(CleanupSelectionRow.IsSelected)) return;
+        OnPropertyChanged(nameof(SelectionSummary));
+        UpdateCommandState();
+    }
+
+    private void RebuildSelection(IReadOnlyList<CleanupGroupItem> groups)
+    {
+        foreach (var row in Groups.SelectMany(group => group.Rows))
+            row.PropertyChanged -= OnSelectionRowChanged;
+        Groups.Clear();
+        foreach (var group in groups)
+        {
+            foreach (var row in group.Rows)
+                row.PropertyChanged += OnSelectionRowChanged;
+            Groups.Add(group);
+        }
+
+        Categories.Clear();
+        foreach (var category in groups.SelectMany(group => group.Rows).GroupBy(row => CategoryLabel(row.Preview.Definition.Id))
+            .Select(rows => new CleanupCategoryItem(rows.Key, rows)).OrderByDescending(category => category.Bytes))
+            Categories.Add(category);
+
+        OnPropertyChanged(nameof(SelectionSummary));
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(SafetySummary));
+    }
+
+    private void PruneAfterExecution(IReadOnlyList<CleanupStepResult> results)
+    {
+        var items = results.SelectMany(step => step.Items).ToLookup(item => item.Path, StringComparer.OrdinalIgnoreCase);
+        var recycle = results.FirstOrDefault(step => step.Zone.Id == CleanupZoneId.RecycleBin &&
+            step.Status == CleanupStepStatus.Completed && step.DeletedFiles > 0);
+        if (items.Count == 0 && recycle is null) return;
+
+        for (var index = _lastPreview.Count - 1; index >= 0; index--)
+        {
+            var preview = _lastPreview[index];
+            if (preview.Definition.Id == CleanupZoneId.RecycleBin)
+            {
+                if (recycle is not null) _lastPreview.RemoveAt(index);
+                continue;
+            }
+
+            if (!preview.Candidates.Any(candidate => items.Contains(candidate.FullPath))) continue;
+            var candidates = preview.Candidates.Where(candidate =>
+                    !items[candidate.FullPath].Any(item => item.Result == CleanupItemResult.Deleted))
+                .Select(candidate => items[candidate.FullPath].LastOrDefault()?.Reason is { } reason
+                    ? candidate with { ExclusionReason = reason }
+                    : candidate).ToArray();
+            var eligible = candidates.Where(candidate => candidate.IsEligible).ToArray();
+            if (eligible.Length == 0)
+                _lastPreview.RemoveAt(index);
+            else
+                _lastPreview[index] = preview with
+                {
+                    Candidates = candidates,
+                    EligibleFileCount = eligible.Length,
+                    EligibleBytes = eligible.Sum(candidate => candidate.SizeBytes)
+                };
+        }
+
+        RebuildSelection(Enum.GetValues<CleanupGroup>().Select(group =>
+            new CleanupGroupItem(group, _lastPreview.Where(preview => preview.Definition.Group == group))).ToArray());
     }
 
     private async Task RenderPreviewsAsync()
@@ -829,9 +878,23 @@ public partial class CleanupViewModel : ObservableObject
             return;
         }
 
+        if (NoDeletionMessage(report) is { } noDeletion)
+        {
+            VirgilMessageRequested?.Invoke(noDeletion);
+            return;
+        }
+
         var recycleSummary = report.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Completed)
             ? $"\nCorbeille vidée et vérifiée : {FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés." : "";
         VirgilMessageRequested?.Invoke($"Nettoyage terminé.\n{string.Join("\n", report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin && r.DeletedFiles > 0).Select(CleanupDeletionSummary.Zone))}{recycleSummary}\nRapport disponible.");
+    }
+
+    private static string? NoDeletionMessage(CleanupSessionReport report)
+    {
+        var skipped = report.Results.Sum(step => step.SkippedFiles);
+        return report.DeletedFiles == 0 && skipped + report.ErrorFiles > 0
+            ? $"Nettoyage terminé : aucun fichier supprimé.\n{skipped} ignorés, {report.ErrorFiles} en échec : voir le rapport."
+            : null;
     }
 
     private void AnnounceZoneResult(CleanupStepResult result)
@@ -922,7 +985,10 @@ public partial class CleanupViewModel : ObservableObject
 
         foreach (var result in report.Results)
         {
-            builder.AppendLine($"{result.Zone.DisplayName} : {StatusLabel(result.Status)}");
+            var status = result.DeletedFiles == 0 && result.Items.Count > 0 &&
+                result.Status is CleanupStepStatus.Completed or CleanupStepStatus.PartialFailure
+                ? "terminée — aucun fichier supprimé" : StatusLabel(result.Status);
+            builder.AppendLine($"{result.Zone.DisplayName} : {status}");
             builder.AppendLine(result.Zone.Id == CleanupZoneId.RecycleBin
                 ? result.Status == CleanupStepStatus.Completed
                     ? $"  Corbeille vidée et vérifiée : {result.DeletedFiles} élément(s) - {FormatBytes(result.DeletedBytes)}"
@@ -934,6 +1000,37 @@ public partial class CleanupViewModel : ObservableObject
             {
                 builder.AppendLine($"  Erreur : {error}");
             }
+        }
+
+        var items = report.Results.SelectMany(result => result.Items).ToArray();
+        var reasons = items.Where(item => item.Result != CleanupItemResult.Deleted)
+            .GroupBy(item => item.Reason ?? item.Code ?? "Motif indisponible.");
+        if (reasons.Any())
+        {
+            builder.AppendLine();
+            builder.AppendLine("Motifs des fichiers ignorés ou en échec");
+            foreach (var reason in reasons)
+            {
+                builder.AppendLine($"{reason.Key} ({reason.Count()})");
+                foreach (var example in reason.Take(3)) builder.AppendLine($"  {example.Path}");
+            }
+        }
+
+        if (items.Length > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Journal par élément");
+            foreach (var item in items.Take(200))
+            {
+                var outcome = item.Result switch
+                {
+                    CleanupItemResult.Deleted => "supprimé",
+                    CleanupItemResult.Skipped => $"ignoré : {item.Reason}",
+                    _ => $"échec : {item.Code}"
+                };
+                builder.AppendLine($"{item.Path} — {outcome}");
+            }
+            if (items.Length > 200) builder.AppendLine($"… {items.Length - 200} autres éléments");
         }
 
         if (report.Errors.Count > 0)
@@ -1011,7 +1108,7 @@ public partial class CleanupViewModel : ObservableObject
         _ => "Temporaires et caches"
     };
 
-    private bool HasSelection() => Groups.SelectMany(g => g.Rows).Any(r => r.CanSelect);
+    private bool HasSelection() => Groups.SelectMany(g => g.Rows).Any(r => r.CanSelect && r.IsSelected);
 
     private bool HasExecutable(CleanupClassification classification)
     {
