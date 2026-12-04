@@ -67,6 +67,7 @@ public partial class CleanupViewModel : ObservableObject
     private readonly IReportHistoryService _reportHistoryService;
     private CancellationTokenSource? _operationCancellation;
     private TaskCompletionSource<CleanupZoneDecision>? _activeDecision;
+    public CleanupReviewViewModel? Review { get; private set; }
     private CleanupSessionReport? _lastReport;
     private bool _operationInProgress;
     private int _operationGeneration;
@@ -230,6 +231,8 @@ public partial class CleanupViewModel : ObservableObject
             ValidationNotTouched = "Les éléments hors sélection restent inchangés. Aucun écrasement.";
             ValidationWarning = purge ? "Cette suppression est irréversible." : "Taille et SHA-256 vérifiés avant et après déplacement.";
             ExecuteZoneLabel = expiredOnly ? "EFFACER LES ÉLÉMENTS EXPIRÉS" : purge ? "VIDER LA QUARANTAINE MAINTENANT" : "RESTAURER";
+            var review = new CleanupReviewViewModel(Categories, selected);
+            Review = review;
             var decision = new TaskCompletionSource<CleanupZoneDecision>();
             _activeDecision = decision;
             IsValidationOpen = true;
@@ -403,12 +406,28 @@ public partial class CleanupViewModel : ObservableObject
             ExecuteZoneLabel = "CONFIRMER LA SÉLECTION";
             ValidationCoreState = VirgilCoreState.SensitiveAction;
             RequestVirgilState(VirgilCoreState.SensitiveAction, "VALIDATION");
+            var review = new CleanupReviewViewModel(Categories, selected);
+            Review = review;
             var decision = new TaskCompletionSource<CleanupZoneDecision>();
             _activeDecision = decision;
             IsValidationOpen = true;
             VirgilMessageRequested?.Invoke("Validation requise. Sélection complète, aucun effet avant confirmation.");
             using var registration = _operationCancellation.Token.Register(() => CompleteDecision(CleanupZoneDecision.CancelAll));
             var choice = await decision.Task;
+            Review = null;
+            if (choice == CleanupZoneDecision.Execute)
+            {
+                var reduced = review.BuildSelection();
+                if (reduced.Count == 0)
+                    choice = CleanupZoneDecision.CancelAll;
+                else if (reduced.Count != selected.Count || reduced.Where((zone, index) => !ReferenceEquals(zone, selected[index])).Any())
+                {
+                    selected = reduced.ToList();
+                    action = _module.Select(selected, CreateProgress());
+                    preview = await action.PreviewAsync(_operationCancellation.Token);
+                    RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
+                }
+            }
             if (choice == CleanupZoneDecision.Execute)
             {
                 var invalidPhrase = RequiresCriticalConfirmation &&
