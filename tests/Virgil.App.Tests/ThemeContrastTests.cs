@@ -13,6 +13,7 @@ using Xunit.Abstractions;
 namespace Virgil.Tests;
 
 [Trait("Category", "Windows")]
+[Collection("Confirmation modale Nettoyage")]
 public sealed class ThemeContrastTests(ITestOutputHelper output)
 {
     private static readonly Lazy<Task<Dispatcher>> Sta = new(StartSta);

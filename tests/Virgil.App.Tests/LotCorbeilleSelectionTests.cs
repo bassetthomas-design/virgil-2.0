@@ -15,7 +15,7 @@ namespace Virgil.Tests;
 public sealed class LotCorbeilleSelectionTests
 {
     private const string CriticalText = "JE COMPRENDS ET JE CONFIRME : cleanup.selection : (aucune cible)";
-    private const string Help = "La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » coche aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée.";
+    private const string Help = "La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » inclut aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée.";
     private static CleanupZonePreview Cache => CleanupSelectionTests.Preview(CleanupClassification.Cleanable);
 
     [Fact]

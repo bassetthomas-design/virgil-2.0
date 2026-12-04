@@ -128,7 +128,7 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "FERMER",
             "Fermer le rapport nettoyage",
             "IGNORER",
-            "La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » coche aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée.",
+            "La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » inclut aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée.",
             "Lancer le nettoyage avancé guidé",
             "Lancer le nettoyage guidé",
             "Mini noyau Virgil nettoyage",

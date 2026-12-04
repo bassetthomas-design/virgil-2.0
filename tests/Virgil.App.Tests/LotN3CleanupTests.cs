@@ -13,6 +13,12 @@ using Xunit;
 
 namespace Virgil.Tests;
 
+// ShowDialog pumps a nested frame on the shared STA. Keep unrelated WPF
+// tests out of that frame while the cleanup dialog owns the dispatcher.
+[CollectionDefinition("Confirmation modale Nettoyage", DisableParallelization = true)]
+public sealed class CleanupModalTestCollection { }
+
+[Collection("Confirmation modale Nettoyage")]
 public sealed class LotN3CleanupTests
 {
     [Fact]

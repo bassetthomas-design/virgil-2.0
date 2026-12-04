@@ -173,7 +173,7 @@
                                 <Button Content="TOUT SÉLECTIONNER" Command="{Binding SelectAllCommand}" Style="{StaticResource VirgilSecondaryButton}"/>
                                 <Button Content="TOUT DÉSÉLECTIONNER" Command="{Binding DeselectAllCommand}" Style="{StaticResource VirgilSecondaryButton}" Margin="8,0,0,0"/>
                             </WrapPanel>
-                            <TextBlock Text="La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » coche aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée." Style="{StaticResource VirgilBodyText}"/>
+                            <TextBlock Text="La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » inclut aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée." Style="{StaticResource VirgilBodyText}"/>
                             <WrapPanel Margin="0,8,0,0">
                                 <Button x:Name="ReviewManualButton"
                                         Content="À REVOIR MANUELLEMENT"
