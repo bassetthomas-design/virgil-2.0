@@ -68,10 +68,13 @@ public sealed class ThemeContrastTests(ITestOutputHelper output)
                 var dialog = Assert.Single(Application.Current.Windows.OfType<CleanupReviewWindow>(), item => item.IsVisible);
                 var details = Assert.Single(Descendants<Expander>(dialog), item => Equals(item.Header, "Détails techniques"));
                 details.IsExpanded = true;
+                var review = Assert.IsType<Virgil.App.ViewModels.CleanupReviewViewModel>(vm.Review);
+                Assert.Single(review.Categories, category => category.Title == "Restes de logiciels désinstallés").IsExpanded = true;
                 dialog.UpdateLayout();
                 var reviewBlocks = Descendants<TextBlock>(dialog).Where(IsVisibleText).ToArray();
                 Assert.Contains(reviewBlocks, block => block.Text == "Détails techniques");
                 Assert.Contains(reviewBlocks, block => block.Text == vm.ValidationNotTouched);
+                Assert.Contains(reviewBlocks, block => block.Text == "Reste de logiciel · risque faible");
                 var reviewFailures = reviewBlocks.Select(Measure).Where(measurement => measurement.Ratio < 4.5).ToArray();
                 Assert.True(reviewFailures.Length == 0, string.Join(Environment.NewLine, reviewFailures.Select(measurement => measurement.Message)));
             }

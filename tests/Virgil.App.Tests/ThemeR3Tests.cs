@@ -213,7 +213,7 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "VirtualizingPanel.VirtualizationMode=Recycling");
         var review = LoadReview();
         var yes = With(review, "Button", "AutomationProperties.AutomationId", "CleanupReviewYesButton");
-        AssertAttributes(yes, "Command={Binding ExecuteDecisionCommand}", "Content=OUI", "IsEnabled={Binding CanAcceptReview}");
+        AssertAttributes(yes, "Command={Binding ExecuteDecisionCommand}", "Content=OUI", "IsEnabled={Binding CanAcceptReview}", "Name=CleanupReviewYesButton");
         var no = With(review, "Button", "AutomationProperties.AutomationId", "CleanupReviewNoButton");
         AssertAttributes(no, "Command={Binding CancelDecisionCommand}", "Content=NON", "Name=CleanupReviewNoButton", "IsCancel=True", "IsDefault=True");
         AssertAttributes(Named(document, "CloseCleanupReportButton"),

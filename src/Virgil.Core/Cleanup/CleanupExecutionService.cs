@@ -459,6 +459,6 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
         public static CandidateDeleteResult FailedFile(string error, Exception exception) =>
             new(CleanupItemResult.Failed, 0, error, exception is UnauthorizedAccessException
                 ? "Suppression impossible : droits administrateur ou fichier en lecture seule."
-                : error, FailureCode(exception));
+                : "Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants).", FailureCode(exception));
     }
 }

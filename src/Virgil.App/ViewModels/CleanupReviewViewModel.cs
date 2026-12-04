@@ -18,11 +18,12 @@ public sealed class CleanupReviewViewModel : ObservableObject
         var roots = new List<CleanupReviewNode>();
         var previews = new List<CleanupZonePreview>();
         var allLeaves = new List<CleanupReviewLeaf>();
+        var snapshot = order?.ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var category in categories)
         {
             var zones = new List<CleanupReviewNode>();
             var categoryLeaves = new List<CleanupReviewLeaf>();
-            foreach (var row in category.Rows.Where(row => row.CanSelect && row.IsSelected))
+            foreach (var row in category.Rows.Where(row => snapshot?.Contains(row.Preview) ?? (row.CanSelect && row.IsSelected)))
             {
                 var preview = row.Preview;
                 previews.Add(preview);
@@ -119,7 +120,8 @@ public sealed class CleanupReviewViewModel : ObservableObject
             var files = folder.ToArray();
             yield return new CleanupReviewNode(this, folder.Key.Label, files.Select(file => file.Second).ToArray(),
                 () => files.Select(file => new CleanupReviewNode(this, Path.GetFileName(file.First.FullPath), [file.Second],
-                    reason: file.First.ExclusionReason, details: $"{file.First.LastWriteTimeUtc.ToLocalTime():g} · {file.First.FullPath}")));
+                    reason: file.First.ExclusionReason, details: $"{file.First.LastWriteTimeUtc.ToLocalTime():g} · {file.First.FullPath}")),
+                details: Path.Combine(folder.Key.Root, folder.Key.Label));
         }
     }
 
@@ -129,6 +131,6 @@ public sealed class CleanupReviewViewModel : ObservableObject
             CleanupPathGuard.IsStrictlyUnderRoot(fullPath, zone.RootPath))?.RootPath ?? definition.RootPath;
         var directory = Path.GetDirectoryName(fullPath);
         var relative = string.IsNullOrEmpty(root) || directory is null ? "." : Path.GetRelativePath(root, directory);
-        return (root, relative == "." ? root : relative);
+        return (root, relative == "." ? "." : relative);
     }
 }

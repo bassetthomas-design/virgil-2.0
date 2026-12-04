@@ -12,12 +12,25 @@ public sealed class LotN3CleanupExecutionTests
     public async Task Each_eligible_candidate_has_an_outcome_without_changing_legacy_counts()
     {
         using var sandbox = new Sandbox();
-        var deleted = sandbox.FileAt("a.tmp");
-        var locked = sandbox.FileAt("b.tmp");
-        var readOnly = sandbox.FileAt("c.tmp");
-        var protectedName = sandbox.FileAt("network/d.tmp");
-        var personal = sandbox.FileAt("e.tmp");
-        var absent = Path.Combine(sandbox.Root, "f.tmp");
+        var deleted = sandbox.FileAt("allowed/a.tmp");
+        var locked = sandbox.FileAt("allowed/b.tmp");
+        var readOnly = sandbox.FileAt("allowed/c.tmp");
+        var protectedName = sandbox.FileAt("allowed/network/d.tmp");
+        var personal = sandbox.FileAt("personal/e.tmp");
+        var absent = Path.Combine(sandbox.Root, "allowed", "f.tmp");
+        var allowed = Path.Combine(sandbox.Root, "allowed");
+        var other = Path.Combine(sandbox.Root, "personal");
+        var definition = sandbox.Zone;
+        sandbox.Zone = definition with
+        {
+            ValidatedRemnantRoot = null,
+            RemnantAllowedRoot = null,
+            RemnantZones =
+            [
+                definition with { RootPath = allowed, ValidatedRemnantRoot = allowed },
+                definition with { RootPath = other, ValidatedRemnantRoot = other }
+            ]
+        };
         sandbox.Disk.Failures[locked] = new IOException();
         sandbox.Disk.Failures[readOnly] = new UnauthorizedAccessException();
         var result = await sandbox.Execute(
@@ -30,8 +43,8 @@ public sealed class LotN3CleanupExecutionTests
         Assert.Equal(CleanupStepStatus.PartialFailure, result.Status);
         Assert.Equal(new[]
         {
-            "Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : b.tmp.",
-            "Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : c.tmp."
+            "Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : " + Path.Combine("allowed", "b.tmp") + ".",
+            "Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : " + Path.Combine("allowed", "c.tmp") + "."
         }, result.Errors);
         var items = Items(result).Where(item => new[] { deleted, locked, readOnly, protectedName, personal, absent }.Contains(item.Path)).ToArray();
         Assert.Collection(items,
@@ -87,6 +100,21 @@ public sealed class LotN3CleanupExecutionTests
         Assert.True(Directory.Exists(known.Root));
     }
 
+    [Fact, Trait("Category", "Windows")]
+    public async Task Reparse_points_are_never_removed()
+    {
+        using var sandbox = new Sandbox();
+        var target = Directory.CreateDirectory(Path.Combine(sandbox.Root, "target"));
+        var link = Path.Combine(sandbox.Root, "link");
+        Directory.CreateSymbolicLink(link, target.FullName);
+        var file = sandbox.FileAt("link/a.tmp");
+        var result = await sandbox.Execute(new PersonalFolderPolicy(new KnownFolders([])), file);
+        Assert.Equal(0, result.DeletedFiles);
+        Assert.Equal(1, result.SkippedFiles);
+        Assert.Empty(sandbox.Disk.DeletedDirectories);
+        Assert.True(File.Exists(file));
+    }
+
     [Fact]
     public void Default_decisions_and_protected_software_stay_strict()
     {
@@ -104,7 +132,13 @@ public sealed class LotN3CleanupExecutionTests
             Assert.Equal(defaults.Contains(id), CleanupSelectionPolicy.DefaultDecisions[id]);
             Assert.Equal(defaults.Contains(id), CleanupSelectionPolicy.IsSelectedByDefault(preview));
         }
-        foreach (var name in new[] { "Microsoft", "Windows", "NVIDIA", "AMD", "Intel", "Realtek", "Virgil", "Net", "VC" })
+        foreach (var name in new[]
+        {
+            "microsoft", "windows", "nvidia", "amd", "intel", "realtek", "virgil", "antivirus", "security",
+            "defender", "avast", "avg", "kaspersky", "bitdefender", "eset", "mcafee", "norton", "sophos",
+            "malwarebytes", "crowdstrike", "sentinel", "trendmicro", "avira", "fsecure", "netframework",
+            "dotnet", "visualc", "vcredist", "runtime", "driver", "commonfiles", "packages", "packagecache", "net", "vc"
+        })
             Assert.True(LeftoverAnalyzer.IsProtected(name), name);
     }
 

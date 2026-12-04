@@ -183,7 +183,7 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
             await UntilAsync(() =>
             {
                 review = automation!.GetDesktop().FindAllChildren().Where(element =>
-                    element.Properties.ProcessId.ValueOrDefault == process!.Id)
+                    element.Properties.ProcessId.ValueOrDefault == process!.Id && element.AutomationId == "CleanupReviewWindow")
                     .FirstOrDefault(element => element.FindFirstDescendant(cf => cf.ByAutomationId("CleanupReviewTree")) is { } tree && IsVisible(tree))
                     ?.AsWindow();
                 return review is not null;
@@ -204,7 +204,7 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
             }
             FlaUI.Core.Input.Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
             await UntilAsync(() => !automation!.GetDesktop().FindAllChildren().Any(element =>
-                element.Properties.ProcessId.ValueOrDefault == process!.Id &&
+                element.Properties.ProcessId.ValueOrDefault == process!.Id && element.AutomationId == "CleanupReviewWindow" &&
                 element.FindFirstDescendant(cf => cf.ByAutomationId("CleanupReviewTree")) is { } tree && IsVisible(tree)),
                 TimeSpan.FromSeconds(10), "La confirmation est toujours ouverte après Échap.");
             AssertHealthy();

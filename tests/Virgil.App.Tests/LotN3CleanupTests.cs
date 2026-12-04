@@ -1,4 +1,12 @@
 using System.Xml.Linq;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Virgil.App.Views;
+using Virgil.Core.Actions;
+using Virgil.Core.Cleanup;
 using Virgil.Contracts;
 using Virgil.App.ViewModels;
 using Xunit;
@@ -130,6 +138,106 @@ public sealed class LotN3CleanupTests
         Assert.Equal(19996L, reduced.EligibleBytes);
         Assert.All(reduced.Candidates, candidate => Assert.True(candidate.IsEligible));
     }
+
+    [Fact]
+    public async Task Excluding_a_file_rebuilds_the_action_and_original_confirmation_is_refused()
+    {
+        var fixture = new CleanupViewModelTests.Fixture();
+        var preview = Preview(CleanupZoneId.UserTemporaryFiles, 2);
+        fixture.Previews.Items = [preview];
+        var disk = preview.Candidates.Select(candidate => candidate.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        fixture.Actions.Handler = (zone, _) =>
+        {
+            foreach (var candidate in zone.Candidates) disk.Remove(candidate.FullPath);
+            return Task.FromResult(new CleanupStepResult(zone.Definition, CleanupStepStatus.Completed, 1, 4, 0, 0, TimeSpan.Zero, []));
+        };
+        await fixture.Analyze();
+        var command = fixture.Run();
+        try
+        {
+            var review = Assert.IsType<CleanupReviewViewModel>(fixture.Vm.Review);
+            var original = CleanupSelectionAction.CreatePreview(review.BuildSelection());
+            var zone = Assert.Single(Assert.Single(review.Categories).Children);
+            zone.IsExpanded = true;
+            var folder = Assert.Single(zone.Children);
+            folder.IsExpanded = true;
+            folder.Children[0].IsChecked = false;
+            var reduced = CleanupSelectionAction.CreatePreview(review.BuildSelection());
+            var authority = new ConfirmationService(TimeProvider.System);
+            var plan = authority.Issue(original, new(RiskConfirmationPolicy.RequiredLevel(original.RiskLevel), null));
+            Assert.False(authority.TryConsume(plan, reduced).IsAccepted);
+            Assert.True(fixture.Vm.CanAcceptReview);
+            folder.IsChecked = false;
+            Assert.False(fixture.Vm.CanAcceptReview);
+            folder.Children[1].IsChecked = true;
+            fixture.Vm.ExecuteDecisionCommand.Execute(null);
+        }
+        finally
+        {
+            if (fixture.Vm.IsValidationOpen) fixture.Vm.CancelDecisionCommand.Execute(null);
+            await command;
+        }
+        Assert.Equal(preview.Candidates[0].FullPath, Assert.Single(disk));
+    }
+
+    [Theory, Trait("Category", "Windows")]
+    [InlineData("non")]
+    [InlineData("escape")]
+    [InlineData("oui")]
+    [InlineData("viewmodel")]
+    public Task Modal_routes_decisions_and_defaults_to_no(string decision) =>
+        ThemeContrastTests.OnStaWithin(TimeSpan.FromSeconds(15), async deadline =>
+        {
+            var fixture = new CleanupViewModelTests.Fixture();
+            fixture.Previews.Items = [Preview(CleanupZoneId.UserTemporaryFiles)];
+            await fixture.Analyze();
+            var owner = new Window { Content = new CleanupView(fixture.Vm), Width = 900, Height = 700 };
+            owner.Show();
+            var pending = fixture.Run();
+            try
+            {
+                CleanupReviewWindow? modal = null;
+                await WpfConditionWait.UntilAsync(() =>
+                {
+                    modal = owner.OwnedWindows.OfType<CleanupReviewWindow>().SingleOrDefault(window => window.IsVisible);
+                    return modal is not null;
+                }, "fenêtre de confirmation visible", () => fixture.Vm.StatusText, deadline);
+                Assert.NotNull(modal);
+                Assert.True(fixture.Vm.IsValidationOpen);
+                var no = Assert.IsType<Button>(modal.FindName("CleanupReviewNoButton"));
+                Assert.True(no.IsDefault);
+                Assert.True(no.IsCancel);
+                Assert.Same(no, System.Windows.Input.FocusManager.GetFocusedElement(modal));
+
+                if (decision == "viewmodel")
+                    Assert.True(fixture.Vm.TryCloseOverlay());
+                else if (decision == "escape")
+                {
+                    var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(modal), Environment.TickCount, Key.Escape)
+                    {
+                        RoutedEvent = Keyboard.PreviewKeyDownEvent
+                    };
+                    no.RaiseEvent(escape);
+                }
+                else
+                {
+                    var button = decision == "non" ? no : Assert.IsType<Button>(modal.FindName("CleanupReviewYesButton"));
+                    var peer = new ButtonAutomationPeer(button);
+                    Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
+                }
+
+                await WpfConditionWait.CompletionAsync(pending, "décision de confirmation", deadline);
+                await WpfConditionWait.UntilAsync(() => !modal.IsVisible, "fenêtre fermée", () => fixture.Vm.StatusText, deadline);
+                Assert.Equal(decision == "oui" ? 1 : 0, fixture.Confirmation.Calls);
+                Assert.Equal(decision == "oui", fixture.Actions.Order.Any(item => item.StartsWith("Execute:", StringComparison.Ordinal)));
+            }
+            finally
+            {
+                if (fixture.Vm.IsValidationOpen) fixture.Vm.CancelDecisionCommand.Execute(null);
+                owner.Close();
+                await pending;
+            }
+        });
 
     private static object? Read(object source, string name) =>
         source.GetType().GetProperty(name)!.GetValue(source);

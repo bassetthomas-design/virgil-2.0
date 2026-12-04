@@ -23,7 +23,9 @@ public sealed partial class CleanupSelectionRow : ObservableObject
         Preview.Definition.RootPath + "\n" + string.Join("\n", Preview.Definition.RegistryKeys) + "\n" +
         string.Join("\n", Preview.Candidates.Select(c => c.FullPath)) + "\n" +
         string.Join("\n", Preview.Candidates.Where(c => !c.IsEligible).Select(c => c.ExclusionReason));
-    public string IneligibleReason => CleanupSelectionPolicy.IneligibleReason(Preview) ?? string.Empty;
+    public string IneligibleReason => CleanupSelectionPolicy.IneligibleReason(Preview) ??
+        string.Join(" · ", Preview.Candidates.Where(candidate => candidate.IsEligible && !string.IsNullOrWhiteSpace(candidate.ExclusionReason))
+            .Select(candidate => candidate.ExclusionReason).Distinct(StringComparer.Ordinal));
     public bool CanSelect => CleanupSelectionPolicy.CanSelect(Preview);
     public bool CanGroupSelect => CleanupSelectionPolicy.CanGroupSelect(Preview);
     [ObservableProperty] private bool isSelected;
