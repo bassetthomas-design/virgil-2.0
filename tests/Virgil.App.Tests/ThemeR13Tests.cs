@@ -13,8 +13,8 @@ public sealed class ThemeR13Tests
     [
         ("Views/ApplicationsView.xaml", "Applications", 2,
             ["DetailsTitleText", "RAPPORT APPLICATIONS", "{Binding ConfirmationTitle}"]),
-        ("Views/CleanupView.xaml", "NETTOYAGE COMPLET GUIDÉ V2", 3,
-            ["ValidationZoneTitleText", "RAPPORT NETTOYAGE", "{Binding Summary}"]),
+        ("Views/CleanupView.xaml", "NETTOYAGE COMPLET GUIDÉ V2", 2,
+            ["RAPPORT NETTOYAGE", "{Binding Summary}"]),
         ("Views/InterventionsView.xaml", "Réparation", 2,
             ["ValidationTitleText", "RAPPORT INTERVENTIONS"]),
         ("Views/UpdatesView.xaml", "MISES À JOUR", 2,

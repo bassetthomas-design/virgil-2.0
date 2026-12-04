@@ -23,9 +23,9 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
     {
         var document = Load();
         var expanders = document.Descendants(Wpf + "Expander").ToArray();
-        Assert.Equal(3, expanders.Length);
-        var nested = Assert.Single(expanders, element => element.Ancestors(Wpf + "Expander").Any());
-        Assert.Equal("Détails techniques", (string?)nested.Attribute("Header"));
+        Assert.Equal(2, expanders.Length);
+        Assert.DoesNotContain(expanders, element => element.Ancestors(Wpf + "Expander").Any());
+        Assert.Single(LoadReview().Descendants(Wpf + "Expander"), element => (string?)element.Attribute("Header") == "Détails techniques");
 
         Assert.DoesNotContain(expanders, element => (string?)element.Attribute("Header") == Information);
         Assert.DoesNotContain(document.Descendants(), element =>
@@ -49,9 +49,9 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
         Assert.True(invalid.Length == 0, string.Join(Environment.NewLine, invalid));
 
         AssertStyle(With(document, "TextBlock", "Text", "NETTOYAGE COMPLET GUIDÉ V2"), "VirgilPageTitle");
-        AssertStyle(Named(document, "ValidationZoneTitleText"), "VirgilSubtitle");
+        var summary = With(LoadReview(), "TextBlock", "AutomationProperties.AutomationId", "CleanupConfirmationSummaryText");
+        Assert.Equal("{DynamicResource VirgilSubtitle}", (string?)summary.Attribute("Style"));
         AssertStyle(With(document, "TextBlock", "Text", "RAPPORT NETTOYAGE"), "VirgilSubtitle");
-        AssertStyle(Named(document, "ValidationReasonText"), "VirgilBodyStrong");
         var selection = With(document, "Button", "Content", "TOUT SÉLECTIONNER").Parent!;
         Assert.Equal(Wpf + "WrapPanel", selection.Name);
         Assert.Single(selection.Elements(Wpf + "Button"), button => (string?)button.Attribute("Content") == "TOUT DÉSÉLECTIONNER");
@@ -67,7 +67,7 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
         AssertStyle(Assert.Single(card.Descendants(Wpf + "TextBlock"), element =>
             ((string?)element.Attribute("Text"))?.StartsWith("La sélection globale", StringComparison.Ordinal) == true), "VirgilBodyText");
 
-        foreach (var name in new[] { "ZoneValidationOverlay", "CleanupReportOverlay" })
+        foreach (var name in new[] { "CleanupReportOverlay" })
             Assert.Equal("{DynamicResource App.OverlayScrimBrush}", (string?)Named(document, name).Attribute("Background"));
 
         var rowStyle = Assert.Single(document.Descendants(Wpf + "Style"), element =>
@@ -98,29 +98,16 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "AdvancedCleanupButton",
             "AnalyzeAgainButton",
             "AnalyzeZonesButton",
-            "CancelAllButton",
-            "CleanupConfirmationSummaryText",
             "CleanupContentRoot",
             "CleanupMiniCore",
             "CleanupReportOverlay",
             "CleanupReportText",
             "CleanupStatusText",
             "CloseCleanupReportButton",
-            "ExecuteZoneButton",
             "LaunchCleanupButton",
             "ReportCore",
             "ReviewManualButton",
-            "SkipZoneButton",
-            "ValidationCore",
-            "ValidationEffectText",
-            "ValidationMetricsText",
-            "ValidationNotTouchedText",
-            "ValidationReasonText",
-            "ValidationRootText",
-            "ValidationWarningText",
-            "ValidationZoneTitleText",
             "ViewCleanupReportButton",
-            "ZoneValidationOverlay",
             "ZonesPanel"
         }, document.Descendants().Attributes(Xaml + "Name").Select(attribute => attribute.Value).Order(StringComparer.Ordinal));
         var labels = document.Descendants().Attributes()
@@ -131,20 +118,13 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
         {
             "ANALYSER NETTOYAGE COMPLET",
             "ANALYSER À NOUVEAU",
-            "ANNULER TOUT",
-            "AVERTISSEMENT",
             "Actualiser",
             "Afficher les éléments à revoir manuellement",
             "Analyser les zones de nettoyage",
             "Analyser à nouveau",
             "Anciens éléments mis en quarantaine par les versions précédentes de Virgil. Le Nettoyage supprime désormais directement et n'y ajoute plus rien : restaurez-les ou videz la quarantaine pour libérer l'espace.",
-            "Annuler tout le nettoyage guidé",
             "CONFIRMER LA SÉLECTION",
             "Choix ligne par ligne : fichiers personnels",
-            "Confirmation du dossier personnel",
-            "Détails techniques",
-            "EFFET",
-            "Exécuter le nettoyage de cette zone",
             "FERMER",
             "Fermer le rapport nettoyage",
             "IGNORER",
@@ -155,14 +135,9 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "Mini noyau Virgil rapport nettoyage",
             "NETTOYAGE COMPLET GUIDÉ V2",
             "NETTOYER LA SÉLECTION",
-            "NON TOUCHÉ",
             "OUVRIR L'EMPLACEMENT",
-            "PASSER",
-            "PRÉVISUALISATION",
-            "Passer cette zone",
             "Pour vider toute la quarantaine, laissez la sélection vide.",
             "Quarantaine",
-            "RACINE LOGIQUE",
             "RAPPORT NETTOYAGE",
             "Restaurer",
             "Sélectionner toute la catégorie",
@@ -236,21 +211,11 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "VirtualizingPanel.IsVirtualizing=False",
             "VirtualizingPanel.ScrollUnit=Pixel",
             "VirtualizingPanel.VirtualizationMode=Recycling");
-        AssertAttributes(Named(document, "ExecuteZoneButton"),
-            "AutomationProperties.Name=Exécuter le nettoyage de cette zone",
-            "Command={Binding ExecuteDecisionCommand}",
-            "Content={Binding ExecuteZoneLabel}",
-            "Name=ExecuteZoneButton");
-        AssertAttributes(Named(document, "SkipZoneButton"),
-            "AutomationProperties.Name=Passer cette zone",
-            "Command={Binding SkipDecisionCommand}",
-            "Content=PASSER",
-            "Name=SkipZoneButton");
-        AssertAttributes(Named(document, "CancelAllButton"),
-            "AutomationProperties.Name=Annuler tout le nettoyage guidé",
-            "Command={Binding CancelDecisionCommand}",
-            "Content=ANNULER TOUT",
-            "Name=CancelAllButton");
+        var review = LoadReview();
+        var yes = With(review, "Button", "AutomationProperties.AutomationId", "CleanupReviewYesButton");
+        AssertAttributes(yes, "Command={Binding ExecuteDecisionCommand}", "Content=OUI", "IsEnabled={Binding CanAcceptReview}");
+        var no = With(review, "Button", "AutomationProperties.AutomationId", "CleanupReviewNoButton");
+        AssertAttributes(no, "Command={Binding CancelDecisionCommand}", "Content=NON", "Name=CleanupReviewNoButton", "IsCancel=True", "IsDefault=True");
         AssertAttributes(Named(document, "CloseCleanupReportButton"),
             "AutomationProperties.Name=Fermer le rapport nettoyage",
             "Command={Binding CloseReportCommand}",
@@ -276,9 +241,9 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
         AssertAttributes(With(document, "CheckBox", "IsEnabled", "{Binding CanSelect}"),
             "IsChecked={Binding IsSelected}",
             "IsEnabled={Binding CanSelect}");
-        AssertAttributes(With(document, "StackPanel", "Visibility", "{Binding RequiresCriticalConfirmation, Converter={StaticResource BooleanToVisibilityConverter}}"),
+        AssertAttributes(With(review, "StackPanel", "Visibility", "{Binding RequiresCriticalConfirmation, Converter={StaticResource BooleanToVisibilityConverter}}"),
             "Visibility={Binding RequiresCriticalConfirmation, Converter={StaticResource BooleanToVisibilityConverter}}");
-        AssertAttributes(With(document, "TextBox", "AutomationProperties.Name", "Confirmation du dossier personnel"),
+        AssertAttributes(With(review, "TextBox", "AutomationProperties.Name", "Confirmation du dossier personnel"),
             "AutomationProperties.Name=Confirmation du dossier personnel",
             "Text={Binding CriticalConfirmationText, UpdateSourceTrigger=PropertyChanged}");
         AssertAttributes(With(document, "Button", "Command", "{Binding RefreshQuarantineCommand}"),
@@ -296,19 +261,12 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "Visibility={Binding HasExpiredQuarantine, Converter={StaticResource BooleanToVisibilityConverter}}");
         AssertAttributes(Assert.Single(Quarantine(document).Descendants(Wpf + "WrapPanel")),
             "IsEnabled={Binding IsIdle}");
-        AssertAttributes(With(document, "ListBox", "ItemsSource", "{Binding QuarantineItems}"),
-            "Background={DynamicResource App.BackgroundBrush}",
-            "BorderThickness=0",
-            "Foreground={DynamicResource App.TextPrimaryBrush}",
-            "HorizontalContentAlignment=Stretch",
-            "ItemsSource={Binding QuarantineItems}",
-            "MaxHeight=240",
-            "ScrollViewer.CanContentScroll=True",
-            "ScrollViewer.HorizontalScrollBarVisibility=Disabled",
-            "ScrollViewer.VerticalScrollBarVisibility=Auto",
-            "VirtualizingPanel.IsVirtualizing=True",
-            "VirtualizingPanel.ScrollUnit=Pixel",
-            "VirtualizingPanel.VirtualizationMode=Recycling");
+        foreach (var binding in new[] { "{Binding Rows}", "{Binding QuarantineItems}" })
+        {
+            var items = With(document, "ItemsControl", "ItemsSource", binding);
+            Assert.Null(items.Attribute("MaxHeight"));
+            Assert.DoesNotContain(items.Attributes(), attribute => attribute.Name.LocalName.StartsWith("ScrollViewer.", StringComparison.Ordinal));
+        }
         AssertAttributes(Assert.Single(Quarantine(document).Descendants(Wpf + "CheckBox")),
             "IsChecked={Binding IsSelected}");
         var advanced = Named(document, "AdvancedCleanupButton");
@@ -336,13 +294,6 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
                 "IsHitTestVisible=False",
                 "Name=CleanupMiniCore",
                 "Width=58"),
-            face => AssertExactAttributes(face,
-                "AnimationDetailLevel=Compact",
-                "AutomationProperties.Name=Mini noyau Virgil nettoyage",
-                "Height=64",
-                "IsHitTestVisible=False",
-                "Name=ValidationCore",
-                "Width=64"),
             face => AssertExactAttributes(face,
                 "AnimationDetailLevel=Compact",
                 "AutomationProperties.Name=Mini noyau Virgil rapport nettoyage",
@@ -456,6 +407,9 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
 
     private static XElement With(XDocument document, string tag, string attribute, string value) =>
         Assert.Single(document.Descendants(Wpf + tag), element => (string?)element.Attribute(attribute) == value);
+
+    private static XDocument LoadReview() => XDocument.Load(Path.Combine(TestRepositoryRoot.FindRepositoryRoot(),
+        "src", "Virgil.App", "Views", "CleanupReviewWindow.xaml"));
 
     private static XElement Named(XDocument document, string name) =>
         Assert.Single(document.Descendants(), element => (string?)element.Attribute(Xaml + "Name") == name);

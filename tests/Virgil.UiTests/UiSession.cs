@@ -179,14 +179,34 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
             await ui!.Click("CleanupNavButton");
             await ui.Click("AnalyzeZonesButton");
             await ui.Click("LaunchCleanupButton");
-            await WaitVisibleAsync("CleanupConfirmationSummaryText");
-            var summary = Find("CleanupConfirmationSummaryText")!;
+            Window? review = null;
+            await UntilAsync(() =>
+            {
+                review = automation!.GetDesktop().FindAllChildren().Where(element =>
+                    element.Properties.ProcessId.ValueOrDefault == process!.Id)
+                    .FirstOrDefault(element => element.FindFirstDescendant(cf => cf.ByAutomationId("CleanupReviewTree")) is { } tree && IsVisible(tree))
+                    ?.AsWindow();
+                return review is not null;
+            }, TimeSpan.FromSeconds(10), "Fenêtre de confirmation du nettoyage absente.");
+            Assert.NotNull(review);
+            var summary = review.FindFirstDescendant(cf => cf.ByAutomationId("CleanupConfirmationSummaryText"));
+            Assert.NotNull(summary);
             Assert.False(string.IsNullOrWhiteSpace(summary.Name), "Phrase de confirmation vide.");
             var bounds = summary.BoundingRectangle;
-            Assert.True(bounds.Left >= window!.BoundingRectangle.Left && bounds.Top >= window.BoundingRectangle.Top &&
-                bounds.Right <= window.BoundingRectangle.Right && bounds.Bottom <= window.BoundingRectangle.Bottom, "Phrase de confirmation hors capture.");
-            SaveWindow("12-recap-nettoyage.png");
+            var frame = review.BoundingRectangle;
+            Assert.True(bounds.Left >= frame.Left && bounds.Top >= frame.Top &&
+                bounds.Right <= frame.Right && bounds.Bottom <= frame.Bottom, "Phrase de confirmation hors capture.");
+            using (var capture = Capture.Element(review))
+            {
+                const string filename = "12-recap-nettoyage.png";
+                capture.ToFile(Path.Combine(SessionFiles.ArtifactDirectory, filename));
+                Assert.True(HasPixelVariance(capture.Bitmap), $"Capture uniforme/noire : {filename}");
+            }
             FlaUI.Core.Input.Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+            await UntilAsync(() => !automation!.GetDesktop().FindAllChildren().Any(element =>
+                element.Properties.ProcessId.ValueOrDefault == process!.Id &&
+                element.FindFirstDescendant(cf => cf.ByAutomationId("CleanupReviewTree")) is { } tree && IsVisible(tree)),
+                TimeSpan.FromSeconds(10), "La confirmation est toujours ouverte après Échap.");
             AssertHealthy();
         }
         catch (Exception exception) { recapError = exception; }

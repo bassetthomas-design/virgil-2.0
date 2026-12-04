@@ -37,7 +37,7 @@ public sealed class SafeUiTests
         var ui = new SafeUi(id => { invoked.Add(id); return Task.CompletedTask; });
         await ui.Click("LaunchCleanupButton");
         Assert.Equal(new[] { "LaunchCleanupButton" }, invoked);
-        foreach (var id in new[] { "ExecuteZoneButton", "Execute", "Confirmer" })
+        foreach (var id in new[] { "ExecuteZoneButton", "CleanupReviewYesButton", "Execute", "Confirmer" })
             await Assert.ThrowsAsync<InvalidOperationException>(() => ui.Click(id));
         Assert.Single(invoked);
     }
@@ -51,7 +51,7 @@ public sealed class SafeUiTests
         string[] forbidden =
         [
             "", "UnknownButton", "homeNavButton", "HomeNavButton ",
-            "ExecuteZoneButton", "ExecuteResourceActionButton",
+            "ExecuteZoneButton", "CleanupReviewYesButton", "ExecuteResourceActionButton",
             "ExecuteInterventionButton", "RunGuidedButton", "LaunchUninstallButton",
             "ExecuteUpdateButton", "UpdateAllButton", "PurgeQuarantineButton",
             "RestoreQuarantineButton", "ApplyStartupChangeButton", "Execute", "Confirmer"

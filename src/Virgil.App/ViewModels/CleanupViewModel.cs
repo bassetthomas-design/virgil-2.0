@@ -52,9 +52,12 @@ public partial class CleanupViewModel : ObservableObject
     }
 
     public ObservableCollection<CleanupGroupItem> Groups { get; } = new();
-    [ObservableProperty] private string criticalConfirmationText = string.Empty;
-    [ObservableProperty] private string expectedCriticalConfirmation = string.Empty;
-    [ObservableProperty] private bool requiresCriticalConfirmation;
+    public bool CanAcceptReview => (Review?.HasSelection ?? true) &&
+        (!RequiresCriticalConfirmation || string.Equals(CriticalConfirmationText, ExpectedCriticalConfirmation, StringComparison.Ordinal));
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAcceptReview))] private string criticalConfirmationText = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAcceptReview))] private string expectedCriticalConfirmation = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAcceptReview))] private bool requiresCriticalConfirmation;
 
     private readonly QuarantineService? _quarantine;
     public ObservableCollection<QuarantineItemViewModel> QuarantineItems { get; private set; } = new();
@@ -231,8 +234,7 @@ public partial class CleanupViewModel : ObservableObject
             ValidationNotTouched = "Les éléments hors sélection restent inchangés. Aucun écrasement.";
             ValidationWarning = purge ? "Cette suppression est irréversible." : "Taille et SHA-256 vérifiés avant et après déplacement.";
             ExecuteZoneLabel = expiredOnly ? "EFFACER LES ÉLÉMENTS EXPIRÉS" : purge ? "VIDER LA QUARANTAINE MAINTENANT" : "RESTAURER";
-            var review = new CleanupReviewViewModel(Categories, selected);
-            Review = review;
+            OnPropertyChanged(nameof(CanAcceptReview));
             var decision = new TaskCompletionSource<CleanupZoneDecision>();
             _activeDecision = decision;
             IsValidationOpen = true;
@@ -396,7 +398,7 @@ public partial class CleanupViewModel : ObservableObject
                 string.Join("\n", Groups.Select(g => g.Title + " : " + preview.Parameters[g.Group.ToString()]));
             ValidationEffect = string.Join("\n", preview.Effects);
             ValidationNatureSummary = preview.Parameters["NatureSummary"];
-            ValidationNotTouched = "Clés de registre en lecture seule. Fichiers hors sélection et racines conservés.";
+            ValidationNotTouched = "Clés de registre en lecture seule. Fichiers hors sélection conservés. Les dossiers de restes vidés peuvent être supprimés.";
             ValidationWarning = selected.Any(p => p.Definition.Id == CleanupZoneId.RecycleBin)
                 ? "Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION »." : "Fichiers : suppression définitive, aucune restauration possible.";
             RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
@@ -408,12 +410,16 @@ public partial class CleanupViewModel : ObservableObject
             RequestVirgilState(VirgilCoreState.SensitiveAction, "VALIDATION");
             var review = new CleanupReviewViewModel(Categories, selected);
             Review = review;
+            review.PropertyChanged += OnReviewSelectionChanged;
+            OnPropertyChanged(nameof(Review));
+            OnPropertyChanged(nameof(CanAcceptReview));
             var decision = new TaskCompletionSource<CleanupZoneDecision>();
             _activeDecision = decision;
             IsValidationOpen = true;
             VirgilMessageRequested?.Invoke("Validation requise. Sélection complète, aucun effet avant confirmation.");
             using var registration = _operationCancellation.Token.Register(() => CompleteDecision(CleanupZoneDecision.CancelAll));
             var choice = await decision.Task;
+            review.PropertyChanged -= OnReviewSelectionChanged;
             Review = null;
             if (choice == CleanupZoneDecision.Execute)
             {
@@ -713,6 +719,15 @@ public partial class CleanupViewModel : ObservableObject
         var activeDecision = _activeDecision;
         _activeDecision = null;
         activeDecision.TrySetResult(decision);
+    }
+
+    private void OnReviewSelectionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(CleanupReviewViewModel.HasSelection) || Review is null) return;
+        var preview = CleanupSelectionAction.CreatePreview(Review.BuildSelection());
+        RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
+        ExpectedCriticalConfirmation = RequiresCriticalConfirmation ? ConfirmationService.ExpectedCriticalText(preview) : string.Empty;
+        OnPropertyChanged(nameof(CanAcceptReview));
     }
 
     private void OnSelectionRowChanged(object? sender, PropertyChangedEventArgs e)
