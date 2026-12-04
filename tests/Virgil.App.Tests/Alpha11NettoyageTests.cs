@@ -59,10 +59,10 @@ public sealed class Alpha11NettoyageTests
     private static async Task ConfirmSelection(CleanupViewModelTests.Fixture f, string? phrase)
     {
         var xml = XDocument.Load(Path.Combine(TestRepositoryRoot.FindRepositoryRoot(), "src/Virgil.App/Views/CleanupView.xaml"));
-        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var review = XDocument.Load(Path.Combine(TestRepositoryRoot.FindRepositoryRoot(), "src/Virgil.App/Views/CleanupReviewWindow.xaml"));
         XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
-        var confirmation = Assert.Single(xml.Descendants(p + "Button"), b => (string?)b.Attribute(x + "Name") == "ExecuteZoneButton");
-        Assert.Equal("{Binding ExecuteZoneLabel}", (string?)confirmation.Attribute("Content"));
+        var confirmation = Assert.Single(review.Descendants(p + "Button"), b => (string?)b.Attribute("AutomationProperties.AutomationId") == "CleanupReviewYesButton");
+        Assert.Equal("OUI", (string?)confirmation.Attribute("Content"));
         Assert.Equal("{Binding ExecuteDecisionCommand}", (string?)confirmation.Attribute("Command"));
         Assert.Contains(xml.Descendants(p + "Button"), b => (string?)b.Attribute("Command") == "{Binding SelectAllCommand}");
 

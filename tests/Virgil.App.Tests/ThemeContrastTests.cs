@@ -13,6 +13,7 @@ using Xunit.Abstractions;
 namespace Virgil.Tests;
 
 [Trait("Category", "Windows")]
+[Collection("Confirmation modale Nettoyage")]
 public sealed class ThemeContrastTests(ITestOutputHelper output)
 {
     private static readonly Lazy<Task<Dispatcher>> Sta = new(StartSta);
@@ -54,17 +55,35 @@ public sealed class ThemeContrastTests(ITestOutputHelper output)
             Assert.Contains("(20)", restes.Header.ToString());
             restes.IsExpanded = true;
             window.UpdateLayout();
-            var details = Descendants<Expander>(restes).First(e => Equals(e.Header, "Détails techniques"));
-            details.IsExpanded = true;
-            window.UpdateLayout();
             var blocks = Descendants<TextBlock>(view).Where(IsVisibleText).ToArray();
             Assert.Contains(blocks, b => b.Text.StartsWith("Restes de logiciels désinstallés", StringComparison.Ordinal));
-            Assert.Contains(blocks, b => b.Text == "Détails techniques");
             Assert.Contains(blocks, b => b.Text == "Sélectionner toute la catégorie");
             Assert.Contains(blocks, b => b.Text.Contains("Ancien outil", StringComparison.Ordinal));
             Assert.Contains(blocks, b => b.Text == "TOUT SÉLECTIONNER");
             Assert.Contains(blocks, b => b.Text == "TOUT DÉSÉLECTIONNER");
-            Assert.Contains(blocks, b => b.Text == "Reste de logiciel · risque faible");
+            vm.SelectAllCommand.Execute(null);
+            var pending = vm.LaunchCleanupSafeCommand.ExecuteAsync(null);
+            try
+            {
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                var dialog = Assert.Single(Application.Current.Windows.OfType<CleanupReviewWindow>(), item => item.IsVisible);
+                var details = Assert.Single(Descendants<Expander>(dialog), item => Equals(item.Header, "Détails techniques"));
+                details.IsExpanded = true;
+                var review = Assert.IsType<Virgil.App.ViewModels.CleanupReviewViewModel>(vm.Review);
+                Assert.Single(review.Categories, category => category.Title == "Restes de logiciels désinstallés").IsExpanded = true;
+                dialog.UpdateLayout();
+                var reviewBlocks = Descendants<TextBlock>(dialog).Where(IsVisibleText).ToArray();
+                Assert.Contains(reviewBlocks, block => block.Text == "Détails techniques");
+                Assert.Contains(reviewBlocks, block => block.Text == vm.ValidationNotTouched);
+                Assert.Contains(reviewBlocks, block => block.Text == "Reste de logiciel · risque faible");
+                var reviewFailures = reviewBlocks.Select(Measure).Where(measurement => measurement.Ratio < 4.5).ToArray();
+                Assert.True(reviewFailures.Length == 0, string.Join(Environment.NewLine, reviewFailures.Select(measurement => measurement.Message)));
+            }
+            finally
+            {
+                vm.CancelDecisionCommand.Execute(null);
+                await pending;
+            }
             var failures = blocks.Select(Measure).Where(m => m.Ratio < 4.5).ToArray();
             Assert.True(failures.Length == 0, string.Join(Environment.NewLine, failures.Select(m => m.Message)));
             var header = Measure(Assert.Single(blocks, b => b.Text.StartsWith("Restes de logiciels désinstallés", StringComparison.Ordinal)));

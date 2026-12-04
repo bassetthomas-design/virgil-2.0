@@ -2,6 +2,7 @@ using Virgil.Core.Actions;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -183,6 +184,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
                 string.IsNullOrWhiteSpace(recycleResult.ReadableError) ? Array.Empty<string>() : new[] { recycleResult.ReadableError });
         }
 
+        var items = new List<CleanupItemOutcome>();
         var eligible = preview.Candidates.Where(candidate => candidate.IsEligible).ToList();
         Report(progress, preview.Definition.Id, "Suppression", 0, eligible.Count, preview.Definition.DisplayName);
 
@@ -192,11 +194,14 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             {
                 status = CleanupStepStatus.Cancelled;
                 skippedFiles += eligible.Count - index;
+                items.AddRange(eligible.Skip(index).Select(candidate => new CleanupItemOutcome(
+                    candidate.FullPath, CleanupItemResult.Skipped, "Nettoyage annulé.", null, 0)));
                 break;
             }
 
             var candidate = eligible[index];
             var result = TryDeleteCandidate(preview.Definition, candidate);
+            items.Add(new(candidate.FullPath, result.Outcome, result.Reason, result.Code, result.Bytes));
             deletedFiles += result.Deleted ? 1 : 0;
             deletedBytes += result.Deleted ? result.Bytes : 0;
             skippedFiles += result.Skipped ? 1 : 0;
@@ -220,7 +225,8 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
                 errorFiles);
         }
 
-        // Les dossiers sont conservés : seuls les fichiers éligibles sont supprimés.
+        if (preview.Definition.Id == CleanupZoneId.SoftwareLeftovers && _personal is not null)
+            RemoveEmptiedRemnantDirectories(preview.Definition, items, cancellationToken);
         stopwatch.Stop();
 
         if (status != CleanupStepStatus.Cancelled)
@@ -248,8 +254,65 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             skippedFiles,
             errorFiles,
             stopwatch.Elapsed,
-            errors.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+            errors.Distinct(StringComparer.OrdinalIgnoreCase).ToList()) { Items = items.AsReadOnly() };
     }
+
+    private void RemoveEmptiedRemnantDirectories(CleanupZoneDefinition zone, List<CleanupItemOutcome> items,
+        CancellationToken cancellationToken)
+    {
+        // Parcourir uniquement les ancêtres des fichiers effectivement supprimés par ce plan.
+        var directories = new Dictionary<string, CleanupZoneDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items.Where(item => item is { Result: CleanupItemResult.Deleted }))
+        {
+            var remnant = zone.RemnantZones.Count == 0 ? zone : CleanupRemnantResolver.Resolve(zone, item.Path);
+            if (remnant is null || !HasValidatedRoot(remnant)) continue;
+
+            for (var directory = Path.GetDirectoryName(item.Path); directory is not null &&
+                CleanupPathGuard.IsStrictlyUnderRoot(directory, remnant.RootPath); directory = Path.GetDirectoryName(directory))
+                directories.TryAdd(directory, remnant);
+
+            directories.TryAdd(remnant.RootPath, remnant);
+        }
+
+        foreach (var (directory, remnant) in directories.OrderByDescending(entry => entry.Key.Length))
+        {
+            if (cancellationToken.IsCancellationRequested) return;
+            try
+            {
+                var isRoot = string.Equals(directory, remnant.RootPath, StringComparison.OrdinalIgnoreCase);
+                if (!HasValidatedRoot(remnant) || CleanupPathGuard.HasReparsePointAtPath(directory) ||
+                    (!isRoot && (!_safetyClassifier.CanDeleteEmptyDirectory(remnant, directory) ||
+                        CleanupPathGuard.ContainsReparsePoint(directory, remnant.RootPath))) ||
+                    !_personal!.CanQuarantine(remnant, directory))
+                {
+                    items.Add(new(directory, CleanupItemResult.Skipped, "Dossier protégé ou hors racine validée.", null, 0));
+                    continue;
+                }
+
+                if (_disk.HasEntries(directory))
+                {
+                    items.Add(new(directory, CleanupItemResult.Skipped, "Dossier non vide.", null, 0));
+                    continue;
+                }
+
+                _disk.DeleteEmptyDirectory(directory);
+                items.Add(new(directory, CleanupItemResult.Deleted, null, null, 0));
+            }
+            catch (Exception exception)
+            {
+                var reason = exception is UnauthorizedAccessException
+                    ? "Suppression du dossier impossible : droits administrateur ou fichier en lecture seule."
+                    : "Suppression du dossier impossible.";
+                items.Add(new(directory, CleanupItemResult.Failed, reason, FailureCode(exception), 0));
+            }
+        }
+    }
+
+    private static bool HasValidatedRoot(CleanupZoneDefinition zone) =>
+        zone.ValidatedRemnantRoot is not null && zone.RemnantAllowedRoot is { } allowed &&
+        string.Equals(zone.RootPath, zone.ValidatedRemnantRoot, StringComparison.OrdinalIgnoreCase) &&
+        CleanupPathGuard.IsStrictlyUnderRoot(zone.RootPath, allowed) &&
+        !CleanupPathGuard.ContainsReparsePoint(zone.RootPath, allowed);
 
     private CandidateDeleteResult TryDeleteCandidate(
         CleanupZoneDefinition zone,
@@ -289,9 +352,11 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             _disk.DeleteFile(fullPath);
             return CandidateDeleteResult.DeletedFile(bytes);
         }
-        catch
+        catch (Exception exception)
         {
-            return CandidateDeleteResult.FailedFile($"Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : {candidate.LogicalPath}.");
+            return CandidateDeleteResult.FailedFile(
+                $"Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants) : {candidate.LogicalPath}.",
+                exception);
         }
     }
 
@@ -375,26 +440,25 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             errorFiles));
     }
 
+    private static string FailureCode(Exception exception) =>
+        $"{exception.GetType().Name} (0x{exception.HResult:X8})";
+
     private sealed record CandidateDeleteResult(
-        bool Deleted,
-        bool Skipped,
-        bool Failed,
-        long Bytes,
-        string? Error)
+        CleanupItemResult Outcome, long Bytes, string? Error, string? Reason, string? Code)
     {
-        public static CandidateDeleteResult DeletedFile(long bytes)
-        {
-            return new CandidateDeleteResult(true, false, false, bytes, null);
-        }
+        public bool Deleted => Outcome == CleanupItemResult.Deleted;
+        public bool Skipped => Outcome == CleanupItemResult.Skipped;
+        public bool Failed => Outcome == CleanupItemResult.Failed;
 
-        public static CandidateDeleteResult SkippedFile(string reason)
-        {
-            return new CandidateDeleteResult(false, true, false, 0, null);
-        }
+        public static CandidateDeleteResult DeletedFile(long bytes) =>
+            new(CleanupItemResult.Deleted, bytes, null, null, null);
 
-        public static CandidateDeleteResult FailedFile(string error)
-        {
-            return new CandidateDeleteResult(false, false, true, 0, error);
-        }
+        public static CandidateDeleteResult SkippedFile(string reason) =>
+            new(CleanupItemResult.Skipped, 0, null, reason, null);
+
+        public static CandidateDeleteResult FailedFile(string error, Exception exception) =>
+            new(CleanupItemResult.Failed, 0, error, exception is UnauthorizedAccessException
+                ? "Suppression impossible : droits administrateur ou fichier en lecture seule."
+                : "Suppression impossible (fichier verrouillé, en lecture seule ou droits insuffisants).", FailureCode(exception));
     }
 }

@@ -52,9 +52,12 @@ public partial class CleanupViewModel : ObservableObject
     }
 
     public ObservableCollection<CleanupGroupItem> Groups { get; } = new();
-    [ObservableProperty] private string criticalConfirmationText = string.Empty;
-    [ObservableProperty] private string expectedCriticalConfirmation = string.Empty;
-    [ObservableProperty] private bool requiresCriticalConfirmation;
+    public bool CanAcceptReview => (Review?.HasSelection ?? true) &&
+        (!RequiresCriticalConfirmation || string.Equals(CriticalConfirmationText, ExpectedCriticalConfirmation, StringComparison.Ordinal));
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAcceptReview))] private string criticalConfirmationText = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAcceptReview))] private string expectedCriticalConfirmation = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAcceptReview))] private bool requiresCriticalConfirmation;
 
     private readonly QuarantineService? _quarantine;
     public ObservableCollection<QuarantineItemViewModel> QuarantineItems { get; private set; } = new();
@@ -67,6 +70,7 @@ public partial class CleanupViewModel : ObservableObject
     private readonly IReportHistoryService _reportHistoryService;
     private CancellationTokenSource? _operationCancellation;
     private TaskCompletionSource<CleanupZoneDecision>? _activeDecision;
+    public CleanupReviewViewModel? Review { get; private set; }
     private CleanupSessionReport? _lastReport;
     private bool _operationInProgress;
     private int _operationGeneration;
@@ -230,6 +234,7 @@ public partial class CleanupViewModel : ObservableObject
             ValidationNotTouched = "Les éléments hors sélection restent inchangés. Aucun écrasement.";
             ValidationWarning = purge ? "Cette suppression est irréversible." : "Taille et SHA-256 vérifiés avant et après déplacement.";
             ExecuteZoneLabel = expiredOnly ? "EFFACER LES ÉLÉMENTS EXPIRÉS" : purge ? "VIDER LA QUARANTAINE MAINTENANT" : "RESTAURER";
+            OnPropertyChanged(nameof(CanAcceptReview));
             var decision = new TaskCompletionSource<CleanupZoneDecision>();
             _activeDecision = decision;
             IsValidationOpen = true;
@@ -328,22 +333,7 @@ public partial class CleanupViewModel : ObservableObject
             foreach (var zone in _lastPreview)
                 Operation.SetStep(zone.Definition.Id.ToString(), zone.Definition.DisplayName, "Terminée",
                     $"{zone.EligibleFileCount} fichiers éligibles ; aucune modification.");
-            foreach (var row in Groups.SelectMany(group => group.Rows))
-                row.PropertyChanged -= OnSelectionRowChanged;
-            Groups.Clear();
-            foreach (var group in groups)
-            {
-                foreach (var row in group.Rows)
-                    row.PropertyChanged += OnSelectionRowChanged;
-                Groups.Add(group);
-            }
-            OnPropertyChanged(nameof(SelectionSummary));
-            var categories = await Task.Run(() => groups.SelectMany(g => g.Rows).GroupBy(r => CategoryLabel(r.Preview.Definition.Id))
-                .Select(g => new CleanupCategoryItem(g.Key, g)).OrderByDescending(c => c.Bytes).ToArray(), token);
-            Categories.Clear();
-            foreach (var category in categories) Categories.Add(category);
-            OnPropertyChanged(nameof(Summary));
-            OnPropertyChanged(nameof(SafetySummary));
+            RebuildSelection(groups);
             await RenderPreviewsAsync();
             UpdateCommandState();
             HasCompletedAnalysis = true;
@@ -376,7 +366,9 @@ public partial class CleanupViewModel : ObservableObject
         var selected = Groups.SelectMany(g => g.Rows).Where(r => r.CanSelect && r.IsSelected).Select(r => r.Preview).ToList();
         if (selected.Count == 0)
         {
-            VirgilMessageRequested?.Invoke("Aucune zone éligible.\nRelancez une analyse.");
+            VirgilMessageRequested?.Invoke(Groups.SelectMany(group => group.Rows).Any(row => row.CanSelect)
+                ? "Rien n'est coché.\nCochez au moins un élément à nettoyer."
+                : "Aucune zone éligible.\nRelancez une analyse.");
             return;
         }
         if (selected.Any(zone => DateTimeOffset.UtcNow - zone.GeneratedAt > CleanupExecutionService.PreviewValidity))
@@ -406,7 +398,7 @@ public partial class CleanupViewModel : ObservableObject
                 string.Join("\n", Groups.Select(g => g.Title + " : " + preview.Parameters[g.Group.ToString()]));
             ValidationEffect = string.Join("\n", preview.Effects);
             ValidationNatureSummary = preview.Parameters["NatureSummary"];
-            ValidationNotTouched = "Clés de registre en lecture seule. Fichiers hors sélection et racines conservés.";
+            ValidationNotTouched = "Clés de registre en lecture seule. Fichiers hors sélection conservés. Les dossiers de restes vidés peuvent être supprimés.";
             ValidationWarning = selected.Any(p => p.Definition.Id == CleanupZoneId.RecycleBin)
                 ? "Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION »." : "Fichiers : suppression définitive, aucune restauration possible.";
             RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
@@ -416,12 +408,32 @@ public partial class CleanupViewModel : ObservableObject
             ExecuteZoneLabel = "CONFIRMER LA SÉLECTION";
             ValidationCoreState = VirgilCoreState.SensitiveAction;
             RequestVirgilState(VirgilCoreState.SensitiveAction, "VALIDATION");
+            var review = new CleanupReviewViewModel(Categories, selected);
+            Review = review;
+            review.PropertyChanged += OnReviewSelectionChanged;
+            OnPropertyChanged(nameof(Review));
+            OnPropertyChanged(nameof(CanAcceptReview));
             var decision = new TaskCompletionSource<CleanupZoneDecision>();
             _activeDecision = decision;
             IsValidationOpen = true;
             VirgilMessageRequested?.Invoke("Validation requise. Sélection complète, aucun effet avant confirmation.");
             using var registration = _operationCancellation.Token.Register(() => CompleteDecision(CleanupZoneDecision.CancelAll));
             var choice = await decision.Task;
+            review.PropertyChanged -= OnReviewSelectionChanged;
+            Review = null;
+            if (choice == CleanupZoneDecision.Execute)
+            {
+                var reduced = review.BuildSelection();
+                if (reduced.Count == 0)
+                    choice = CleanupZoneDecision.CancelAll;
+                else if (reduced.Count != selected.Count || reduced.Where((zone, index) => !ReferenceEquals(zone, selected[index])).Any())
+                {
+                    selected = reduced.ToList();
+                    action = _module.Select(selected, CreateProgress());
+                    preview = await action.PreviewAsync(_operationCancellation.Token);
+                    RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
+                }
+            }
             if (choice == CleanupZoneDecision.Execute)
             {
                 var invalidPhrase = RequiresCriticalConfirmation &&
@@ -508,6 +520,7 @@ public partial class CleanupViewModel : ObservableObject
             };
             await PersistReportAsync(ReportMapper.FromCleanup(_lastReport, _lastPreview.Count));
             IsReportButtonEnabled = true;
+            PruneAfterExecution(results);
             await RenderPreviewsAsync();
             CompleteSessionState(_lastReport);
             foreach (var result in _lastReport.Results)
@@ -515,9 +528,13 @@ public partial class CleanupViewModel : ObservableObject
                     $"{CleanupDeletionSummary.Files(result.DeletedFiles)} ; {result.SkippedFiles + result.ErrorFiles} non traités.");
             foreach (var zone in selected.Where(zone => !_lastReport.Results.Any(result => result.Zone.Id == zone.Definition.Id)))
                 Operation.SetStep(zone.Definition.Id.ToString(), zone.Definition.DisplayName, "Non lancée", "Aucun résultat confirmé pour cette zone.");
-            StatusText = (IsCancellationReport(_lastReport) ? "Nettoyage interrompu." : (HasBlockingFailure(_lastReport) || _lastReport.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Failed)) ? "Nettoyage terminé avec erreurs." : "Nettoyage terminé.")
+            StatusText = (IsCancellationReport(_lastReport) ? "Nettoyage interrompu." : (HasBlockingFailure(_lastReport) || _lastReport.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Failed)) ? "Nettoyage terminé avec erreurs." : NoDeletionMessage(_lastReport) ?? "Nettoyage terminé.")
                 + $"\n{_lastReport.Results.Count(result => result.Status == CleanupStepStatus.Completed)} zones traitées. " + StatusText
-                + $"\n{selected.Count - _lastReport.Results.Count(result => result.Status == CleanupStepStatus.Completed)} zones non terminées ; {_lastReport.ErrorFiles} fichiers en erreur. Fichiers hors sélection et racines conservés.";
+                + $"\n{selected.Count - _lastReport.Results.Count(result => result.Status == CleanupStepStatus.Completed)} zones non terminées ; {_lastReport.ErrorFiles} fichiers en erreur."
+                + (results.Any(result => result.Zone.Id == CleanupZoneId.SoftwareLeftovers && result.Items.Any(item =>
+                    item is { Result: CleanupItemResult.Deleted } && (string.Equals(item.Path, result.Zone.RootPath, StringComparison.OrdinalIgnoreCase) ||
+                        result.Zone.RemnantZones.Any(zone => string.Equals(zone.RootPath, item.Path, StringComparison.OrdinalIgnoreCase)))))
+                    ? " Fichiers hors sélection conservés." : " Fichiers hors sélection et racines conservés.");
             if (confirmationMessage is not null)
             {
                 StatusText += "\n" + confirmationMessage;
@@ -708,10 +725,72 @@ public partial class CleanupViewModel : ObservableObject
         activeDecision.TrySetResult(decision);
     }
 
+    private void OnReviewSelectionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(CleanupReviewViewModel.HasSelection) || Review is null) return;
+        var preview = CleanupSelectionAction.CreatePreview(Review.BuildSelection());
+        RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
+        ExpectedCriticalConfirmation = RequiresCriticalConfirmation ? ConfirmationService.ExpectedCriticalText(preview) : string.Empty;
+        OnPropertyChanged(nameof(CanAcceptReview));
+    }
+
     private void OnSelectionRowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(CleanupSelectionRow.IsSelected))
-            OnPropertyChanged(nameof(SelectionSummary));
+        if (e.PropertyName != nameof(CleanupSelectionRow.IsSelected)) return;
+        OnPropertyChanged(nameof(SelectionSummary));
+        UpdateCommandState();
+    }
+
+    private void RebuildSelection(IReadOnlyList<CleanupGroupItem> groups)
+    {
+        foreach (var row in Groups.SelectMany(group => group.Rows))
+            row.PropertyChanged -= OnSelectionRowChanged;
+        Groups.Clear();
+        foreach (var group in groups)
+        {
+            foreach (var row in group.Rows)
+                row.PropertyChanged += OnSelectionRowChanged;
+            Groups.Add(group);
+        }
+
+        Categories.Clear();
+        foreach (var category in groups.SelectMany(group => group.Rows).GroupBy(row => CategoryLabel(row.Preview.Definition.Id))
+            .Select(rows => new CleanupCategoryItem(rows.Key, rows)).OrderByDescending(category => category.Bytes))
+            Categories.Add(category);
+
+        OnPropertyChanged(nameof(SelectionSummary));
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(SafetySummary));
+    }
+
+    private void PruneAfterExecution(IReadOnlyList<CleanupStepResult> results)
+    {
+        var items = results.SelectMany(step => step.Items).ToLookup(item => item.Path, StringComparer.OrdinalIgnoreCase);
+        if (items.Count == 0) return;
+
+        for (var index = _lastPreview.Count - 1; index >= 0; index--)
+        {
+            var preview = _lastPreview[index];
+            if (!preview.Candidates.Any(candidate => items.Contains(candidate.FullPath))) continue;
+            var candidates = preview.Candidates.Where(candidate =>
+                    !items[candidate.FullPath].Any(item => item is { Result: CleanupItemResult.Deleted }))
+                .Select(candidate => items[candidate.FullPath].LastOrDefault()?.Reason is { } reason
+                    ? candidate with { ExclusionReason = reason }
+                    : candidate).ToArray();
+            var eligible = candidates.Where(candidate => candidate.IsEligible).ToArray();
+            if (eligible.Length == 0)
+                _lastPreview.RemoveAt(index);
+            else
+                _lastPreview[index] = preview with
+                {
+                    Candidates = candidates,
+                    EligibleFileCount = eligible.Length,
+                    EligibleBytes = eligible.Sum(candidate => candidate.SizeBytes)
+                };
+        }
+
+        RebuildSelection(Enum.GetValues<CleanupGroup>().Select(group =>
+            new CleanupGroupItem(group, _lastPreview.Where(preview => preview.Definition.Group == group))).ToArray());
     }
 
     private async Task RenderPreviewsAsync()
@@ -829,9 +908,23 @@ public partial class CleanupViewModel : ObservableObject
             return;
         }
 
+        if (NoDeletionMessage(report) is { } noDeletion)
+        {
+            VirgilMessageRequested?.Invoke(noDeletion);
+            return;
+        }
+
         var recycleSummary = report.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Completed)
             ? $"\nCorbeille vidée et vérifiée : {FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés." : "";
         VirgilMessageRequested?.Invoke($"Nettoyage terminé.\n{string.Join("\n", report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin && r.DeletedFiles > 0).Select(CleanupDeletionSummary.Zone))}{recycleSummary}\nRapport disponible.");
+    }
+
+    private static string? NoDeletionMessage(CleanupSessionReport report)
+    {
+        var skipped = report.Results.Sum(step => step.SkippedFiles);
+        return report.DeletedFiles == 0 && skipped + report.ErrorFiles > 0
+            ? $"Nettoyage terminé : aucun fichier supprimé.\n{skipped} ignorés, {report.ErrorFiles} en échec : voir le rapport."
+            : null;
     }
 
     private void AnnounceZoneResult(CleanupStepResult result)
@@ -922,7 +1015,10 @@ public partial class CleanupViewModel : ObservableObject
 
         foreach (var result in report.Results)
         {
-            builder.AppendLine($"{result.Zone.DisplayName} : {StatusLabel(result.Status)}");
+            var status = result.DeletedFiles == 0 && result.Items.Count > 0 &&
+                result.Status is CleanupStepStatus.Completed or CleanupStepStatus.PartialFailure
+                ? "terminée — aucun fichier supprimé" : StatusLabel(result.Status);
+            builder.AppendLine($"{result.Zone.DisplayName} : {status}");
             builder.AppendLine(result.Zone.Id == CleanupZoneId.RecycleBin
                 ? result.Status == CleanupStepStatus.Completed
                     ? $"  Corbeille vidée et vérifiée : {result.DeletedFiles} élément(s) - {FormatBytes(result.DeletedBytes)}"
@@ -934,6 +1030,37 @@ public partial class CleanupViewModel : ObservableObject
             {
                 builder.AppendLine($"  Erreur : {error}");
             }
+        }
+
+        var items = report.Results.SelectMany(result => result.Items).ToArray();
+        var reasons = items.Where(item => item is not { Result: CleanupItemResult.Deleted })
+            .GroupBy(item => item.Reason ?? item.Code ?? "Motif indisponible.");
+        if (reasons.Any())
+        {
+            builder.AppendLine();
+            builder.AppendLine("Motifs des fichiers ignorés ou en échec");
+            foreach (var reason in reasons)
+            {
+                builder.AppendLine($"{reason.Key} ({reason.Count()})");
+                foreach (var example in reason.Take(3)) builder.AppendLine($"  {example.Path}");
+            }
+        }
+
+        if (items.Length > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("Journal par élément");
+            foreach (var item in items.Take(200))
+            {
+                var outcome = item switch
+                {
+                    { Result: CleanupItemResult.Deleted } => "supprimé",
+                    { Result: CleanupItemResult.Skipped } => $"ignoré : {item.Reason}",
+                    _ => $"échec : {item.Code}"
+                };
+                builder.AppendLine($"{item.Path} — {outcome}");
+            }
+            if (items.Length > 200) builder.AppendLine($"… {items.Length - 200} autres éléments");
         }
 
         if (report.Errors.Count > 0)
@@ -1011,7 +1138,7 @@ public partial class CleanupViewModel : ObservableObject
         _ => "Temporaires et caches"
     };
 
-    private bool HasSelection() => Groups.SelectMany(g => g.Rows).Any(r => r.CanSelect);
+    private bool HasSelection() => Groups.SelectMany(g => g.Rows).Any(r => r.CanSelect && r.IsSelected);
 
     private bool HasExecutable(CleanupClassification classification)
     {

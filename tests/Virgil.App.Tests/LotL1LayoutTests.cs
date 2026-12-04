@@ -106,12 +106,14 @@ public sealed class LotL1LayoutTests
         Assert.Equal("False", Attr(zones, "ScrollViewer.CanContentScroll"));
         Assert.Equal("False", Attr(zones, "VirtualizingPanel.IsVirtualizing"));
 
-        // Exceptions E2 : aucune borne à 500 sur les zones logicielles ni sur le manifeste historique.
-        var rows = BoundList(page, "Rows");
-        var quarantine = BoundList(page, "QuarantineItems");
-        AssertVirtualized(rows, "420");
-        AssertVirtualized(quarantine, "240");
-        Assert.All(page.Descendants(Wpf + "ListBox").Except([rows, quarantine]),
+        foreach (var binding in new[] { "Rows", "QuarantineItems" })
+        {
+            var items = Assert.Single(page.Descendants(Wpf + "ItemsControl"),
+                element => Attr(element, "ItemsSource") == $"{{Binding {binding}}}");
+            Assert.Null(items.Attribute("MaxHeight"));
+            Assert.Empty(items.Descendants(Wpf + "ScrollViewer"));
+        }
+        Assert.All(page.Descendants(Wpf + "ListBox"),
             list => Assert.Equal("Disabled", Attr(list, Vertical)));
 
         var overlays = document.Descendants().Where(element =>
@@ -252,34 +254,21 @@ public sealed class LotL1LayoutTests
                 var zones = Assert.IsType<ListBox>(view.FindName("ZonesPanel"));
                 Assert.Equal(Visibility.Collapsed, Assert.Single(VisualDescendants<ScrollViewer>(zones),
                     scroll => ReferenceEquals(scroll.TemplatedParent, zones)).ComputedVerticalScrollBarVisibility);
-                var rows = Assert.Single(VisualDescendants<ListBox>(category));
-                var rowsScroll = Assert.Single(VisualDescendants<ScrollViewer>(rows),
-                    scroll => ReferenceEquals(scroll.TemplatedParent, rows));
-                var quarantineList = Assert.Single(VisualDescendants<ListBox>(quarantine));
-                var quarantineScroll = Assert.Single(VisualDescendants<ScrollViewer>(quarantineList),
-                    scroll => ReferenceEquals(scroll.TemplatedParent, quarantineList));
-                Assert.Equal(Visibility.Collapsed, quarantineScroll.ComputedVerticalScrollBarVisibility);
-                var allowed = new[] { page, rowsScroll };
+                var rows = Assert.Single(VisualDescendants<ItemsControl>(category),
+                    control => control.GetType() == typeof(ItemsControl));
+                var quarantineList = Assert.Single(VisualDescendants<ItemsControl>(quarantine),
+                    control => control.GetType() == typeof(ItemsControl));
+                Assert.Empty(VisualDescendants<ScrollViewer>(rows));
+                Assert.Empty(VisualDescendants<ScrollViewer>(quarantineList));
                 var visible = VisualDescendants<ScrollViewer>(view).Where(scroll =>
                     scroll.IsVisible && scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible);
-                Assert.All(visible, scroll => Assert.Contains(scroll, allowed));
+                Assert.Same(page, Assert.Single(visible));
             }
             finally
             {
                 window.Close();
             }
         });
-
-    private static void AssertVirtualized(XElement list, string maxHeight)
-    {
-        Assert.Equal(maxHeight, Attr(list, "MaxHeight"));
-        Assert.Equal("True", Attr(list, "VirtualizingPanel.IsVirtualizing"));
-        Assert.Equal("True", Attr(list, "ScrollViewer.CanContentScroll"));
-        Assert.Equal("Auto", Attr(list, Vertical));
-    }
-
-    private static XElement BoundList(XContainer root, string source) =>
-        Assert.Single(root.Descendants(Wpf + "ListBox"), element => Attr(element, "ItemsSource") == $"{{Binding {source}}}");
 
     private static XElement Named(XContainer root, string name) =>
         Assert.Single(root.Descendants(), element => Attr(element, Name) == name);

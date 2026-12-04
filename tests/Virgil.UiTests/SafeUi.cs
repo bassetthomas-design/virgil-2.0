@@ -10,7 +10,7 @@ internal sealed class SafeUi(Func<string, Task> invokeByAutomationId)
         "NetworkNavButton", "InterventionsNavButton", "ReportsNavButton",
         "AnalyzeZonesButton", "CancelProtocolButton",
         "DeepScanButton", "ScanCancelButton",
-        // Ouvre seulement le récapitulatif ; ExecuteZoneButton reste interdit.
+        // Ouvre seulement le récapitulatif ; CleanupReviewYesButton reste interdit.
         "LaunchCleanupButton",
         // Ouvre seulement l’aperçu ; ExecuteUpdateButton reste interdit.
         "RunSelectedButton", "SkipUpdateButton"

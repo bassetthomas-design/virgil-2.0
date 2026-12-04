@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 using FlaUI.Core.Definitions;
+using FlaUI.Core.Exceptions;
 using FlaUI.UIA3;
 using Xunit;
 
@@ -179,14 +182,43 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
             await ui!.Click("CleanupNavButton");
             await ui.Click("AnalyzeZonesButton");
             await ui.Click("LaunchCleanupButton");
-            await WaitVisibleAsync("CleanupConfirmationSummaryText");
-            var summary = Find("CleanupConfirmationSummaryText")!;
-            Assert.False(string.IsNullOrWhiteSpace(summary.Name), "Phrase de confirmation vide.");
-            var bounds = summary.BoundingRectangle;
-            Assert.True(bounds.Left >= window!.BoundingRectangle.Left && bounds.Top >= window.BoundingRectangle.Top &&
-                bounds.Right <= window.BoundingRectangle.Right && bounds.Bottom <= window.BoundingRectangle.Bottom, "Phrase de confirmation hors capture.");
-            SaveWindow("12-recap-nettoyage.png");
-            FlaUI.Core.Input.Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+            var owner = window!.Properties.NativeWindowHandle.Value;
+            try
+            {
+                Window? review = null;
+                AutomationElement? summary = null;
+                await UntilAsync(() =>
+                {
+                    var reviewHandle = FindCleanupReview(owner);
+                    if (reviewHandle == IntPtr.Zero) return false;
+
+                    // An owned WPF window can be absent from the desktop's UIA control view.
+                    review = automation!.FromHandle(reviewHandle).AsWindow();
+                    var tree = review.FindFirstDescendant(cf => cf.ByAutomationId("CleanupReviewTree"));
+                    summary = review.FindFirstDescendant(cf => cf.ByAutomationId("CleanupConfirmationSummaryText"));
+                    if (tree is null || summary is null || !IsVisible(tree) || !IsVisible(summary) ||
+                        string.IsNullOrWhiteSpace(summary.Name)) return false;
+
+                    var bounds = summary.BoundingRectangle;
+                    var frame = review.BoundingRectangle;
+                    return bounds.Left >= frame.Left && bounds.Top >= frame.Top &&
+                        bounds.Right <= frame.Right && bounds.Bottom <= frame.Bottom;
+                }, TimeSpan.FromSeconds(15), "Récapitulatif du nettoyage absent, vide ou hors capture.");
+                Assert.NotNull(review);
+
+                using var capture = Capture.Element(review);
+                const string filename = "12-recap-nettoyage.png";
+                Assert.True(HasPixelVariance(capture.Bitmap), $"Capture uniforme/noire : {filename}");
+                capture.ToFile(Path.Combine(SessionFiles.ArtifactDirectory, filename));
+            }
+            finally
+            {
+                // WM_CLOSE follows the modal's cancellation path, including if capture fails.
+                var openReview = FindCleanupReview(owner);
+                if (openReview != IntPtr.Zero) RequestWindowClose(openReview);
+                await UntilAsync(() => FindCleanupReview(owner) == IntPtr.Zero && IsWindowEnabled(owner),
+                    TimeSpan.FromSeconds(10), "La confirmation est toujours ouverte ou sa fenêtre propriétaire est désactivée.");
+            }
             AssertHealthy();
         }
         catch (Exception exception) { recapError = exception; }
@@ -247,7 +279,10 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
             // Un rapport a été produit : redémarrer prouve que l’état local n’attend pas le réseau.
             measureLatency = false;
             var startInfo = process!.StartInfo;
-            window!.Close();
+            var handle = window!.Properties.NativeWindowHandle.Value;
+            await UntilAsync(() => IsWindowEnabled(handle), TimeSpan.FromSeconds(10),
+                "Fenêtre principale désactivée après le scan approfondi.");
+            RequestWindowClose(handle);
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
             process = Process.Start(startInfo) ?? throw new InvalidOperationException("Redémarrage smoke impossible.");
             await UntilAsync(() =>
@@ -299,6 +334,7 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
     public void AssertNoSideEffects()
     {
         Assert.Null(updatePreviewError);
+        Assert.True(recapError is null, $"Récapitulatif : {recapError}");
         AssertHealthy();
         files.AssertQuarantineUnchanged();
         Assert.Equal("Témoin de lecture seule : ne jamais nettoyer.",
@@ -395,11 +431,69 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
 
     private async Task InvokeAsync(string id)
     {
-        await UntilAsync(() => Visible(id) && Find(id)!.IsEnabled,
-            TimeSpan.FromSeconds(60), $"Bouton UIA indisponible : {id}");
-        // InvokePattern uses the AutomationId; there is no coordinate or label fallback.
-        Find(id)!.Patterns.Invoke.Pattern.Invoke();
+        await UntilAsync(() =>
+        {
+            var control = Find(id);
+            if (control is null || !IsVisible(control) || !control.IsEnabled) return false;
+            try
+            {
+                control.Patterns.Invoke.Pattern.Invoke();
+                return true;
+            }
+            catch (ElementNotEnabledException)
+            {
+                // The provider can disable the control between IsEnabled and Invoke.
+                return false;
+            }
+        }, TimeSpan.FromSeconds(60), $"Bouton UIA indisponible : {id}");
     }
+
+    private static IntPtr FindCleanupReview(IntPtr owner)
+    {
+        const uint ownerWindow = 4;
+        var review = IntPtr.Zero;
+        EnumWindows((handle, _) =>
+        {
+            if (GetWindow(handle, ownerWindow) != owner || !IsWindowVisible(handle)) return true;
+            var title = new StringBuilder(128);
+            GetWindowText(handle, title, title.Capacity);
+            if (title.ToString() != "Confirmer le nettoyage") return true;
+            review = handle;
+            return false;
+        }, IntPtr.Zero);
+        return review;
+    }
+
+    private static void RequestWindowClose(IntPtr handle)
+    {
+        const uint closeMessage = 0x0010;
+        Assert.True(PostMessage(handle, closeMessage, IntPtr.Zero, IntPtr.Zero),
+            $"Impossible de demander la fermeture de la fenêtre 0x{handle:X}.");
+    }
+
+    private delegate bool EnumWindowsCallback(IntPtr handle, IntPtr state);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr state);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr handle, uint command);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr handle, StringBuilder title, int capacity);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
 
     private static async Task UntilAsync(Func<bool> condition, TimeSpan timeout, string message)
     {

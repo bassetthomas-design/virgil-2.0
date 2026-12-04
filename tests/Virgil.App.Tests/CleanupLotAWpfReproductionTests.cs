@@ -122,9 +122,9 @@ public sealed class CleanupLotAWpfReproductionTests(ITestOutputHelper output)
             var category = Downloads(view);
             category.IsExpanded = true;
             await Settle(window);
-            var details = Assert.Single(Descendants<Expander>(category), e => Equals(e.Header, "Détails techniques"));
-            details.IsExpanded = true;
-            foreach (var container in Descendants<ListBoxItem>(category)) container.IsSelected = selectedContainer;
+            var categoryContainer = Assert.IsType<ListBoxItem>(ItemsControl.ContainerFromElement(
+                Assert.IsType<ListBox>(view.FindName("ZonesPanel")), category));
+            categoryContainer.IsSelected = selectedContainer;
             await Settle(window);
             AssertDownloadUnchecked(view);
             var blocks = Descendants<TextBlock>(view).Where(b => b.IsVisible && b.IsEnabled &&

@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -11,6 +12,7 @@ namespace Virgil.App.Views;
 public partial class CleanupView : UserControl
 {
     private readonly CleanupViewModel _viewModel;
+    private CleanupReviewWindow? _reviewWindow;
 
     public CleanupView(CleanupViewModel viewModel)
     {
@@ -40,8 +42,8 @@ public partial class CleanupView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(CleanupViewModel.IsValidationOpen) && _viewModel.IsValidationOpen)
-            Dispatcher.BeginInvoke(new Action(() => ExecuteZoneButton.Focus()), DispatcherPriority.Input);
+        if (args.PropertyName == nameof(CleanupViewModel.IsValidationOpen))
+            Dispatcher.BeginInvoke(new Action(SyncReviewWindow), DispatcherPriority.Input);
         if (args.PropertyName == nameof(CleanupViewModel.IsReportOpen))
             Dispatcher.BeginInvoke(new Action(() =>
             {
@@ -52,9 +54,33 @@ public partial class CleanupView : UserControl
             Mouse.OverrideCursor = _viewModel.IsBusy ? Cursors.Wait : null;
         if (args.PropertyName == nameof(CleanupViewModel.MiniCoreState))
             CleanupMiniCore.SetState(_viewModel.MiniCoreState);
-        if (args.PropertyName == nameof(CleanupViewModel.ValidationCoreState))
-            ValidationCore.SetState(_viewModel.ValidationCoreState);
         if (args.PropertyName == nameof(CleanupViewModel.ReportCoreState))
             ReportCore.SetState(_viewModel.ReportCoreState);
+    }
+
+    private void SyncReviewWindow()
+    {
+        if (!_viewModel.IsValidationOpen)
+        {
+            _reviewWindow?.Close();
+            return;
+        }
+
+        if (_reviewWindow is not null || Window.GetWindow(this) is not { IsVisible: true } owner) return;
+        try
+        {
+            var dialog = new CleanupReviewWindow { DataContext = _viewModel, Owner = owner };
+            _reviewWindow = dialog;
+            dialog.Closed += (_, _) =>
+            {
+                if (_viewModel.IsValidationOpen) _viewModel.CancelDecisionCommand.Execute(null);
+            };
+            dialog.ShowDialog();
+        }
+        finally
+        {
+            _reviewWindow = null;
+            if (_viewModel.IsValidationOpen) _viewModel.CancelDecisionCommand.Execute(null);
+        }
     }
 }

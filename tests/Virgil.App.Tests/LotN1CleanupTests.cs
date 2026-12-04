@@ -49,10 +49,10 @@ public sealed class LotN1CleanupTests
         var primary = view.Descendants(Wpf + "Button").Where(button =>
             (string?)button.Attribute("Style") == "{StaticResource VirgilPrimaryButton}" &&
             !button.Ancestors().Any(parent => (string?)parent.Attribute(Xaml + "Name") is
-                "ZoneValidationOverlay" or "CleanupReportOverlay")).ToArray();
+                "CleanupReportOverlay")).ToArray();
 
         foreach (var name in new[] { "AnalyzeZonesButton", "AnalyzeAgainButton", "LaunchCleanupButton", "AdvancedCleanupButton",
-                     "ReviewManualButton", "ViewCleanupReportButton", "ZonesPanel", "ExecuteZoneButton" })
+                     "ReviewManualButton", "ViewCleanupReportButton", "ZonesPanel" })
             Assert.True(controls.ContainsKey(name), name);
 
         Assert.Contains(view.Descendants(Wpf + "Button"), button =>
@@ -83,8 +83,11 @@ public sealed class LotN1CleanupTests
         Assert.DoesNotContain("TOUT NETTOYER", model, StringComparison.OrdinalIgnoreCase);
 
         var expanders = view.Descendants(Wpf + "Expander").ToArray();
-        foreach (var header in new[] { "{Binding Header}", "Détails techniques", "Quarantaine" })
+        foreach (var header in new[] { "{Binding Header}", "Quarantaine" })
             Assert.Single(expanders, expander => (string?)expander.Attribute("Header") == header);
+        var review = XDocument.Load(Path.Combine(root, "src", "Virgil.App", "Views", "CleanupReviewWindow.xaml"));
+        var technical = Assert.Single(review.Descendants(Wpf + "Expander"), expander => (string?)expander.Attribute("Header") == "Détails techniques");
+        Assert.Equal("False", (string?)technical.Attribute("IsExpanded"));
         Assert.All(expanders, expander =>
         {
             Assert.True((string?)expander.Attribute("IsExpanded") is null or "False");

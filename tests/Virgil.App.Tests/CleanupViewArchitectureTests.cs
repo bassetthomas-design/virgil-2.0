@@ -18,7 +18,8 @@ public sealed class CleanupViewArchitectureTests
         Assert.Contains("Binding Selection.IsSelected", xaml, StringComparison.Ordinal);
         Assert.Contains("Binding CanSelect", xaml, StringComparison.Ordinal);
         Assert.Contains("VirtualizingPanel.VirtualizationMode=\"Recycling\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("Détails techniques", xaml, StringComparison.Ordinal);
+        var review = File.ReadAllText(Path.Combine(root, "src", "Virgil.App", "Views", "CleanupReviewWindow.xaml"));
+        Assert.Contains("Détails techniques", review, StringComparison.Ordinal);
         Assert.Contains("OperationProgressPanel", xaml, StringComparison.Ordinal);
         Assert.Contains("NETTOYER LA SÉLECTION", xaml, StringComparison.Ordinal);
         Assert.Contains("À REVOIR MANUELLEMENT", xaml, StringComparison.OrdinalIgnoreCase);
@@ -29,13 +30,13 @@ public sealed class CleanupViewArchitectureTests
     public void Cleanup_and_quarantine_details_bind_to_existing_property_names()
     {
         var view = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "Virgil.App", "Views", "CleanupView.xaml"));
-        var cleanupDetails = Assert.Single(view.Descendants(), element =>
-            element.Name.LocalName == "Expander" && (string?)element.Attribute("Header") == "Détails techniques");
+        var review = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "Virgil.App", "Views", "CleanupReviewWindow.xaml"));
+        var cleanupDetails = Assert.Single(review.Descendants(), element => element.Name.LocalName == "TreeView");
         var quarantine = Assert.Single(view.Descendants(), element =>
-            element.Name.LocalName == "ListBox" && (string?)element.Attribute("ItemsSource") == "{Binding QuarantineItems}");
+            element.Name.LocalName == "ItemsControl" && (string?)element.Attribute("ItemsSource") == "{Binding QuarantineItems}");
 
         Assert.Contains(cleanupDetails.Descendants(), element =>
-            element.Name.LocalName == "TextBlock" && (string?)element.Attribute("Text") == "{Binding " + nameof(CleanupSelectionRow.Details) + "}");
+            element.Name.LocalName == "TextBlock" && (string?)element.Attribute("Text") == "{Binding " + nameof(CleanupReviewNode.Details) + "}");
         Assert.Contains(quarantine.Descendants(), element =>
             element.Name.LocalName == "TextBlock" && (string?)element.Attribute("Text") == "{Binding " + nameof(QuarantineItemViewModel.Details) + "}");
     }
