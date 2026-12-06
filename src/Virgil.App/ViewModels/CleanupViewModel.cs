@@ -946,7 +946,7 @@ public partial class CleanupViewModel : ObservableObject
 
     private static bool IsKeptRemnant(CleanupStepResult result) =>
         result.Zone.Id == CleanupZoneId.SoftwareLeftovers &&
-        !result.Items.Any(item => item.Result == CleanupItemResult.Deleted && IsRemnantRoot(result.Zone, item.Path));
+        !result.Items.Any(item => item is { Result: CleanupItemResult.Deleted } && IsRemnantRoot(result.Zone, item.Path));
 
     private static bool IsRemnantRoot(CleanupZoneDefinition zone, string path) =>
         string.Equals(zone.RootPath, path, StringComparison.OrdinalIgnoreCase) ||
@@ -955,7 +955,7 @@ public partial class CleanupViewModel : ObservableObject
     private static string KeptRemnantSummary(IEnumerable<CleanupStepResult> results)
     {
         var keptItems = results.SelectMany(result => result.Items
-            .Where(item => item.Result != CleanupItemResult.Deleted)
+            .Where(item => item is not { Result: CleanupItemResult.Deleted })
             .Select(item => (Item: item, Directory: IsRemnantRoot(result.Zone, item.Path) ||
                 item.Reason is "Dossier protégé ou hors racine validée." or "Dossier non vide." ||
                 item.Reason?.StartsWith("Suppression du dossier impossible", StringComparison.Ordinal) == true)))
