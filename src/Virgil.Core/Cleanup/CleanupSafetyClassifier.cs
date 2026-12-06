@@ -86,31 +86,16 @@ public sealed class CleanupSafetyClassifier
 
         var extension = Path.GetExtension(normalized);
         var fileName = Path.GetFileName(normalized);
-        if (fileName.StartsWith("iconcache", StringComparison.OrdinalIgnoreCase) &&
-            extension.Equals(".db", StringComparison.OrdinalIgnoreCase))
+        var refusal = GetRemnantFileRefusal(normalized, zone.RootPath);
+        reason = refusal switch
         {
-            reason = IconCacheProtectionReason;
-            return false;
-        }
-
-        var shellPath = "\\" + Normalize(normalized).TrimStart('\\');
-        if (ProtectedShellRootFragments.Any(fragment => shellPath.Contains(fragment, StringComparison.OrdinalIgnoreCase)))
-        {
-            reason = "Bureau, raccourcis épinglés et données du shell Windows protégés.";
-            return false;
-        }
-
-        if (ProtectedExtensions.Contains(extension))
-        {
-            reason = "Fichier personnel protégé.";
-            return false;
-        }
-
-        if (ReviewExtensions.Contains(extension))
-        {
-            reason = "Archive ou image disque à revoir manuellement.";
-            return false;
-        }
+            RemnantFileRefusal.IconCache => IconCacheProtectionReason,
+            RemnantFileRefusal.ShellData => "Bureau, raccourcis épinglés et données du shell Windows protégés.",
+            RemnantFileRefusal.ProtectedExtension => "Fichier personnel protégé.",
+            RemnantFileRefusal.ReviewExtension => "Archive ou image disque à revoir manuellement.",
+            _ => string.Empty
+        };
+        if (reason.Length > 0) return false;
 
         var relative = Normalize(Path.GetRelativePath(zone.RootPath, normalized));
         if (zone.Id == CleanupZoneId.WindowsThumbnailCache &&
@@ -123,7 +108,7 @@ public sealed class CleanupSafetyClassifier
             return false;
         }
 
-        if (ProtectedNameFragments.Any(fragment => ContainsPathSegment(relative, fragment)))
+        if (refusal == RemnantFileRefusal.ProtectedName)
         {
             reason = "Nom personnel ou sensible détecté.";
             return false;
@@ -161,6 +146,21 @@ public sealed class CleanupSafetyClassifier
         return true;
     }
 
+    public static RemnantFileRefusal GetRemnantFileRefusal(string fullPath, string rootPath)
+    {
+        var extension = Path.GetExtension(fullPath);
+        if (Path.GetFileName(fullPath).StartsWith("iconcache", StringComparison.OrdinalIgnoreCase) &&
+            extension.Equals(".db", StringComparison.OrdinalIgnoreCase))
+            return RemnantFileRefusal.IconCache;
+        var shellPath = "\\" + Normalize(fullPath).TrimStart('\\');
+        if (ProtectedShellRootFragments.Any(fragment => shellPath.Contains(fragment, StringComparison.OrdinalIgnoreCase)))
+            return RemnantFileRefusal.ShellData;
+        if (ProtectedExtensions.Contains(extension)) return RemnantFileRefusal.ProtectedExtension;
+        if (ReviewExtensions.Contains(extension)) return RemnantFileRefusal.ReviewExtension;
+        return HasProtectedNameSegment(Path.GetRelativePath(rootPath, fullPath))
+            ? RemnantFileRefusal.ProtectedName : RemnantFileRefusal.None;
+    }
+
     public static bool HasProtectedNameSegment(string relativePath) =>
         ProtectedNameFragments.Any(fragment => ContainsPathSegment(Normalize(relativePath), fragment));
 
@@ -190,4 +190,15 @@ public sealed class CleanupSafetyClassifier
         return path.Split('\\', StringSplitOptions.RemoveEmptyEntries)
             .Any(segment => segment.Contains(fragment, StringComparison.OrdinalIgnoreCase));
     }
+}
+
+
+public enum RemnantFileRefusal
+{
+    None,
+    IconCache,
+    ShellData,
+    ProtectedExtension,
+    ReviewExtension,
+    ProtectedName
 }
