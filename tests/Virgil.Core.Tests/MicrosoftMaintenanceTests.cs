@@ -20,7 +20,7 @@ public sealed class MicrosoftMaintenanceTests
     private static readonly DateTimeOffset Now = new(2026, 10, 31, 12, 0, 0, TimeSpan.Zero);
     private sealed class Clock : TimeProvider { public override DateTimeOffset GetUtcNow() => Now; }
     private static Task<(bool Success, bool Reboot, string Message)> RunAsync(ElevatedInterventionRequest request, IElevatedCommandRunner commands, IWindowsUpdateAgent agent, CancellationToken token = default)
-        => UpdateMaintenanceRunner.ExecuteAsync(request, commands, agent, token, timeProvider: new Clock());
+        => UpdateMaintenanceRunner.ExecuteAsync(request, commands, agent, token, timeProvider: new Clock(), delay: (_, _) => Task.CompletedTask);
 
     [Fact]
     public void Pnputil_french_accented_fields_are_read()

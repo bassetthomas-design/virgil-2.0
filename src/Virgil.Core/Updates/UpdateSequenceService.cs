@@ -298,7 +298,9 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
     private static bool IsRestoreUnproven(IReadOnlyList<UpdateSequenceStepResult> results)
     {
         if (results.Any(result => result.RestorePointVerified == false || result.SafetyBlocked == true)) return true;
-        if (results.Any(result => result.Step.Component == UpdateComponent.Restore)) return false;
+        if (results.Any(result => result.Step.Component == UpdateComponent.Restore))
+            return !results.Any(result => result.Step.Component == UpdateComponent.Restore && result.Succeeded
+                && result.RestorePointVerified != false && result.SafetyBlocked != true);
 
         // Compatibilité avec les backends qui ne renvoient ni ligne de restauration ni verdict de sécurité.
         return results.All(result => result.RestorePointVerified is null && result.SafetyBlocked is null) &&
