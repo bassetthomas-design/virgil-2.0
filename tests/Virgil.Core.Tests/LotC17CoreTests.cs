@@ -45,7 +45,9 @@ public sealed class LotC17CoreTests
         {
             var eligible = preview.Candidates.Where(candidate => candidate.IsEligible).ToArray();
             Assert.NotEmpty(eligible);
-            Assert.All(eligible, candidate => Assert.True(classifier.CanDeleteCandidate(preview.Definition, candidate.FullPath, out var reason), reason));
+            WithFiles(preview, onDisk =>
+                Assert.All(onDisk.Candidates.Where(candidate => candidate.IsEligible), candidate =>
+                    Assert.True(classifier.CanDeleteCandidate(onDisk.Definition, candidate.FullPath, out var reason), reason)));
         }
     }
 
@@ -69,11 +71,44 @@ public sealed class LotC17CoreTests
     {
         var relative = Path.Combine(folder, "file.bin");
         var preview = Scan(relative);
-        var candidate = Assert.Single(preview.Candidates);
-        var executorAllows = new CleanupSafetyClassifier().CanDeleteCandidate(preview.Definition, candidate.FullPath, out _);
-        var method = typeof(CleanupSafetyClassifier).GetMethod("HasProtectedNameSegment");
-        Assert.NotNull(method);
-        Assert.Equal(!executorAllows, Assert.IsType<bool>(method.Invoke(null, [relative])));
+        WithFiles(preview, onDisk =>
+        {
+            var candidate = Assert.Single(onDisk.Candidates);
+            var executorAllows = new CleanupSafetyClassifier().CanDeleteCandidate(onDisk.Definition, candidate.FullPath, out var reason);
+            if (!executorAllows)
+                Assert.Equal("Nom personnel ou sensible détecté.", reason);
+            var method = typeof(CleanupSafetyClassifier).GetMethod("HasProtectedNameSegment");
+            Assert.NotNull(method);
+            Assert.Equal(!executorAllows, Assert.IsType<bool>(method.Invoke(null, [relative])));
+        });
+    }
+
+    private static void WithFiles(CleanupZonePreview preview, Action<CleanupZonePreview> assertion)
+    {
+        var temporary = Directory.CreateTempSubdirectory("Virgil-C17-");
+        try
+        {
+            var root = Path.Combine(temporary.FullName, "ExampleApp");
+            var candidates = preview.Candidates.Select(candidate =>
+            {
+                var path = Path.Combine(root, Path.GetRelativePath(preview.Definition.RootPath, candidate.FullPath));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "cache");
+                return candidate with { FullPath = path };
+            }).ToArray();
+            assertion(preview with
+            {
+                Definition = preview.Definition with
+                {
+                    RootPath = root, ValidatedRemnantRoot = root, RemnantAllowedRoot = temporary.FullName
+                },
+                Candidates = candidates
+            });
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
     }
 
     private static void AssertGuarded(CleanupCandidate candidate)
