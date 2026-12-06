@@ -110,16 +110,19 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IProcessRunner>()));
         services.AddTransient<WingetClientModuleService>(sp => new WingetClientModuleService(
             sp.GetRequiredService<IWingetClientModuleInstaller>(), sp.GetRequiredService<IConfirmedPlanGate>()));
+        services.AddTransient<WingetInstalledVersionCheck>(sp =>
+            new WingetInstalledVersionCheck(sp.GetRequiredService<IProcessRunner>().RunAsync));
         services.AddTransient<IUpdateSequenceBackend>(sp => new Virgil.Infrastructure.Windows.WindowsUpdateSequenceBackend(
             sp.GetRequiredService<IProcessRunner>(), sp.GetRequiredService<ElevatedHelperRequestStore>(),
-            sp.GetRequiredService<IElevatedProcessLauncher>(), () => Path.Combine(AppContext.BaseDirectory, "Virgil.ElevatedHelper.exe")));
+            sp.GetRequiredService<IElevatedProcessLauncher>(), () => Path.Combine(AppContext.BaseDirectory, "Virgil.ElevatedHelper.exe"),
+            versionCheck: sp.GetRequiredService<WingetInstalledVersionCheck>()));
         services.AddTransient<ILauncherShutdownBackend>(sp => new Virgil.Infrastructure.Windows.WindowsLauncherShutdownBackend(sp.GetRequiredService<IProcessRunner>()));
         services.AddTransient<LauncherShutdownPolicy>(sp => new LauncherShutdownPolicy(sp.GetRequiredService<ILauncherShutdownBackend>(), sp.GetRequiredService<TimeProvider>()));
         services.AddTransient<IUpdateSequenceService>(sp => new UpdateSequenceService(
             sp.GetRequiredService<IUpdateSequenceBackend>(), sp.GetRequiredService<IConfirmedPlanGate>(), sp.GetRequiredService<IPendingRebootProbe>(), sp.GetRequiredService<LauncherShutdownPolicy>()));
         services.AddTransient<IUpdateExecutionService>(sp => new WingetUpdateExecutionService(
             sp.GetRequiredService<WingetAvailabilityService>(), sp.GetRequiredService<IProcessRunner>(),
-            sp.GetRequiredService<IConfirmedPlanGate>()));
+            sp.GetRequiredService<IConfirmedPlanGate>(), sp.GetRequiredService<WingetInstalledVersionCheck>()));
 
         services.AddTransient<IApplicationInventoryService>(sp => new ApplicationInventoryService(
             [new ApplicationRegistryReader(), new ApplicationWingetReader(sp.GetRequiredService<IProcessRunner>()),

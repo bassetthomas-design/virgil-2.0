@@ -90,7 +90,13 @@ public partial class UpdatesViewModel
             UpdateScanReport scan;
             try
             {
-                scan = await _scanService.ScanAsync(UpdateScanRequest.DeepPreview, CreateTextProgress(), previewCancellation.Token).WaitAsync(TimeSpan.FromSeconds(45), _operationCancellation.Token);
+                var scanProgress = CreateTextProgress();
+                var scanToken = previewCancellation.Token;
+                // La détection WinGet parcourt PATH et peut démarrer un processus avant de céder la main.
+                var scanTask = _scanService is WingetUpdateScanService
+                    ? Task.Run(() => _scanService.ScanAsync(UpdateScanRequest.DeepPreview, scanProgress, scanToken), scanToken)
+                    : _scanService.ScanAsync(UpdateScanRequest.DeepPreview, scanProgress, scanToken);
+                scan = await scanTask.WaitAsync(TimeSpan.FromSeconds(45), _operationCancellation.Token);
             }
             catch (TimeoutException)
             {
@@ -160,6 +166,11 @@ public partial class UpdatesViewModel
             lock (_sequenceProgressLock) _acceptingSequenceProgress = false;
             _sequenceWasCancelled = result.WasCancelled;
             RebootRequired = result.RebootRequired;
+            var stepCount = _confirmedSequenceSteps.Count(step => !step.IsInformational);
+            SequenceStepText = $"Étape {stepCount}/{stepCount} — Contrôle final des sources…";
+            StatusText = SequenceStepText;
+            if (!result.WasCancelled)
+                Operation.Report(new Virgil.Core.Operations.OperationProgress(SequenceStepText, stepCount, stepCount));
             Operation.Commentary = "Contrôle final des sources en lecture seule…";
             var verification = await ReadFinalVerificationsAsync(result);
             var checks = verification.Sources;

@@ -73,6 +73,7 @@ public static class WingetUpgradeParser
         IsInstalledVersionUnknown = installed.StartsWith('<') || installed.StartsWith('>') || string.IsNullOrWhiteSpace(installed) || installed.Equals("Unknown", StringComparison.OrdinalIgnoreCase) || installed.Equals("Inconnu", StringComparison.OrdinalIgnoreCase),
         IsIdTruncated = id.Contains('…'),
         Source = source.Contains("store", StringComparison.OrdinalIgnoreCase) ? UpdateSource.MicrosoftStore : UpdateSource.Winget,
+        SourceName = source.Trim(),
         Scope = "Utilisateur ou machine",
         RequiresExplicitConfirmation = true
     };

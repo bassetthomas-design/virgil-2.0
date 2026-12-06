@@ -29,14 +29,23 @@ public sealed class LeftoverAnalyzer
             {
                 var uncertain = c.IsUncertain || !snapshot.IsComplete || c.Name.Length < 3;
                 var validRoot = c.Path.Length > 0 && CleanupPathGuard.IsStrictlyUnderRoot(c.Path, c.AllowedRoot);
+                var allowed = "\\" + c.AllowedRoot.Replace('/', '\\').Trim('\\') + "\\";
+                var requiresAdmin = allowed.Contains(@"\program files\", StringComparison.OrdinalIgnoreCase)
+                    || allowed.Contains(@"\program files (x86)\", StringComparison.OrdinalIgnoreCase)
+                    || allowed.Contains(@"\programdata\", StringComparison.OrdinalIgnoreCase);
                 var files = c.Files.Where(f => validRoot && CleanupPathGuard.IsStrictlyUnderRoot(f.Path, c.Path))
                     .Select(f =>
                     {
-                        var reason = CleanupSafetyClassifier.IsPersonalExtension(f.Path)
-                            ? "Type personnel ou archive protégé par les gardes existants."
-                            : CleanupSafetyClassifier.HasProtectedNameSegment(Path.GetRelativePath(c.Path, f.Path))
-                                ? "Nom personnel ou sensible détecté : fichier conservé par les gardes existantes."
-                                : null;
+                        var reason = requiresAdmin ? "Conservé : droits administrateur requis."
+                            : CleanupSafetyClassifier.GetRemnantFileRefusal(f.Path, c.Path) switch
+                            {
+                                RemnantFileRefusal.IconCache => "Cache d'icônes Windows protégé : le supprimer modifie l'affichage du bureau et de la barre des tâches.",
+                                RemnantFileRefusal.ShellData => "Bureau, raccourcis épinglés et données du shell Windows protégés.",
+                                RemnantFileRefusal.ProtectedExtension => "Type personnel ou archive protégé par les gardes existants.",
+                                RemnantFileRefusal.ReviewExtension => "Archive ou image disque à revoir manuellement.",
+                                RemnantFileRefusal.ProtectedName => "Nom personnel ou sensible détecté : fichier conservé par les gardes existantes.",
+                                _ => null
+                            };
                         return new CleanupCandidate(CleanupZoneId.SoftwareLeftovers, f.Path, f.Path, f.SizeBytes, f.LastWriteUtc,
                             reason is null, reason) { Group = CleanupGroup.RestesLogiciels, NeedsReview = uncertain };
                     }).ToArray();

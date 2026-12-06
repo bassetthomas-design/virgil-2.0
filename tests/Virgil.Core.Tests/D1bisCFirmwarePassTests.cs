@@ -47,7 +47,7 @@ public sealed class D1bisCFirmwarePassTests
         Assert.False(result.WasRefused);
         Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains("--all"));
         var installation = Assert.Single(runner.Requests, r => r.Arguments.Contains("--id"));
-        var expected = WingetUpdateExecutionService.BuildUpgradeArguments("VideoLAN.VLC", WingetAvailabilityService.GetCapabilities("1.8.0"))
+        var expected = WingetUpdateExecutionService.BuildUpgradeArguments("VideoLAN.VLC", WingetAvailabilityService.GetCapabilities("1.8.0"), "winget")
             .Concat(new[] { "--version", "3.0.21" });
         Assert.Equal(expected, installation.Arguments);
         Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains(FirmwareId));

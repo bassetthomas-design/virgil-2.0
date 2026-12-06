@@ -10,20 +10,23 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
     private readonly IConfirmedPlanGate _gate;
     private readonly WingetAvailabilityService _availabilityService;
     private readonly IProcessRunner _processRunner;
+    private readonly WingetInstalledVersionCheck? _versionCheck;
 
-    public WingetUpdateExecutionService(IProcessRunner processRunner, IConfirmedPlanGate gate)
-        : this(new WingetAvailabilityService(processRunner), processRunner, gate)
+    public WingetUpdateExecutionService(IProcessRunner processRunner, IConfirmedPlanGate gate, WingetInstalledVersionCheck? versionCheck = null)
+        : this(new WingetAvailabilityService(processRunner), processRunner, gate, versionCheck)
     {
     }
 
     public WingetUpdateExecutionService(
         WingetAvailabilityService availabilityService,
         IProcessRunner processRunner,
-        IConfirmedPlanGate gate)
+        IConfirmedPlanGate gate,
+        WingetInstalledVersionCheck? versionCheck = null)
     {
         _gate = gate;
         _availabilityService = availabilityService;
         _processRunner = processRunner;
+        _versionCheck = versionCheck;
     }
 
     public async Task<UpdateExecutionResult> ExecuteAsync(UpdateItem item, ConfirmedPlan? plan, CancellationToken cancellationToken)
@@ -66,6 +69,14 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
                 winget.Message);
         }
 
+        // La source exécutée doit aussi figurer dans la commande liée au plan.
+        var source = WingetInstalledVersionCheck.IsValidSource(item.SourceName) ? item.SourceName : null;
+        var previewSource = item.CommandPreview is { Arguments: var previewArguments } &&
+            previewArguments.Count >= 6 && previewArguments[4] == "--source" ? previewArguments[5] : null;
+        if (!string.Equals(source, previewSource, StringComparison.Ordinal))
+            return BuildResult(item, UpdateItemStatus.Failed, startedAt, stopwatch.Elapsed,
+                "Source WinGet non confirmée. Relancez l'analyse.", "Source différente de la commande confirmée.");
+
         var validation = _gate.TryConsume(plan, UpdateActionPreviewFactory.Create(item));
         if (!validation.IsAccepted)
         {
@@ -79,7 +90,7 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
         var result = await _processRunner
             .RunAsync(new ProcessRunRequest(
                 winget.ExecutablePath,
-                BuildPinnedUpgradeArguments(item.Id, item.AvailableVersion!, capabilities),
+                BuildPinnedUpgradeArguments(item.Id, item.AvailableVersion!, capabilities, item.SourceName),
                 TimeSpan.FromMinutes(15)),
                 CancellationToken.None)
             .ConfigureAwait(false);
@@ -109,6 +120,13 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
 
         if (result.ExitCode == 0)
         {
+            if (_versionCheck is not null)
+            {
+                var verification = await _versionCheck.CheckAsync(winget.ExecutablePath, item, capabilities, cancellationToken).ConfigureAwait(false);
+                if (!verification.Confirmed)
+                    return BuildResult(item, UpdateItemStatus.Failed, startedAt, stopwatch.Elapsed,
+                        verification.FailureMessage(item.AvailableVersion), CompactTechnicalOutput(result));
+            }
             return BuildResult(item, UpdateItemStatus.Completed, startedAt, stopwatch.Elapsed,
                 cancellationToken.IsCancellationRequested ? $"Mise à jour terminée après annulation : {item.Name}." : $"Mise à jour terminée : {item.Name}.",
                 CompactTechnicalOutput(result));
@@ -158,23 +176,24 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
     }
 
     private static IReadOnlyList<string> BuildPinnedUpgradeArguments(
-        string packageId, string version, WingetCapabilities capabilities)
+        string packageId, string version, WingetCapabilities capabilities, string? source)
     {
-        var arguments = BuildUpgradeArguments(packageId, capabilities).ToList();
-        arguments.InsertRange(3, new[] { "--version", version });
+        var arguments = BuildUpgradeArguments(packageId, capabilities, source).ToList();
+        arguments.InsertRange(WingetInstalledVersionCheck.IsValidSource(source) ? 6 : 3, new[] { "--version", version });
         return arguments;
     }
 
-    public static IReadOnlyList<string> BuildUpgradeArguments(string packageId, WingetCapabilities capabilities)
+    public static IReadOnlyList<string> BuildUpgradeArguments(string packageId, WingetCapabilities capabilities, string? source = null)
     {
         var arguments = new List<string>
         {
             "upgrade",
             "--id",
             packageId,
-            "--exact",
-            "--force"
+            "--exact"
         };
+        if (WingetInstalledVersionCheck.IsValidSource(source)) arguments.AddRange(["--source", source!]);
+        arguments.Add("--force");
 
         if (capabilities.SupportsIncludeUnknown) arguments.Add("--include-unknown");
         if (capabilities.SupportsIncludePinned) arguments.Add("--include-pinned");

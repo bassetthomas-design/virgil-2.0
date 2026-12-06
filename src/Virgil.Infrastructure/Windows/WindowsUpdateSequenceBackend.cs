@@ -13,7 +13,8 @@ public sealed class WindowsUpdateSequenceBackend(
     Func<string> helperPath,
     WingetAvailabilityService? wingetAvailability = null,
     IStoreUpdateClient? storeClient = null,
-    IDriverFinalPassBackend? finalInventory = null) : IUpdateSequenceBackend, IStoreUpdateBackend, IOutsideWingetBackend, ISteamUpdateBackend, IDriverSequenceBackend, IDriverFinalPassBackend
+    IDriverFinalPassBackend? finalInventory = null,
+    WingetInstalledVersionCheck? versionCheck = null) : IUpdateSequenceBackend, IStoreUpdateBackend, IOutsideWingetBackend, ISteamUpdateBackend, IDriverSequenceBackend, IDriverFinalPassBackend
 {
     private IReadOnlyList<DriverUpdateOutcome> _knownDriverUpdates = [];
     public IReadOnlyList<DriverUpdateOutcome> KnownDriverUpdates => _knownDriverUpdates;
@@ -116,7 +117,7 @@ public sealed class WindowsUpdateSequenceBackend(
                 _sourceUpdated = true;
             }
             cancellationToken.ThrowIfCancellationRequested();
-            var args = step.Component == UpdateComponent.WingetFinal ? BuildFinalArguments(capabilities).ToList() : WingetUpdateExecutionService.BuildUpgradeArguments(app!.Id, capabilities).ToList();
+            var args = step.Component == UpdateComponent.WingetFinal ? BuildFinalArguments(capabilities).ToList() : WingetUpdateExecutionService.BuildUpgradeArguments(app!.Id, capabilities, app.SourceName).ToList();
             if (step.Component == UpdateComponent.Winget) args.AddRange(["--version", app!.AvailableVersion]);
             if (step.Component == UpdateComponent.WingetFinal && !capabilities.SupportsIncludePinned) notes.Add("Version ancienne du gestionnaire d’applications : option --include-pinned retirée.");
             var result = await runner.RunAsync(new(detection.ExecutablePath, args, TimeSpan.FromMinutes(20)), CancellationToken.None).ConfigureAwait(false);
@@ -124,7 +125,16 @@ public sealed class WindowsUpdateSequenceBackend(
             var completed = !result.TimedOut && !result.Cancelled && result.LaunchError is null;
             var current = completed && step.Component == UpdateComponent.Winget && alreadyCurrent;
             var success = completed && (result.ExitCode == 0 || current);
-            if (success && !current) message = "Application mise à jour.";
+            if (success && !current)
+            {
+                message = "Application mise à jour.";
+                if (step.Component == UpdateComponent.Winget && versionCheck is not null)
+                {
+                    var verification = await versionCheck.CheckAsync(detection.ExecutablePath, app!, capabilities, cancellationToken).ConfigureAwait(false);
+                    success = verification.Confirmed;
+                    if (!success) message = verification.FailureMessage(app!.AvailableVersion);
+                }
+            }
             else if (!completed) message = "Exécution WinGet interrompue ou impossible.";
             else if (alreadyCurrent && !current) message = $"Mise à jour non terminée (code WinGet {result.ExitCode}).";
             return new(step, success, result.ExitCode == 3010, string.Join("\n", notes.Append(message)))
@@ -143,12 +153,16 @@ public sealed class WindowsUpdateSequenceBackend(
         return args;
     }
 
-    public async Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(IReadOnlyList<UpdateSequenceStep> steps, CancellationToken token)
+    public Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(IReadOnlyList<UpdateSequenceStep> steps, CancellationToken token) =>
+        ExecuteGroupAsync(steps, null, token);
+
+    public async Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(
+        IReadOnlyList<UpdateSequenceStep> steps, IProgress<string>? detail, CancellationToken token)
     {
         var prepare = steps.All(s => s.Component is UpdateComponent.Defender or UpdateComponent.MicrosoftUpdate);
         if (!_prepared && !prepare)
         {
-            var protection = await RunHelperAsync(InterventionId.PrepareMicrosoftUpdates, "", token).ConfigureAwait(false);
+            var protection = await RunHelperAsync(InterventionId.PrepareMicrosoftUpdates, "", detail, token).ConfigureAwait(false);
             if (!_prepared || token.IsCancellationRequested) return steps.Select(s => new UpdateSequenceStepResult(s, false, protection.Reboot, ReadableOutput(protection.Message)) { SafetyBlocked = !_prepared }).ToArray();
         }
         if (!prepare && _restorePointSequenceNumber is null) return steps.Select(s => new UpdateSequenceStepResult(s, false, false, "Point de restauration non vérifié. Installation bloquée.") { SafetyBlocked = true }).ToArray();
@@ -162,14 +176,15 @@ public sealed class WindowsUpdateSequenceBackend(
             UpdateComponent.WindowsFeatureUpgrade => "windows-feature-upgrade",
             _ => throw new InvalidOperationException("Composant inconnu.")
         }));
-        var result = await RunHelperAsync(prepare ? InterventionId.PrepareMicrosoftUpdates : InterventionId.InstallMicrosoftUpdates, identity, token).ConfigureAwait(false);
+        var result = await RunHelperAsync(prepare ? InterventionId.PrepareMicrosoftUpdates : InterventionId.InstallMicrosoftUpdates, identity, detail, token).ConfigureAwait(false);
         var output = ParseOutput(result.Message);
         var results = new List<UpdateSequenceStepResult>();
         if (prepare)
         {
-            var restoreNotes = output.Where(line => line.Step == "restore-point" && line.Status != "OK").Select(line => line.Message);
+            var restoreNotes = output.Where(line => line.Step == "restore-point" && line.Status is not ("OK" or nameof(RestoreProtocolStatus.DETAIL))).Select(line => line.Message);
             var restoreMessage = _prepared ? WithoutProgressMessages(string.Join("\n", restoreNotes.Prepend($"Point de restauration vérifié (numéro {_restorePointSequenceNumber})."))) : ReadableOutput(result.Message);
-            results.Add(new(new("restore", "Point de restauration", UpdateComponent.Restore), _prepared, false, restoreMessage) { RestorePointVerified = result.HasResponse ? _prepared : null, SafetyBlocked = !_prepared });
+            results.Add(new(new("restore", "Point de restauration", UpdateComponent.Restore), _prepared, false, restoreMessage) { RestorePointVerified = result.HasResponse ? _prepared : null, SafetyBlocked = !_prepared,
+                TechnicalDetails = output.FirstOrDefault(line => line.Step == "restore-point" && line.Status == nameof(RestoreProtocolStatus.DETAIL))?.Message });
         }
         foreach (var step in steps)
         {
@@ -202,6 +217,8 @@ public sealed class WindowsUpdateSequenceBackend(
         return results;
     }
 
+    private enum RestoreProtocolStatus { DETAIL }
+
     private sealed record OutputLine(string Step, string Status, string Message);
     private static IReadOnlyList<OutputLine> ParseOutput(string message) => message.Split('\n', StringSplitOptions.RemoveEmptyEntries)
         .Where(line => line.StartsWith("VIRGIL|", StringComparison.Ordinal))
@@ -211,7 +228,7 @@ public sealed class WindowsUpdateSequenceBackend(
     {
         var lines = ParseOutput(message);
         if (lines.Count == 0) return WithoutProgressMessages(message.Replace("VIRGIL|", "", StringComparison.Ordinal));
-        return WithoutProgressMessages(string.Join("\n", lines.Where(line => line.Step != "restore-point" || line.Status != "OK").Select(line => line.Message)));
+        return WithoutProgressMessages(string.Join("\n", lines.Where(line => line.Step != "restore-point" || line.Status is not ("OK" or nameof(RestoreProtocolStatus.DETAIL))).Select(line => line.Message)));
     }
     private static string WithoutProgressMessages(string message) =>
         string.Join("\n", message.ReplaceLineEndings("\n").Split('\n')
@@ -224,7 +241,8 @@ public sealed class WindowsUpdateSequenceBackend(
         UpdateComponent.WindowsFeatureUpgrade => "windows-feature-upgrade", _ => ""
     };
 
-    private async Task<(bool Success, bool Reboot, string Message, bool HasResponse)> RunHelperAsync(InterventionId action, string identity, CancellationToken cancellationToken)
+    private async Task<(bool Success, bool Reboot, string Message, bool HasResponse)> RunHelperAsync(InterventionId action, string identity,
+        IProgress<string>? detail, CancellationToken cancellationToken)
     {
         var file = await store.CreateAsync(action, cancellationToken, identity, _restoreSessionId, _restorePointSequenceNumber).ConfigureAwait(false);
         var helperFinished = false;
@@ -233,8 +251,32 @@ public sealed class WindowsUpdateSequenceBackend(
             var cancellationRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var registration = cancellationToken.Register(() => cancellationRequested.TrySetResult());
             var launch = launcher.RunElevatedAsync(helperPath(), file.RequestPath, CancellationToken.None);
-            await Task.WhenAny(launch, cancellationRequested.Task).ConfigureAwait(false);
-            if (cancellationToken.IsCancellationRequested) store.RequestCancel(file);
+            string? lastStep = null;
+            while (!launch.IsCompleted)
+            {
+                if (cancellationToken.IsCancellationRequested) store.RequestCancel(file);
+                if (detail is not null)
+                {
+                    try
+                    {
+                        var update = await store.ReadProgressAsync(file, CancellationToken.None).ConfigureAwait(false);
+                        if (!launch.IsCompleted && update is { Step.Length: > 0 } && update.Step != lastStep)
+                        {
+                            lastStep = update.Step;
+                            detail.Report(lastStep);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                        // La progression est facultative. Le résultat du helper reste la source du verdict.
+                    }
+                }
+                using var wait = new CancellationTokenSource();
+                var tick = Task.Delay(500, wait.Token);
+                await Task.WhenAny(launch, tick, cancellationToken.IsCancellationRequested ? tick : cancellationRequested.Task)
+                    .ConfigureAwait(false);
+                wait.Cancel();
+            }
             await launch.ConfigureAwait(false);
             helperFinished = true;
             if (cancellationToken.IsCancellationRequested) store.RequestCancel(file);
