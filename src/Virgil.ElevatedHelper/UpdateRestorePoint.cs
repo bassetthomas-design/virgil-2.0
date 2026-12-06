@@ -47,6 +47,7 @@ internal static class UpdateRestorePoint
         delay ??= Task.Delay;
         Point? existing = null;
         ElevatedCommandResult? readError = null;
+        var invalidPoint = false;
         for (var attempt = 0; attempt <= (creation.ExitCode == 0 ? 3 : 0); attempt++)
         {
             token.ThrowIfCancellationRequested();
@@ -66,7 +67,8 @@ internal static class UpdateRestorePoint
             session = newlyVisible.Where(p => p.Description == description).MaxBy(p => p.SequenceNumber)
                 ?? newlyVisible.MaxBy(p => p.SequenceNumber);
             if (session is not null) return (true, Selected(session), "");
-            existing = after.Where(p => Recent(p, now, 24) && previousNumbers.Contains(p.SequenceNumber)).MaxBy(p => p.CreationTime);
+            existing = after.Where(p => Recent(p, now, 24)).MaxBy(p => p.CreationTime);
+            invalidPoint = after.Any(p => !previousNumbers.Contains(p.SequenceNumber) && !Recent(p, now, 2));
         }
 
         if (readError is { } error) return ReadFailure(error, creation);
@@ -78,6 +80,7 @@ internal static class UpdateRestorePoint
         var detail = Detail($"creation={creation.ExitCode} {creation.StandardError}");
         if (creation.ExitCode != 0)
             return (false, $"Point de restauration non vérifié : création refusée (code {creation.ExitCode}). Activez la protection du système puis réessayez. Installation bloquée.", detail);
+        if (invalidPoint) return (false, Failure, detail);
         return (false, "Point de restauration non vérifié : point créé mais introuvable à la relecture. Installation bloquée.", detail);
     }
 

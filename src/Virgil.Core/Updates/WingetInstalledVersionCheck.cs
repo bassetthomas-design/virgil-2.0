@@ -30,7 +30,7 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
         {
             var separator = lines[index].Trim();
             if (separator.Length < 3 || !separator.All(character => character == '-')) continue;
-            var columns = Regex.Matches(lines[index - 1], @"\S+(?: \S+)*?(?= {2,}|$)");
+            var columns = Regex.Matches(lines[index - 1], @"\S+");
             if (columns.Count < 3) continue;
 
             var idStart = columns[1].Index;

@@ -255,11 +255,18 @@ public sealed class WindowsUpdateSequenceBackend(
                 if (cancellationToken.IsCancellationRequested) store.RequestCancel(file);
                 if (detail is not null)
                 {
-                    var update = await store.ReadProgressAsync(file, CancellationToken.None).ConfigureAwait(false);
-                    if (!launch.IsCompleted && update is { Step.Length: > 0 } && update.Step != lastStep)
+                    try
                     {
-                        lastStep = update.Step;
-                        detail.Report(lastStep);
+                        var update = await store.ReadProgressAsync(file, CancellationToken.None).ConfigureAwait(false);
+                        if (!launch.IsCompleted && update is { Step.Length: > 0 } && update.Step != lastStep)
+                        {
+                            lastStep = update.Step;
+                            detail.Report(lastStep);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                        // La progression est facultative. Le résultat du helper reste la source du verdict.
                     }
                 }
                 using var wait = new CancellationTokenSource();

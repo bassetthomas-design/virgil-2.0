@@ -223,8 +223,11 @@ public sealed class LotC18CoreTests
         Assert.True(CleanupSelectionPolicy.CanSelect(preview));
         var confirmation = new ConfirmationService(TimeProvider.System);
         var plan = confirmation.Issue(CleanupSelectionAction.CreatePreview([preview]), new(ConfirmationLevel.Reinforced, null));
-        await new CleanupExecutionService(new CleanupDisk(), confirmation, () => Now)
-            .ExecuteSelectionAsync([preview], plan, null, TestContextToken);
+        var execution = new CleanupExecutionService(new CleanupDisk(), confirmation, () => Now,
+            personal: new PersonalFolderPolicy(new NoKnownFolders()));
+        var result = await execution.ExecuteSelectionAsync([preview], plan, null, TestContextToken);
+        Assert.False(result.WasRefused, result.RefusalReason);
+        Assert.Equal(1, Assert.Single(result.Steps).DeletedFiles);
         Assert.False(Directory.Exists(disk.Root));
         Assert.Empty(disk.Scan());
     }
@@ -322,8 +325,8 @@ public sealed class LotC18CoreTests
             var output = request.Arguments[0] switch
             {
                 "--version" => "v1.8.0",
-                "list" when version is not null => $"{"Nom",-12}{"ID",-22}{"Version",-12}Source\n" + new string('-', 60)
-                    + $"\n{"Example",-12}{Package,-22}{version,-12}winget",
+                "list" when version is not null => $"{"Nom",-12}{"ID",-22}{"Version",-8}Source\n" + new string('-', 60)
+                    + $"\n{"Example",-12}{Package,-22}{version,-8}winget",
                 _ => ""
             };
             return Task.FromResult(new ProcessRunResult(0, output, ""));
@@ -331,6 +334,11 @@ public sealed class LotC18CoreTests
 
         public Task<ProcessLaunchResult> LaunchAsync(ProcessLaunchRequest request, CancellationToken token) =>
             throw new InvalidOperationException("Lancement inattendu.");
+    }
+
+    private sealed class NoKnownFolders : IKnownFoldersProvider
+    {
+        public IReadOnlyList<KnownFolderPath> GetFolders() => [];
     }
 
     private sealed class RemnantDisk : IDisposable
@@ -348,6 +356,7 @@ public sealed class LotC18CoreTests
                 var file = Path.Combine(Root, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 File.WriteAllText(file, "cache");
+                File.SetLastWriteTimeUtc(file, Now.AddMinutes(-1).UtcDateTime);
             }
         }
 
