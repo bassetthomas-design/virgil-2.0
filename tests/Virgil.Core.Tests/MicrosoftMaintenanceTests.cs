@@ -142,7 +142,12 @@ public sealed class MicrosoftMaintenanceTests
         Assert.Equal(scenario == 1 ? 0 : 1, commands.Creates);
         if (scenario == 3) { Assert.Contains("point existant du", result.Message); Assert.Contains("(Sauvegarde existante) réutilisé", result.Message); }
         if (scenario != 4) Assert.Contains("VIRGIL|restore-point|OK|" + (scenario == 2 ? "13" : "12"), result.Message);
-        else { Assert.Empty(agent.Added); Assert.Empty(agent.Searches); Assert.DoesNotContain(commands.Calls, c => c.Arguments.Last().Contains("Update-MpSignature", StringComparison.Ordinal)); }
+        else
+        {
+            Assert.Empty(agent.Searches);
+            Assert.Empty(agent.Installed);
+            Assert.Contains("VIRGIL|restore-point|FAILED|", result.Message);
+        }
     }
 
     [Theory]
@@ -170,12 +175,16 @@ public sealed class MicrosoftMaintenanceTests
     }
 
     [Fact]
-    public async Task Restore_point_failure_blocks_all_microsoft_steps()
+    public async Task Restore_point_failure_runs_only_defender_and_registration()
     {
         var agent = new Agent([]); var commands = new Commands([]) { Reads = new(["[]", "[]"]), CreateExitCode = 1 };
         var result = await RunAsync(Request(InterventionId.PrepareMicrosoftUpdates, "defender,microsoft-update", null), commands, agent);
-        Assert.False(result.Success); Assert.Empty(agent.Events); Assert.Empty(agent.Added);
-        Assert.All(commands.Calls, c => Assert.DoesNotContain("Update-MpSignature", c.Arguments.Last()));
+        Assert.False(result.Success);
+        Assert.Empty(agent.Searches);
+        Assert.Empty(agent.Installed);
+        Assert.Single(commands.Calls, c => c.Arguments.Last() == "Update-MpSignature -ErrorAction Stop");
+        Assert.Contains("VIRGIL|microsoft-update|OK|", result.Message);
+        Assert.Contains("VIRGIL|restore-point|FAILED|", result.Message);
     }
 
     [Theory]

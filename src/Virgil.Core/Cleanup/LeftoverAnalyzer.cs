@@ -30,9 +30,16 @@ public sealed class LeftoverAnalyzer
                 var uncertain = c.IsUncertain || !snapshot.IsComplete || c.Name.Length < 3;
                 var validRoot = c.Path.Length > 0 && CleanupPathGuard.IsStrictlyUnderRoot(c.Path, c.AllowedRoot);
                 var files = c.Files.Where(f => validRoot && CleanupPathGuard.IsStrictlyUnderRoot(f.Path, c.Path))
-                    .Select(f => new CleanupCandidate(CleanupZoneId.SoftwareLeftovers, f.Path, f.Path, f.SizeBytes, f.LastWriteUtc,
-                        !CleanupSafetyClassifier.IsPersonalExtension(f.Path), CleanupSafetyClassifier.IsPersonalExtension(f.Path) ? "Type personnel ou archive protégé par les gardes existants." : null)
-                    { Group = CleanupGroup.RestesLogiciels, NeedsReview = uncertain }).ToArray();
+                    .Select(f =>
+                    {
+                        var reason = CleanupSafetyClassifier.IsPersonalExtension(f.Path)
+                            ? "Type personnel ou archive protégé par les gardes existants."
+                            : CleanupSafetyClassifier.HasProtectedNameSegment(Path.GetRelativePath(c.Path, f.Path))
+                                ? "Nom personnel ou sensible détecté : fichier conservé par les gardes existantes."
+                                : null;
+                        return new CleanupCandidate(CleanupZoneId.SoftwareLeftovers, f.Path, f.Path, f.SizeBytes, f.LastWriteUtc,
+                            reason is null, reason) { Group = CleanupGroup.RestesLogiciels, NeedsReview = uncertain };
+                    }).ToArray();
                 var zone = new CleanupZoneDefinition(CleanupZoneId.SoftwareLeftovers,
                     $"{c.Name}{(uncertain ? " — Reste possible — à vérifier" : " (désinstallé)")} : {total} octets, {count} fichiers, {keys.Length} clés de registre, dernière utilisation : {last?.ToString("u") ?? "inconnue"}",
                     "Suppression des clés de registre : lot ultérieur (sauvegarde et point de restauration)", c.Path, TimeSpan.Zero,

@@ -169,7 +169,7 @@ public sealed class WindowsUpdateSequenceBackend(
         {
             var restoreNotes = output.Where(line => line.Step == "restore-point" && line.Status != "OK").Select(line => line.Message);
             var restoreMessage = _prepared ? WithoutProgressMessages(string.Join("\n", restoreNotes.Prepend($"Point de restauration vérifié (numéro {_restorePointSequenceNumber})."))) : ReadableOutput(result.Message);
-            results.Add(new(new("restore", "Point de restauration", UpdateComponent.Restore), _prepared, false, restoreMessage) { RestorePointVerified = _prepared, SafetyBlocked = !_prepared });
+            results.Add(new(new("restore", "Point de restauration", UpdateComponent.Restore), _prepared, false, restoreMessage) { RestorePointVerified = result.HasResponse ? _prepared : null, SafetyBlocked = !_prepared });
         }
         foreach (var step in steps)
         {
@@ -189,19 +189,14 @@ public sealed class WindowsUpdateSequenceBackend(
             var lines = output.Where(line => line.Step == Token(step.Component)).ToArray();
             var wasUnavailable = step.Component == UpdateComponent.Store && lines.Any(line => line.Status == "UNAVAILABLE") &&
                 !lines.Any(line => line.Status is "FAILED" or "CANCELLED");
-            var succeeded = lines.Length == 0 ? result.Success : !lines.Any(line => line.Status is "FAILED" or "CANCELLED" or "UNAVAILABLE") && lines.Any(line => line.Status == "OK");
+            var succeeded = lines.Length == 0 ? !prepare && result.Success : !lines.Any(line => line.Status is "FAILED" or "CANCELLED" or "UNAVAILABLE") && lines.Any(line => line.Status == "OK");
             var message = lines.Length == 0
                 ? (output.Count == 0 ? ReadableOutput(result.Message) : string.Join("\n", output.Where(line => line.Step == "maintenance").Select(line => line.Message)))
                 : string.Join("\n", lines.Select(line => line.Message).Distinct(StringComparer.Ordinal));
             message = WithoutProgressMessages(message);
             if (wasUnavailable) message = "Scan Store non disponible sur ce PC (information, best effort).";
             if (string.IsNullOrWhiteSpace(message)) message = succeeded ? "Étape terminée." : "Étape non terminée.";
-            if (prepare && !_prepared)
-            {
-                succeeded = false;
-                message = "Préparation Microsoft bloquée : point de restauration non vérifié.";
-            }
-            results.Add(new(step, succeeded, result.Reboot, message) { RestorePointVerified = prepare ? _prepared : null, SafetyBlocked = prepare && !_prepared ? true : null, WasUnavailable = wasUnavailable,
+            results.Add(new(step, succeeded, result.Reboot, message) { WasUnavailable = wasUnavailable,
                 VerifiedStatus = step.Component == UpdateComponent.Driver ? token.IsCancellationRequested ? "non lancée" : succeeded ? "à jour" : "en erreur" : null });
         }
         return results;
@@ -229,7 +224,7 @@ public sealed class WindowsUpdateSequenceBackend(
         UpdateComponent.WindowsFeatureUpgrade => "windows-feature-upgrade", _ => ""
     };
 
-    private async Task<(bool Success, bool Reboot, string Message)> RunHelperAsync(InterventionId action, string identity, CancellationToken cancellationToken)
+    private async Task<(bool Success, bool Reboot, string Message, bool HasResponse)> RunHelperAsync(InterventionId action, string identity, CancellationToken cancellationToken)
     {
         var file = await store.CreateAsync(action, cancellationToken, identity, _restoreSessionId, _restorePointSequenceNumber).ConfigureAwait(false);
         var helperFinished = false;
@@ -252,7 +247,7 @@ public sealed class WindowsUpdateSequenceBackend(
                 _restorePointSequenceNumber = int.TryParse(number, out var parsed) && parsed > 0 ? parsed : null;
                 _prepared = _restorePointSequenceNumber is not null;
             }
-            return (success, result?.RebootRequired == true, message);
+            return (success, result?.RebootRequired == true, message, result is not null);
         }
         finally { if (helperFinished) store.Cleanup(file); }
     }

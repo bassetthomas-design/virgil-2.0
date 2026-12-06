@@ -24,7 +24,6 @@ public sealed class Alpha12CorbeilleTests
         {
             Assert.True(fixture.Vm.IsValidationOpen);
             Assert.False(fixture.Vm.RequiresCriticalConfirmation);
-            Assert.Empty(fixture.Vm.ExpectedCriticalConfirmation);
             Assert.Equal("Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION ».", fixture.Vm.ValidationWarning);
 
             var xml = XDocument.Load(Path.Combine(TestRepositoryRoot.FindRepositoryRoot(), "src/Virgil.App/Views/CleanupReviewWindow.xaml"));

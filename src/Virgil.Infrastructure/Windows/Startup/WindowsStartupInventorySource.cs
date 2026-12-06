@@ -7,8 +7,16 @@ namespace Virgil.Infrastructure.Windows.Startup;
 /// <summary>Inventaire en lecture seule. Les signatures inconnues ne sont jamais présentées comme valides.</summary>
 public sealed class WindowsStartupInventorySource : IStartupInventorySource
 {
+    private readonly IPackagedStartupReader _packaged;
+
+    public WindowsStartupInventorySource(IPackagedStartupReader? packaged = null)
+    {
+        _packaged = packaged ?? new WindowsPackagedStartupReader(new Virgil.Infrastructure.Processes.ProcessRunner());
+    }
+
     public Task<StartupInventory> ReadAsync(CancellationToken cancellationToken) => Task.Run(() => Read(cancellationToken), cancellationToken);
-    private static StartupInventory Read(CancellationToken token)
+
+    private async Task<StartupInventory> Read(CancellationToken token)
     {
         var items = new List<StartupItem>();
         var warnings = new List<string>();
@@ -34,6 +42,20 @@ public sealed class WindowsStartupInventorySource : IStartupInventorySource
         }
         var tasks = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "Tasks");
         ReadTasks(tasks, items, warnings, token);
+        try
+        {
+            var packaged = await _packaged.ReadAsync(token).ConfigureAwait(false);
+            items.AddRange(packaged.Items);
+            warnings.AddRange(packaged.Warnings);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            warnings.Add("Applis du Microsoft Store au démarrage : lecture impossible.");
+        }
         return new(StartupInventoryMerger.Merge(items), warnings);
     }
     public static StartupInventory ReadRunEntries(IStartupRegistryReader reader, CancellationToken token = default)

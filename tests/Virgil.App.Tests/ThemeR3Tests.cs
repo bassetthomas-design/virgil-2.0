@@ -243,9 +243,7 @@ public sealed class ThemeR3Tests(ITestOutputHelper output)
             "IsEnabled={Binding CanSelect}");
         AssertAttributes(With(review, "StackPanel", "Visibility", "{Binding RequiresCriticalConfirmation, Converter={StaticResource BooleanToVisibilityConverter}}"),
             "Visibility={Binding RequiresCriticalConfirmation, Converter={StaticResource BooleanToVisibilityConverter}}");
-        AssertAttributes(With(review, "TextBox", "AutomationProperties.Name", "Confirmation du dossier personnel"),
-            "AutomationProperties.Name=Confirmation du dossier personnel",
-            "Text={Binding CriticalConfirmationText, UpdateSourceTrigger=PropertyChanged}");
+        Assert.Empty(review.Descendants(Wpf + "TextBox"));
         AssertAttributes(With(document, "Button", "Command", "{Binding RefreshQuarantineCommand}"),
             "Command={Binding RefreshQuarantineCommand}",
             "Content=Actualiser");

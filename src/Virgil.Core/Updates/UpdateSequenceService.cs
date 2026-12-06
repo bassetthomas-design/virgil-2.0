@@ -291,6 +291,20 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
         selected.Any(s => IsElevated(s.Component)), true, Reversibility.Partial, ["Point de restauration"]);
     }
     public static bool IsElevated(UpdateComponent component) => component is UpdateComponent.Windows or UpdateComponent.Driver or UpdateComponent.Defender or UpdateComponent.MicrosoftUpdate or UpdateComponent.Store or UpdateComponent.WindowsFeatureUpgrade;
+    public static bool RequiresRestorePoint(UpdateSequenceStep step, IUpdateSequenceBackend backend) =>
+        step.Component is UpdateComponent.Windows or UpdateComponent.Driver or UpdateComponent.WindowsFeatureUpgrade ||
+        (step.Component == UpdateComponent.Store && backend is not IStoreUpdateBackend);
+
+    private static bool IsRestoreUnproven(IReadOnlyList<UpdateSequenceStepResult> results)
+    {
+        if (results.Any(result => result.RestorePointVerified == false || result.SafetyBlocked == true)) return true;
+        if (results.Any(result => result.Step.Component == UpdateComponent.Restore)) return false;
+
+        // Compatibilité avec les backends qui ne renvoient ni ligne de restauration ni verdict de sécurité.
+        return results.All(result => result.RestorePointVerified is null && result.SafetyBlocked is null) &&
+            results.Any(result => !result.Succeeded);
+    }
+
     public static bool IsSafetyBlocked(UpdateSequenceStepResult result)
     {
         if (result.Succeeded || result.WasUnavailable) return false;
@@ -314,6 +328,7 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
         var results = new List<UpdateSequenceStepResult>();
         var handled = new HashSet<(UpdateComponent Component, string Id)>();
         var microsoftBlocked = false;
+        var restoreFailed = false;
         var steamStep = snapshot.FirstOrDefault(s => s.Component == UpdateComponent.Launcher && s.Id == "Steam" && s.SteamSession?.IsOpen == true);
         IReadOnlyList<SteamGameState> steamGames = [];
         string? steamReadError = null;
@@ -352,8 +367,9 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                         : [new(new("restore", "Point de restauration", UpdateComponent.Restore), false, false, "Installation bloquée : préparation non vérifiée.") { SafetyBlocked = true }];
                 }
                 results.AddRange(protectedResults);
-                microsoftBlocked = protectedResults.Any(r => r.RestorePointVerified == false) ||
-                    (protectedResults.All(r => r.RestorePointVerified is null) && protectedResults.Any(r => !r.Succeeded));
+                microsoftBlocked = IsRestoreUnproven(protectedResults);
+                restoreFailed = protectedResults.Any(result => result.Step.Component == UpdateComponent.Restore &&
+                    result.RestorePointVerified == false);
             }
         }
         var bulkBackend = !single && !microsoftBlocked && snapshot.Any(s => s.Component == UpdateComponent.Winget)
@@ -373,9 +389,12 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                     .ConfigureAwait(false);
                 if (cancellationToken.IsCancellationRequested) break;
             }
-            if (microsoftBlocked && IsElevated(step.Component))
+            if (microsoftBlocked && RequiresRestorePoint(step, backend))
             {
-                results.Add(new(step, false, false, "Installation Microsoft bloquée : point de restauration non vérifié.") { SafetyBlocked = true });
+                var reason = restoreFailed
+                    ? "Non installée : point de restauration non vérifié."
+                    : "Non installée : préparation administrateur non vérifiée (autorisation refusée ou assistant sans résultat).";
+                results.Add(new(step, false, false, reason) { SafetyBlocked = true });
                 handled.Add((step.Component, step.Id));
                 continue;
             }
@@ -473,7 +492,7 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 }
                 else if (step.Component == UpdateComponent.Store && backend is IStoreUpdateBackend storeBackend)
                 {
-                    // Même plan et même préparation protégée ; arrêt entre deux applications.
+                    // Même plan ; arrêt entre deux applications.
                     results.Add(await storeBackend.StoreUpdates.ExecuteAsync(step, cancellationToken).ConfigureAwait(false));
                     handled.Add((step.Component, step.Id));
                 }

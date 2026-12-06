@@ -14,7 +14,6 @@ namespace Virgil.Tests;
 [Trait("Category", "Windows")]
 public sealed class LotCorbeilleSelectionTests
 {
-    private const string CriticalText = "JE COMPRENDS ET JE CONFIRME : cleanup.selection : (aucune cible)";
     private const string Help = "La sélection globale et par catégorie exclut les dossiers personnels, les Téléchargements, Windows.old et les lignes non exécutables. « Tout sélectionner » inclut aussi la Corbeille quand elle contient des éléments : son vidage est définitif et demande la confirmation renforcée.";
     private static CleanupZonePreview Cache => CleanupSelectionTests.Preview(CleanupClassification.Cleanable);
 
@@ -61,9 +60,7 @@ public sealed class LotCorbeilleSelectionTests
     [Theory]
     [InlineData("annuler")]
     [InlineData("passer")]
-    [InlineData("vide")]
-    [InlineData("faux")]
-    [InlineData("exact")]
+    [InlineData("oui")]
     public async Task Select_all_requires_click_before_executing_recycle_bin(string decision)
     {
         var f = Fixture(Cache, Recycle(3, 1024, []));
@@ -75,23 +72,20 @@ public sealed class LotCorbeilleSelectionTests
             Assert.True(f.Vm.IsValidationOpen);
             Assert.Equal("Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION ».", f.Vm.ValidationWarning);
             Assert.False(f.Vm.RequiresCriticalConfirmation);
-            Assert.Empty(f.Vm.ExpectedCriticalConfirmation);
             Assert.Empty(f.Actions.Order);
             switch (decision)
             {
                 case "annuler": f.Vm.CancelDecisionCommand.Execute(null); break;
                 case "passer": f.Vm.SkipDecisionCommand.Execute(null); break;
                 default:
-                    f.Vm.CriticalConfirmationText = decision == "exact" ? CriticalText : decision == "faux" ? "oui" : "";
                     f.Vm.ExecuteDecisionCommand.Execute(null);
                     break;
             }
             await pending.WaitAsync(TimeSpan.FromSeconds(10));
             var expected = decision switch
             {
-                "exact" => new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" },
+                "oui" => new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" },
                 "passer" => new[] { "Skip:RecycleBin", "Skip:UserTemporaryFiles" },
-                "vide" or "faux" => new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" },
                 _ => new[] { "Cancel:RecycleBin", "Cancel:UserTemporaryFiles" }
             };
             Assert.Equal(expected, f.Actions.Order);

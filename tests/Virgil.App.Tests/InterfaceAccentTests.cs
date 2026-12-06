@@ -53,6 +53,70 @@ public sealed class InterfaceAccentTests
           Check 'AudioEndpoint' ($endpoints.Count -gt 0) "$($endpoints.Count) point(s) de sortie audio disponible(s) ; sortie par défaut à vérifier dans Windows"
         } catch { 'VIRGIL|AudioEndpoint|UNKNOWN|Points de sortie audio indisponibles' }
         """, "Exact PowerShell Services command: $detail is a technical variable; displayed messages already accented. Any script change invalidates this exemption."),
+        ("Virgil.Infrastructure/Windows/Startup/WindowsPackagedStartupReader.cs", """
+        [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+        $ErrorActionPreference='Stop'
+        Add-Type -TypeDefinition @'
+        using System;
+        using System.Text;
+        using System.Runtime.InteropServices;
+        public static class VirgilStartupResource {
+          [DllImport("shlwapi.dll", CharSet=CharSet.Unicode)]
+          static extern int SHLoadIndirectString(string source, StringBuilder output, uint length, IntPtr reserved);
+          public static string Resolve(string value, string fullName, string name) {
+            if (String.IsNullOrWhiteSpace(value) || !value.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)) return value;
+            string resource=value.Substring(12);
+            string[] candidates={ value, "ms-resource://"+name+"/resources/"+resource.TrimStart('/'), "ms-resource://"+name+"/"+resource.TrimStart('/') };
+            foreach(var candidate in candidates) {
+              var result=new StringBuilder(4096);
+              if(SHLoadIndirectString("@{"+fullName+"?"+candidate+"}",result,4096,IntPtr.Zero)==0 && result.Length>0) return result.ToString();
+            }
+            return null;
+          }
+        }
+        '@
+
+        $errors=0
+        $rows=@(foreach($p in Get-AppxPackage) {
+          if($p.IsResourcePackage){continue}
+          try {
+            $manifest=Get-AppxPackageManifest -Package $p.PackageFullName
+            $properties=$manifest.Package.Properties
+            $name=[VirgilStartupResource]::Resolve([string]$properties.DisplayName,$p.PackageFullName,$p.Name)
+            $publisher=[VirgilStartupResource]::Resolve([string]$properties.PublisherDisplayName,$p.PackageFullName,$p.Name)
+            $extensions=$manifest.SelectNodes("//*[local-name()='Extension' and @Category='windows.startupTask']")
+            foreach($extension in $extensions) {
+              $executable=$extension.GetAttribute('Executable')
+              if(!$executable){
+                $application=$extension.SelectSingleNode("ancestor::*[local-name()='Application'][1]")
+                if($application){$executable=$application.GetAttribute('Executable')}
+              }
+              $path=if($executable -and $p.InstallLocation){Join-Path $p.InstallLocation $executable}
+              foreach($task in $extension.SelectNodes("*[local-name()='StartupTask']")) {
+                $taskId=$task.GetAttribute('TaskId')
+                if(!$taskId){continue}
+                $displayName=$name
+                if(!$displayName){
+                  $displayName=[VirgilStartupResource]::Resolve($task.GetAttribute('DisplayName'),$p.PackageFullName,$p.Name)
+                }
+                if(!$displayName){$displayName=$p.Name}
+                $enabled=$null
+                $manifestEnabled=$false
+                if([bool]::TryParse($task.GetAttribute('Enabled'),[ref]$manifestEnabled)){$enabled=$manifestEnabled}
+                $state=$null
+                $key="HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($p.PackageFamilyName)\$taskId"
+                if(Test-Path -LiteralPath $key){
+                  $candidate=(Get-Item -LiteralPath $key).GetValue('State')
+                  if($candidate -is [int]){$state=$candidate}
+                }
+                [pscustomobject]@{Name=$displayName; Publisher=$publisher; TaskId=$taskId; Enabled=$enabled; Path=$path; State=$state}
+              }
+            }
+          } catch { $errors++ }
+        })
+        $items=[pscustomobject]@{Items=$rows; Errors=$errors}
+        ConvertTo-Json -InputObject $items -Depth 3 -Compress
+        """, "Exact read-only PowerShell startup inventory script; Executable is a manifest attribute and $executable is a technical variable."),
         ("Virgil.Core/Applications/ApplicationActionPreviewFactory.cs", "Executable", "Exact ConfirmedPlan parameter key, hashed and serialized; never a displayed word."),
         ("Virgil.Core/Updates/UpdateActionPreviewFactory.cs", "Executable", "Exact ConfirmedPlan parameter key, hashed and serialized; never a displayed word."),
         ("Virgil.Core/Applications/ApplicationUninstallCommandValidator.cs", "executable", "Exact named regex capture group, referenced by Groups; technical identifier."),

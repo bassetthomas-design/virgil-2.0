@@ -8,13 +8,11 @@ namespace Virgil.Tests;
 [Trait("Category", "Windows")]
 public sealed class Alpha11NettoyageTests
 {
-    [Theory]
-    [InlineData("")]
-    [InlineData("oui")]
-    public async Task Corbeille_et_zone_temporaire_executees_sans_phrase(string phrase)
+    [Fact]
+    public async Task Corbeille_et_zone_temporaire_executees_sans_phrase()
     {
         var f = CreateFixture(DateTimeOffset.UtcNow);
-        await ConfirmSelection(f, phrase);
+        await ConfirmSelection(f);
         Assert.Equal(new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" }, f.Actions.Order);
         Assert.Equal(1, f.Confirmation.Calls);
         Assert.Contains("Nettoyage terminé.", f.Vm.StatusText);
@@ -23,15 +21,11 @@ public sealed class Alpha11NettoyageTests
     }
 
     [Fact]
-    public async Task Le_texte_saisi_est_sans_effet_sur_la_selection_corbeille()
+    public void La_fenetre_de_confirmation_ne_contient_aucun_champ_de_saisie()
     {
-        var exact = CreateFixture(DateTimeOffset.UtcNow);
-        await ConfirmSelection(exact, null);
-        Assert.Equal(new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" }, exact.Actions.Order);
-
-        var refused = CreateFixture(DateTimeOffset.UtcNow);
-        await ConfirmSelection(refused, "");
-        Assert.Equal(new[] { "Execute:RecycleBin", "Execute:UserTemporaryFiles" }, refused.Actions.Order);
+        var review = XDocument.Load(Path.Combine(TestRepositoryRoot.FindRepositoryRoot(), "src/Virgil.App/Views/CleanupReviewWindow.xaml"));
+        XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        Assert.Empty(review.Descendants(p + "TextBox"));
     }
 
     [Fact]
@@ -56,7 +50,7 @@ public sealed class Alpha11NettoyageTests
         }
     }
 
-    private static async Task ConfirmSelection(CleanupViewModelTests.Fixture f, string? phrase)
+    private static async Task ConfirmSelection(CleanupViewModelTests.Fixture f)
     {
         var xml = XDocument.Load(Path.Combine(TestRepositoryRoot.FindRepositoryRoot(), "src/Virgil.App/Views/CleanupView.xaml"));
         var review = XDocument.Load(Path.Combine(TestRepositoryRoot.FindRepositoryRoot(), "src/Virgil.App/Views/CleanupReviewWindow.xaml"));
@@ -73,7 +67,6 @@ public sealed class Alpha11NettoyageTests
         {
             Assert.True(f.Vm.IsValidationOpen);
             Assert.Equal("CONFIRMER LA SÉLECTION", f.Vm.ExecuteZoneLabel);
-            f.Vm.CriticalConfirmationText = phrase ?? f.Vm.ExpectedCriticalConfirmation;
             f.Vm.ExecuteDecisionCommand.Execute(null);
         }
         finally

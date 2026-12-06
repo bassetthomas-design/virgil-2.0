@@ -161,6 +161,9 @@ public sealed class CleanupSafetyClassifier
         return true;
     }
 
+    public static bool HasProtectedNameSegment(string relativePath) =>
+        ProtectedNameFragments.Any(fragment => ContainsPathSegment(Normalize(relativePath), fragment));
+
     public static bool IsPersonalExtension(string path)
     {
         var extension = Path.GetExtension(path);

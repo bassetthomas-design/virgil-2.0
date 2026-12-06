@@ -60,15 +60,24 @@ public static class UpdateMaintenanceRunner
         if (request.ActionId != InterventionId.UpdateDefenderSignatures)
         {
             var restore = await UpdateRestorePoint.EnsureAsync(request, commands, cancellationToken, progress, timeProvider ?? TimeProvider.System).ConfigureAwait(false);
-            if (!restore.Success) return (false, false, restore.Output);
-            output.Add(restore.Output);
-            if (legacy)
+            if (!restore.Success)
             {
-                const string reusedPrefix = "VIRGIL|restore-point|INFO|";
-                var reused = restore.Output.Split('\n').FirstOrDefault(line => line.StartsWith(reusedPrefix, StringComparison.Ordinal));
-                if (reused is not null) reusedPoint = reused[reusedPrefix.Length..];
+                if (request.ActionId != InterventionId.PrepareMicrosoftUpdates)
+                    return (false, false, restore.Output);
+                success = false;
+                Report("restore-point", "FAILED", restore.Output);
             }
-            progress?.Report(new() { Step = "Point de restauration vérifié" });
+            else
+            {
+                output.Add(restore.Output);
+                if (legacy)
+                {
+                    const string reusedPrefix = "VIRGIL|restore-point|INFO|";
+                    var reused = restore.Output.Split('\n').FirstOrDefault(line => line.StartsWith(reusedPrefix, StringComparison.Ordinal));
+                    if (reused is not null) reusedPoint = reused[reusedPrefix.Length..];
+                }
+                progress?.Report(new() { Step = "Point de restauration vérifié" });
+            }
             cancellationToken.ThrowIfCancellationRequested();
         }
         if (request.ActionId == InterventionId.UpdateDefenderSignatures || request.ActionId == InterventionId.PrepareMicrosoftUpdates && Has("defender"))

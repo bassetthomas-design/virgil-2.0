@@ -13,7 +13,7 @@ namespace Virgil.Tests;
 public sealed class CleanupViewModelTests
 {
     [Fact]
-    public async Task PersonalSelectionRequiresIndividualChoiceAndTypedCriticalConsent()
+    public async Task PersonalSelectionRequiresIndividualChoiceAndExplicitYes()
     {
         var f = new Fixture();
         var preview = Preview();
@@ -29,18 +29,16 @@ public sealed class CleanupViewModelTests
         Assert.Equal("Concernés : 1 élément(s) personnel(s) (UserTemporaryFiles).", f.Vm.ValidationNatureSummary);
         Assert.Contains("dossier personnel", f.Vm.ValidationTitle);
         Assert.Contains("Dossier personnel", f.Vm.ValidationWarning);
-        Assert.NotEmpty(f.Vm.ExpectedCriticalConfirmation);
-        f.Vm.ExecuteDecisionCommand.Execute(null);
+        f.Vm.CancelDecisionCommand.Execute(null);
         await pending;
         Assert.Equal(new[] { "Cancel:UserTemporaryFiles" }, f.Actions.Order);
         f.Vm.CloseReportCommand.Execute(null);
         f.Actions.Order.Clear();
         pending = f.Run();
-        f.Vm.CriticalConfirmationText = f.Vm.ExpectedCriticalConfirmation;
         f.Vm.ExecuteDecisionCommand.Execute(null);
         await pending;
         Assert.Equal(new[] { "Execute:UserTemporaryFiles" }, f.Actions.Order);
-        Assert.Equal(2, f.Confirmation.Calls);
+        Assert.Equal(1, f.Confirmation.Calls);
     }
 
     [Fact]

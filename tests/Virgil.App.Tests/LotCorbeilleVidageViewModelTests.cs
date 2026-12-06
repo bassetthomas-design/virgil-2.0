@@ -41,7 +41,6 @@ public sealed class LotCorbeilleVidageViewModelTests
         var pending = f.Run();
         try
         {
-            f.Vm.CriticalConfirmationText = f.Vm.ExpectedCriticalConfirmation;
             f.Vm.ExecuteDecisionCommand.Execute(null);
             await pending.WaitAsync(TimeSpan.FromSeconds(10));
         }
