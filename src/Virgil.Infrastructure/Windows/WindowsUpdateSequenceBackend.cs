@@ -13,7 +13,8 @@ public sealed class WindowsUpdateSequenceBackend(
     Func<string> helperPath,
     WingetAvailabilityService? wingetAvailability = null,
     IStoreUpdateClient? storeClient = null,
-    IDriverFinalPassBackend? finalInventory = null) : IUpdateSequenceBackend, IStoreUpdateBackend, IOutsideWingetBackend, ISteamUpdateBackend, IDriverSequenceBackend, IDriverFinalPassBackend
+    IDriverFinalPassBackend? finalInventory = null,
+    WingetInstalledVersionCheck? versionCheck = null) : IUpdateSequenceBackend, IStoreUpdateBackend, IOutsideWingetBackend, ISteamUpdateBackend, IDriverSequenceBackend, IDriverFinalPassBackend
 {
     private IReadOnlyList<DriverUpdateOutcome> _knownDriverUpdates = [];
     public IReadOnlyList<DriverUpdateOutcome> KnownDriverUpdates => _knownDriverUpdates;
@@ -116,7 +117,7 @@ public sealed class WindowsUpdateSequenceBackend(
                 _sourceUpdated = true;
             }
             cancellationToken.ThrowIfCancellationRequested();
-            var args = step.Component == UpdateComponent.WingetFinal ? BuildFinalArguments(capabilities).ToList() : WingetUpdateExecutionService.BuildUpgradeArguments(app!.Id, capabilities).ToList();
+            var args = step.Component == UpdateComponent.WingetFinal ? BuildFinalArguments(capabilities).ToList() : WingetUpdateExecutionService.BuildUpgradeArguments(app!.Id, capabilities, app.SourceName).ToList();
             if (step.Component == UpdateComponent.Winget) args.AddRange(["--version", app!.AvailableVersion]);
             if (step.Component == UpdateComponent.WingetFinal && !capabilities.SupportsIncludePinned) notes.Add("Version ancienne du gestionnaire d’applications : option --include-pinned retirée.");
             var result = await runner.RunAsync(new(detection.ExecutablePath, args, TimeSpan.FromMinutes(20)), CancellationToken.None).ConfigureAwait(false);
@@ -124,7 +125,16 @@ public sealed class WindowsUpdateSequenceBackend(
             var completed = !result.TimedOut && !result.Cancelled && result.LaunchError is null;
             var current = completed && step.Component == UpdateComponent.Winget && alreadyCurrent;
             var success = completed && (result.ExitCode == 0 || current);
-            if (success && !current) message = "Application mise à jour.";
+            if (success && !current)
+            {
+                message = "Application mise à jour.";
+                if (step.Component == UpdateComponent.Winget && versionCheck is not null)
+                {
+                    var verification = await versionCheck.CheckAsync(detection.ExecutablePath, app!, capabilities, cancellationToken).ConfigureAwait(false);
+                    success = verification.Confirmed;
+                    if (!success) message = verification.FailureMessage(app!.AvailableVersion);
+                }
+            }
             else if (!completed) message = "Exécution WinGet interrompue ou impossible.";
             else if (alreadyCurrent && !current) message = $"Mise à jour non terminée (code WinGet {result.ExitCode}).";
             return new(step, success, result.ExitCode == 3010, string.Join("\n", notes.Append(message)))

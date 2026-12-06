@@ -225,7 +225,7 @@ public sealed class WingetUpdateScanService : IUpdateScanService
             CommandPreview = new UpdateCommandPreview
             {
                 ExecutablePath = winget.ExecutablePath ?? "winget.exe",
-                Arguments = WingetUpdateExecutionService.BuildUpgradeArguments(item.Id, capabilities)
+                Arguments = WingetUpdateExecutionService.BuildUpgradeArguments(item.Id, capabilities, item.SourceName)
             },
             Message = item.IsIdTruncated ? "Identifiant tronqué : cible exacte non résolue, mise à jour indisponible." : item.IsInstalledVersionUnknown ? "Version installée inconnue." : item.Message,
             RiskLevel = item.IsIdTruncated ? UpdateRiskLevel.CriticalInformationOnly : risk.Level,

@@ -128,6 +128,8 @@ public sealed record UpdateItem
 
     public UpdateSource Source { get; init; }
 
+    public string SourceName { get; init; } = string.Empty;
+
     public string Scope { get; init; } = "Inconnu";
 
     public UpdateRiskLevel RiskLevel { get; init; } = UpdateRiskLevel.ValidationRequired;
