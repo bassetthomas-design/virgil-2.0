@@ -169,7 +169,8 @@ public partial class UpdatesViewModel
             var stepCount = _confirmedSequenceSteps.Count(step => !step.IsInformational);
             SequenceStepText = $"Étape {stepCount}/{stepCount} — Contrôle final des sources…";
             StatusText = SequenceStepText;
-            Operation.Report(new Virgil.Core.Operations.OperationProgress(SequenceStepText, stepCount, stepCount));
+            if (!result.WasCancelled)
+                Operation.Report(new Virgil.Core.Operations.OperationProgress(SequenceStepText, stepCount, stepCount));
             Operation.Commentary = "Contrôle final des sources en lecture seule…";
             var verification = await ReadFinalVerificationsAsync(result);
             var checks = verification.Sources;

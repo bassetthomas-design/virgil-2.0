@@ -266,8 +266,9 @@ public sealed class LotC18CoreTests
         if (!wired) return new(runner, null!, null!, () => "", availability);
         var verifier = Assert.IsAssignableFrom<Type>(typeof(WingetUpdateExecutionService).Assembly
             .GetType("Virgil.Core.Updates.WingetInstalledVersionCheck"));
+        Func<ProcessRunRequest, CancellationToken, Task<ProcessRunResult>> readList = runner.RunAsync;
         return Assert.IsType<WindowsUpdateSequenceBackend>(Activator.CreateInstance(typeof(WindowsUpdateSequenceBackend),
-            runner, null, null, (Func<string>)(() => ""), availability, null, null, Activator.CreateInstance(verifier, runner)));
+            runner, null, null, (Func<string>)(() => ""), availability, null, null, Activator.CreateInstance(verifier, readList)));
     }
 
     private sealed class AdvancingClock : TimeProvider

@@ -110,7 +110,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IProcessRunner>()));
         services.AddTransient<WingetClientModuleService>(sp => new WingetClientModuleService(
             sp.GetRequiredService<IWingetClientModuleInstaller>(), sp.GetRequiredService<IConfirmedPlanGate>()));
-        services.AddTransient<WingetInstalledVersionCheck>();
+        services.AddTransient<WingetInstalledVersionCheck>(sp =>
+            new WingetInstalledVersionCheck(sp.GetRequiredService<IProcessRunner>().RunAsync));
         services.AddTransient<IUpdateSequenceBackend>(sp => new Virgil.Infrastructure.Windows.WindowsUpdateSequenceBackend(
             sp.GetRequiredService<IProcessRunner>(), sp.GetRequiredService<ElevatedHelperRequestStore>(),
             sp.GetRequiredService<IElevatedProcessLauncher>(), () => Path.Combine(AppContext.BaseDirectory, "Virgil.ElevatedHelper.exe"),

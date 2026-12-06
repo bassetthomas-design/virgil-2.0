@@ -11,7 +11,12 @@ public sealed class WindowsStartupInventorySource : IStartupInventorySource
     private readonly IPackagedStartupReader _packaged;
     private readonly IScheduledTaskReader _scheduled;
 
-    public WindowsStartupInventorySource(IPackagedStartupReader? packaged = null, IScheduledTaskReader? scheduled = null)
+    public WindowsStartupInventorySource(IPackagedStartupReader? packaged = null)
+        : this(packaged, null)
+    {
+    }
+
+    public WindowsStartupInventorySource(IPackagedStartupReader? packaged, IScheduledTaskReader? scheduled)
     {
         var runner = new ProcessRunner();
         _packaged = packaged ?? new WindowsPackagedStartupReader(runner);

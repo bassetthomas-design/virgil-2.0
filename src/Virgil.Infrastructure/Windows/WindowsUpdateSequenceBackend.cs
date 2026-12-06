@@ -181,10 +181,10 @@ public sealed class WindowsUpdateSequenceBackend(
         var results = new List<UpdateSequenceStepResult>();
         if (prepare)
         {
-            var restoreNotes = output.Where(line => line.Step == "restore-point" && line.Status is not ("OK" or "DETAIL")).Select(line => line.Message);
+            var restoreNotes = output.Where(line => line.Step == "restore-point" && line.Status is not ("OK" or nameof(RestoreProtocolStatus.DETAIL))).Select(line => line.Message);
             var restoreMessage = _prepared ? WithoutProgressMessages(string.Join("\n", restoreNotes.Prepend($"Point de restauration vérifié (numéro {_restorePointSequenceNumber})."))) : ReadableOutput(result.Message);
             results.Add(new(new("restore", "Point de restauration", UpdateComponent.Restore), _prepared, false, restoreMessage) { RestorePointVerified = result.HasResponse ? _prepared : null, SafetyBlocked = !_prepared,
-                TechnicalDetails = output.FirstOrDefault(line => line.Step == "restore-point" && line.Status == "DETAIL")?.Message });
+                TechnicalDetails = output.FirstOrDefault(line => line.Step == "restore-point" && line.Status == nameof(RestoreProtocolStatus.DETAIL))?.Message });
         }
         foreach (var step in steps)
         {
@@ -217,6 +217,8 @@ public sealed class WindowsUpdateSequenceBackend(
         return results;
     }
 
+    private enum RestoreProtocolStatus { DETAIL }
+
     private sealed record OutputLine(string Step, string Status, string Message);
     private static IReadOnlyList<OutputLine> ParseOutput(string message) => message.Split('\n', StringSplitOptions.RemoveEmptyEntries)
         .Where(line => line.StartsWith("VIRGIL|", StringComparison.Ordinal))
@@ -226,7 +228,7 @@ public sealed class WindowsUpdateSequenceBackend(
     {
         var lines = ParseOutput(message);
         if (lines.Count == 0) return WithoutProgressMessages(message.Replace("VIRGIL|", "", StringComparison.Ordinal));
-        return WithoutProgressMessages(string.Join("\n", lines.Where(line => line.Step != "restore-point" || line.Status is not ("OK" or "DETAIL")).Select(line => line.Message)));
+        return WithoutProgressMessages(string.Join("\n", lines.Where(line => line.Step != "restore-point" || line.Status is not ("OK" or nameof(RestoreProtocolStatus.DETAIL))).Select(line => line.Message)));
     }
     private static string WithoutProgressMessages(string message) =>
         string.Join("\n", message.ReplaceLineEndings("\n").Split('\n')

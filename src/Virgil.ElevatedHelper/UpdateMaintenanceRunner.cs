@@ -7,6 +7,8 @@ namespace Virgil.ElevatedHelper;
 /// <summary>Only fixed maintenance operations; no caller-supplied command or script.</summary>
 public static class UpdateMaintenanceRunner
 {
+    private enum RestoreProtocolStatus { DETAIL }
+
     internal const string MicrosoftUpdateServiceId = "7971f918-a847-4430-9279-4a52d1efe18d";
     internal const string FeatureCategoryId = "3689bdc8-b205-4af4-8d4a-a63924c5e9d5";
     internal const string StoreScript = "Get-CimInstance -Namespace root\\cimv2\\mdm\\dmmap -ClassName MDM_EnterpriseModernAppManagement_AppManagement01 -ErrorAction Stop | Invoke-CimMethod -MethodName UpdateScanMethod -ErrorAction Stop";
@@ -51,7 +53,7 @@ public static class UpdateMaintenanceRunner
         {
             if (legacy && status != "INFO") finalMessage = message;
             output.Add("VIRGIL|" + step + "|" + status + "|" + message);
-            if (status != "DETAIL") ReportProgress(message);
+            if (status != nameof(RestoreProtocolStatus.DETAIL)) ReportProgress(message);
         }
         void ReportProgress(string message) => progress?.Report(new() { Step = message });
         var driverIdentity = request.ActionId == InterventionId.InstallMicrosoftUpdates && request.UpdateIdentity.StartsWith("driver:", StringComparison.Ordinal)
@@ -67,7 +69,7 @@ public static class UpdateMaintenanceRunner
                     return (false, false, restore.Output);
                 success = false;
                 Report("restore-point", "FAILED", restore.Output);
-                if (restore.Detail.Length > 0) Report("restore-point", "DETAIL", restore.Detail);
+                if (restore.Detail.Length > 0) Report("restore-point", nameof(RestoreProtocolStatus.DETAIL), restore.Detail);
             }
             else
             {

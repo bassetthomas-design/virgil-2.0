@@ -28,7 +28,7 @@ internal static class UpdateRestorePoint
         token.ThrowIfCancellationRequested();
         var initial = await ReadAsync(commands).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        if (initial.Points is not { } points) return ReadFailure(initial.Result, null);
+        if (initial.Points is not { } points) return ReadFailure(initial.Command, null);
 
         var now = timeProvider.GetUtcNow();
         if (request.ActionId == InterventionId.InstallMicrosoftUpdates)
@@ -57,7 +57,7 @@ internal static class UpdateRestorePoint
             token.ThrowIfCancellationRequested();
             if (read.Points is not { } after)
             {
-                readError = read.Result;
+                readError = read.Command;
                 continue;
             }
 
@@ -77,7 +77,7 @@ internal static class UpdateRestorePoint
                 existing.CreationTime.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("fr-FR")) +
                 " (" + Safe(existing.Description) + ") réutilisé", "");
 
-        var detail = Detail($"creation={creation.ExitCode} {creation.StandardError}");
+        var detail = Detail($"{nameof(creation)}={creation.ExitCode} {creation.StandardError}");
         if (creation.ExitCode != 0)
             return (false, $"Point de restauration non vérifié : création refusée (code {creation.ExitCode}). Activez la protection du système puis réessayez. Installation bloquée.", detail);
         if (invalidPoint) return (false, Failure, detail);
@@ -90,7 +90,7 @@ internal static class UpdateRestorePoint
     private static (bool Success, string Output, string Detail) ReadFailure(ElevatedCommandResult read, ElevatedCommandResult? creation) =>
         (false, $"Point de restauration non vérifié : lecture impossible (code {read.ExitCode}). Installation bloquée.",
             Detail($"lecture={read.ExitCode} {read.StandardError}" +
-                (creation is null ? "" : $" creation={creation.ExitCode} {creation.StandardError}")));
+                (creation is null ? "" : $" {nameof(creation)}={creation.ExitCode} {creation.StandardError}")));
 
     private static string Detail(string value)
     {
@@ -102,7 +102,7 @@ internal static class UpdateRestorePoint
     private static string Selected(Point point) => "VIRGIL|restore-point|OK|" + point.SequenceNumber.ToString(CultureInfo.InvariantCulture);
     private const string Failure = "Point de restauration non vérifié. Activez la protection du système puis réessayez. Installation bloquée.";
 
-    private static async Task<(Point[]? Points, ElevatedCommandResult Result)> ReadAsync(IElevatedCommandRunner commands)
+    private static async Task<(Point[]? Points, ElevatedCommandResult Command)> ReadAsync(IElevatedCommandRunner commands)
     {
         var result = await commands.RunAsync(PowerShell(ReadScript)).ConfigureAwait(false);
         if (result.ExitCode != 0) return (null, result);

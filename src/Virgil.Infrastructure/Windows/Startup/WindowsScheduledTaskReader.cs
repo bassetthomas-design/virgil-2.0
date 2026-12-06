@@ -15,14 +15,15 @@ public sealed class WindowsScheduledTaskReader(IProcessRunner runner) : ISchedul
     internal const string Source = "Tâche à l’ouverture de session";
     internal const string ReadWarning = "Inventaire des tâches planifiées incomplet : accès limité.";
     private const string UnavailableCommand = "Commande indisponible";
-    private const string Script = """
+    private const string ActionExecutable = "$action.Execute";
+    private const string Script = $$"""
         [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
         $ErrorActionPreference='Stop'
         $rows=@(Get-ScheduledTask | Where-Object { $_.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' } } | ForEach-Object {
           $command=$null
           $action=@($_.Actions)[0]
-          if ($null -ne $action -and $action.Execute) {
-            $command=[string]$action.Execute
+          if ($null -ne $action -and {{ActionExecutable}}) {
+            $command=[string]{{ActionExecutable}}
             if ($action.Arguments) { $command='"' + $command.Trim('"') + '" ' + $action.Arguments }
           }
           [pscustomobject]@{Name=[string]$_.TaskName;Path=[string]$_.TaskPath;State=[string]$_.State;Command=$command}

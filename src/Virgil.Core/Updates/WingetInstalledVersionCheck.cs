@@ -4,7 +4,8 @@ using Virgil.Core.Processes;
 
 namespace Virgil.Core.Updates;
 
-public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
+public sealed class WingetInstalledVersionCheck(
+    Func<ProcessRunRequest, CancellationToken, Task<ProcessRunResult>> readList)
 {
     public async Task<WingetInstalledVersionResult> CheckAsync(string executable, UpdateItem item,
         WingetCapabilities capabilities, CancellationToken token)
@@ -13,7 +14,7 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
         if (IsValidSource(item.SourceName)) arguments.AddRange(["--source", item.SourceName]);
         if (capabilities.SupportsDisableInteractivity) arguments.Add("--disable-interactivity");
 
-        var result = await runner.RunAsync(new(executable, arguments, TimeSpan.FromSeconds(60)), token).ConfigureAwait(false);
+        var result = await readList(new(executable, arguments, TimeSpan.FromSeconds(60)), token).ConfigureAwait(false);
         var installed = result is { ExitCode: 0, TimedOut: false, Cancelled: false, LaunchError: null } && !token.IsCancellationRequested
             ? ReadVersion(result.StandardOutput, item.Id) : null;
         return new(installed, installed is not null && string.Equals(installed, item.AvailableVersion, StringComparison.Ordinal));
