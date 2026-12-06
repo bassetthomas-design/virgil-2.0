@@ -117,7 +117,7 @@ public sealed class CleanupScanTransitionTests
     [Theory]
     [InlineData(CleanupZoneId.OldDownloads)] [InlineData(CleanupZoneId.RecycleBin)]
     [InlineData(CleanupZoneId.SoftwareLeftovers)]
-    public async Task Individual_personal_choice_requires_existing_typed_critical_consent(CleanupZoneId id)
+    public async Task Individual_personal_choice_requires_explicit_yes(CleanupZoneId id)
     {
         var fixture = new CleanupViewModelTests.Fixture();
         var preview = CleanupLotAReproductionTests.CaptureDownload();
@@ -131,24 +131,17 @@ public sealed class CleanupScanTransitionTests
         var row = Assert.Single(fixture.Vm.Groups.SelectMany(g => g.Rows));
         Assert.False(row.IsSelected);
         row.IsSelected = true;
-        foreach (var consent in new[] { "", "oui", "exact" })
+        foreach (var accept in new[] { false, true })
         {
             var pending = fixture.Run();
             Assert.True(fixture.Vm.IsValidationOpen);
-            if (id == CleanupZoneId.RecycleBin)
-            {
-                Assert.False(fixture.Vm.RequiresCriticalConfirmation);
-                Assert.Empty(fixture.Vm.ExpectedCriticalConfirmation);
-            }
+            Assert.Equal(id != CleanupZoneId.RecycleBin, fixture.Vm.RequiresCriticalConfirmation);
+            if (accept)
+                fixture.Vm.ExecuteDecisionCommand.Execute(null);
             else
-            {
-                Assert.True(fixture.Vm.RequiresCriticalConfirmation);
-                Assert.NotEmpty(fixture.Vm.ExpectedCriticalConfirmation);
-            }
-            fixture.Vm.CriticalConfirmationText = consent == "exact" ? fixture.Vm.ExpectedCriticalConfirmation : consent;
-            fixture.Vm.ExecuteDecisionCommand.Execute(null);
+                fixture.Vm.CancelDecisionCommand.Execute(null);
             await pending;
-            Assert.Equal(new[] { (id == CleanupZoneId.RecycleBin || consent == "exact" ? "Execute:" : "Cancel:") + id }, fixture.Actions.Order);
+            Assert.Equal(new[] { (accept ? "Execute:" : "Cancel:") + id }, fixture.Actions.Order);
             fixture.Vm.CloseReportCommand.Execute(null);
             fixture.Actions.Order.Clear();
         }

@@ -52,11 +52,8 @@ public partial class CleanupViewModel : ObservableObject
     }
 
     public ObservableCollection<CleanupGroupItem> Groups { get; } = new();
-    public bool CanAcceptReview => (Review?.HasSelection ?? true) &&
-        (!RequiresCriticalConfirmation || string.Equals(CriticalConfirmationText, ExpectedCriticalConfirmation, StringComparison.Ordinal));
+    public bool CanAcceptReview => Review?.HasSelection ?? true;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAcceptReview))] private string criticalConfirmationText = string.Empty;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAcceptReview))] private string expectedCriticalConfirmation = string.Empty;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAcceptReview))] private bool requiresCriticalConfirmation;
 
     private readonly QuarantineService? _quarantine;
@@ -223,8 +220,6 @@ public partial class CleanupViewModel : ObservableObject
             if (action is null) { StatusText = "Aucun élément expiré à effacer."; return; }
             var preview = await action.PreviewAsync(_operationCancellation!.Token);
             RequiresCriticalConfirmation = false;
-            CriticalConfirmationText = string.Empty;
-            ExpectedCriticalConfirmation = string.Empty;
             ValidationNatureSummary = string.Empty;
             ValidationTitle = expiredOnly ? "Effacer les éléments expirés" : preview.Title;
             ValidationReason = "Éléments sélectionnés dans la quarantaine";
@@ -384,8 +379,6 @@ public partial class CleanupViewModel : ObservableObject
         var startedAt = DateTimeOffset.Now;
         var results = new List<CleanupStepResult>();
         var sessionErrors = new List<string>();
-        const string invalidPhraseMessage = "Phrase de confirmation absente ou incorrecte : les dossiers personnels n'ont pas été touchés.";
-        string? confirmationMessage = null;
         var executionStarted = false;
         try
         {
@@ -402,9 +395,7 @@ public partial class CleanupViewModel : ObservableObject
             ValidationWarning = selected.Any(p => p.Definition.Id == CleanupZoneId.RecycleBin)
                 ? "Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION »." : "Fichiers : suppression définitive, aucune restauration possible.";
             RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
-            CriticalConfirmationText = string.Empty;
-            ExpectedCriticalConfirmation = RequiresCriticalConfirmation ? ConfirmationService.ExpectedCriticalText(preview) : string.Empty;
-            if (RequiresCriticalConfirmation) ValidationWarning += "\nDossier personnel : confirmation Critical obligatoire. Recopiez le texte demandé.";
+            if (RequiresCriticalConfirmation) ValidationWarning += "\nDossier personnel : suppression définitive, confirmez par OUI après vérification.";
             ExecuteZoneLabel = "CONFIRMER LA SÉLECTION";
             ValidationCoreState = VirgilCoreState.SensitiveAction;
             RequestVirgilState(VirgilCoreState.SensitiveAction, "VALIDATION");
@@ -436,33 +427,12 @@ public partial class CleanupViewModel : ObservableObject
             }
             if (choice == CleanupZoneDecision.Execute)
             {
-                var invalidPhrase = RequiresCriticalConfirmation &&
-                    !string.Equals(CriticalConfirmationText, ExpectedCriticalConfirmation, StringComparison.Ordinal);
                 ConfirmedPlan? plan = null;
                 try
                 {
                     var level = RiskConfirmationPolicy.RequiredLevel(preview.RiskLevel);
-                    plan = _confirmationService.Issue(preview, new ConfirmationConsent(level, RequiresCriticalConfirmation ? CriticalConfirmationText : null));
-                }
-                catch (ConfirmationRefusedException) when (invalidPhrase)
-                {
-                    confirmationMessage = invalidPhraseMessage;
-                    var nonCritical = selected.Where(zone => CleanupActionPreviewFactory.Create(zone).RiskLevel != RiskLevel.Critical).ToArray();
-                    if (nonCritical.Length == 0)
-                    {
-                        choice = CleanupZoneDecision.CancelAll;
-                    }
-                    else
-                    {
-                        results.AddRange(selected.Except(nonCritical).Select(zone => _module.CancelZone(zone) with
-                        {
-                            Errors = [invalidPhraseMessage]
-                        }));
-                        action = _module.Select(nonCritical, CreateProgress());
-                        preview = await action.PreviewAsync(_operationCancellation.Token);
-                        plan = _confirmationService.Issue(preview,
-                            new ConfirmationConsent(RiskConfirmationPolicy.RequiredLevel(preview.RiskLevel), null));
-                    }
+                    plan = _confirmationService.Issue(preview, new ConfirmationConsent(level,
+                        level == ConfirmationLevel.Critical ? ConfirmationService.ExpectedCriticalText(preview) : null));
                 }
                 catch (ConfirmationRefusedException) { choice = CleanupZoneDecision.CancelAll; }
 
@@ -480,17 +450,11 @@ public partial class CleanupViewModel : ObservableObject
                         executionStarted = false;
                         sessionErrors.Add(outcome.RefusalReason!);
                     }
-                    if (confirmationMessage is not null && !outcome.WasRefused)
-                    {
-                        var cleaned = outcome.Selection.Steps.Sum(step => step.DeletedFiles + step.QuarantinedFiles);
-                        confirmationMessage += $" {cleaned} éléments non sensibles nettoyés.";
-                    }
                 }
             }
             if (choice != CleanupZoneDecision.Execute)
             {
-                results.AddRange(selected.Select(p => choice == CleanupZoneDecision.Skip ? _module.SkipZone(p) :
-                    confirmationMessage is null ? _module.CancelZone(p) : _module.CancelZone(p) with { Errors = [invalidPhraseMessage] }));
+                results.AddRange(selected.Select(p => choice == CleanupZoneDecision.Skip ? _module.SkipZone(p) : _module.CancelZone(p)));
                 if (choice == CleanupZoneDecision.CancelAll) sessionErrors.Add("Session annulée par l'utilisateur.");
             }
         }
@@ -505,7 +469,6 @@ public partial class CleanupViewModel : ObservableObject
             if (executionStarted) HasCompletedAnalysis = false;
             try { await LoadQuarantineAsync(CancellationToken.None); }
             catch { sessionErrors.Add("Lecture de la quarantaine impossible."); }
-            if (confirmationMessage is not null) sessionErrors.Add(confirmationMessage);
             var storage = _lastStorageAnalysis;
             _lastReport = _module.CreateReport(startedAt, results, sessionErrors) with
             {
@@ -535,15 +498,7 @@ public partial class CleanupViewModel : ObservableObject
                     item is { Result: CleanupItemResult.Deleted } && (string.Equals(item.Path, result.Zone.RootPath, StringComparison.OrdinalIgnoreCase) ||
                         result.Zone.RemnantZones.Any(zone => string.Equals(zone.RootPath, item.Path, StringComparison.OrdinalIgnoreCase)))))
                     ? " Fichiers hors sélection conservés." : " Fichiers hors sélection et racines conservés.");
-            if (confirmationMessage is not null)
-            {
-                StatusText += "\n" + confirmationMessage;
-                VirgilMessageRequested?.Invoke(confirmationMessage);
-            }
-            else
-            {
-                AnnounceSessionEnd(_lastReport);
-            }
+            AnnounceSessionEnd(_lastReport);
             EndOperation(IsCancellationReport(_lastReport));
             ShowReport();
         }
@@ -730,7 +685,6 @@ public partial class CleanupViewModel : ObservableObject
         if (e.PropertyName != nameof(CleanupReviewViewModel.HasSelection) || Review is null) return;
         var preview = CleanupSelectionAction.CreatePreview(Review.BuildSelection());
         RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
-        ExpectedCriticalConfirmation = RequiresCriticalConfirmation ? ConfirmationService.ExpectedCriticalText(preview) : string.Empty;
         OnPropertyChanged(nameof(CanAcceptReview));
     }
 

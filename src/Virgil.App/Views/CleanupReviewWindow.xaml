@@ -102,9 +102,8 @@
 
         <StackPanel Grid.Row="3"
                     Visibility="{Binding RequiresCriticalConfirmation, Converter={StaticResource BooleanToVisibilityConverter}}">
-            <TextBlock Text="{Binding ExpectedCriticalConfirmation}" Style="{DynamicResource VirgilBodyText}" TextWrapping="Wrap"/>
-            <TextBox Text="{Binding CriticalConfirmationText, UpdateSourceTrigger=PropertyChanged}"
-                     AutomationProperties.Name="Confirmation du dossier personnel" />
+            <TextBlock Style="{DynamicResource VirgilBodyStrong}" TextWrapping="Wrap"
+                       Text="Dossier personnel inclus : ces fichiers seront supprimés définitivement. Vérifiez l'arbre puis répondez OUI."/>
         </StackPanel>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
