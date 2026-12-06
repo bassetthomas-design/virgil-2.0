@@ -498,6 +498,10 @@ public partial class CleanupViewModel : ObservableObject
                     item is { Result: CleanupItemResult.Deleted } && (string.Equals(item.Path, result.Zone.RootPath, StringComparison.OrdinalIgnoreCase) ||
                         result.Zone.RemnantZones.Any(zone => string.Equals(zone.RootPath, item.Path, StringComparison.OrdinalIgnoreCase)))))
                     ? " Fichiers hors sélection conservés." : " Fichiers hors sélection et racines conservés.");
+            var keptRemnants = results.Where(IsKeptRemnant)
+                .GroupBy(result => result.Zone.SoftwareName ?? result.Zone.DisplayName, StringComparer.OrdinalIgnoreCase);
+            foreach (var remnant in keptRemnants)
+                StatusText += $"\n{remnant.Key} — {KeptRemnantSummary(remnant)}";
             AnnounceSessionEnd(_lastReport);
             EndOperation(IsCancellationReport(_lastReport));
             ShowReport();
@@ -940,6 +944,29 @@ public partial class CleanupViewModel : ObservableObject
         IsReportOpen = false;
     }
 
+    private static bool IsKeptRemnant(CleanupStepResult result) =>
+        result.Zone.Id == CleanupZoneId.SoftwareLeftovers &&
+        !result.Items.Any(item => item.Result == CleanupItemResult.Deleted && IsRemnantRoot(result.Zone, item.Path));
+
+    private static bool IsRemnantRoot(CleanupZoneDefinition zone, string path) =>
+        string.Equals(zone.RootPath, path, StringComparison.OrdinalIgnoreCase) ||
+        zone.RemnantZones.Any(remnant => string.Equals(remnant.RootPath, path, StringComparison.OrdinalIgnoreCase));
+
+    private static string KeptRemnantSummary(IEnumerable<CleanupStepResult> results)
+    {
+        var keptItems = results.SelectMany(result => result.Items
+            .Where(item => item.Result != CleanupItemResult.Deleted)
+            .Select(item => (Item: item, Directory: IsRemnantRoot(result.Zone, item.Path) ||
+                item.Reason is "Dossier protégé ou hors racine validée." or "Dossier non vide." ||
+                item.Reason?.StartsWith("Suppression du dossier impossible", StringComparison.Ordinal) == true)))
+            .ToArray();
+        var files = keptItems.Where(entry => !entry.Directory).ToArray();
+        var reason = (files.Length > 0 ? files : keptItems)
+            .GroupBy(entry => entry.Item.Reason ?? entry.Item.Code ?? "Motif indisponible.")
+            .MaxBy(group => group.Count())?.Key ?? "Motif indisponible.";
+        return $"Dossier du reste conservé : {files.Length} fichier(s) non supprimé(s) — {reason}";
+    }
+
     private static string FormatReport(CleanupSessionReport report, int analyzedZones)
     {
         var ignoredFiles = report.Results.Sum(result => result.SkippedFiles);
@@ -973,6 +1000,8 @@ public partial class CleanupViewModel : ObservableObject
                 result.Status is CleanupStepStatus.Completed or CleanupStepStatus.PartialFailure
                 ? "terminée — aucun fichier supprimé" : StatusLabel(result.Status);
             builder.AppendLine($"{result.Zone.DisplayName} : {status}");
+            if (IsKeptRemnant(result))
+                builder.AppendLine("  " + KeptRemnantSummary([result]));
             builder.AppendLine(result.Zone.Id == CleanupZoneId.RecycleBin
                 ? result.Status == CleanupStepStatus.Completed
                     ? $"  Corbeille vidée et vérifiée : {result.DeletedFiles} élément(s) - {FormatBytes(result.DeletedBytes)}"
