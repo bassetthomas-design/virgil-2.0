@@ -58,6 +58,10 @@ public interface IUpdateSequenceBackend
         }
         return results;
     }
+    Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(
+        IReadOnlyList<UpdateSequenceStep> steps, IProgress<string>? detail, CancellationToken token) =>
+        ExecuteGroupAsync(steps, token);
+
     Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken cancellationToken);
 }
 public interface IUpdateSequenceService
@@ -360,7 +364,15 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 foreach (var member in preparation) handled.Add((member.Component, member.Id));
                 progress?.Report(new(1, snapshot.Length, "Point de restauration et préparation Microsoft Update", "En cours"));
                 IReadOnlyList<UpdateSequenceStepResult> protectedResults;
-                try { protectedResults = await backend.ExecuteGroupAsync(preparation, cancellationToken).ConfigureAwait(false); }
+                var preparing = preparation.FirstOrDefault();
+                var preparationProgress = preparing is null
+                    ? new UpdateSequenceProgress(1, snapshot.Length, "Point de restauration et préparation Microsoft Update", "")
+                    : new UpdateSequenceProgress(1, snapshot.Length, preparing.Title, "") { StepId = preparing.Id, Component = preparing.Component };
+                try
+                {
+                    protectedResults = await backend.ExecuteGroupAsync(preparation, GroupProgress(progress, preparationProgress), cancellationToken)
+                        .ConfigureAwait(false);
+                }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { protectedResults = []; }
                 catch
                 {
@@ -504,7 +516,10 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                     var group = snapshot.Where(s => IsElevated(s.Component) && !(s.Component == UpdateComponent.Driver && s.Id.StartsWith("WinGet:", StringComparison.Ordinal))
                         && !(s.Component == UpdateComponent.Store && backend is IStoreUpdateBackend) && (s.Component is UpdateComponent.Defender or UpdateComponent.MicrosoftUpdate) == prepare).ToArray();
                     foreach (var member in group) handled.Add((member.Component, member.Id));
-                    results.AddRange(await backend.ExecuteGroupAsync(group, cancellationToken).ConfigureAwait(false));
+                    var current = new UpdateSequenceProgress(results.Count + 1, snapshot.Length, step.Title, "")
+                        { StepId = step.Id, Component = step.Component };
+                    results.AddRange(await backend.ExecuteGroupAsync(group, GroupProgress(progress, current), cancellationToken)
+                        .ConfigureAwait(false));
                 }
                 else if (step.Component == UpdateComponent.Winget && step.Application is { } app
                     && remainingApplications is not null && !remainingApplications.Contains(app.Id))
@@ -618,21 +633,31 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
         var message = cancellationToken.IsCancellationRequested ? "Séquence annulée entre deux étapes." : results.Any(r => !r.Succeeded && !r.Step.IsInformational && !r.WasSkipped && !r.WasUnavailable) ? "Séquence terminée avec erreurs ; consultez les étapes." : "Séquence terminée.";
         return new(false, cancellationToken.IsCancellationRequested, reboot, results, message) { Verifications = checks, UnsupportedApplications = _unsupported.ToArray() };
     }
+    private static IProgress<string>? GroupProgress(IProgress<UpdateSequenceProgress>? progress, UpdateSequenceProgress step) =>
+        progress is null ? null : new GroupProgressReporter(progress, step);
+
+    private sealed class GroupProgressReporter(IProgress<UpdateSequenceProgress> progress, UpdateSequenceProgress step) : IProgress<string>
+    {
+        public void Report(string value) => progress.Report(step with { Status = value });
+    }
+
     private async Task<HashSet<string>?> ExecuteBulkApplicationsAsync(IDriverFinalPassBackend inventoryBackend,
         List<UpdateSequenceStepResult> results, IProgress<UpdateSequenceProgress>? progress, int total, CancellationToken token)
     {
         var step = new UpdateSequenceStep(WingetBulkId, "Passe d'ensemble des applications", UpdateComponent.WingetFinal);
+        var index = results.Count;
+        Report("Inventaire des applications…");
         var inventory = await ReadInventoryAsync().ConfigureAwait(false);
         if (!CanRunBulk(inventory)) return null;
 
-        var index = results.Count;
-        Report("En cours");
+        Report("Première passe des applications…");
         try
         {
             results.Add(await backend.ExecuteAsync(step, token).ConfigureAwait(false));
             inventory = await ReadInventoryAsync().ConfigureAwait(false);
             if (CanRunBulk(inventory) && inventory!.Items.Count > 0)
             {
+                Report("Seconde passe des applications…");
                 var second = await backend.ExecuteAsync(step, token).ConfigureAwait(false);
                 var first = results[index];
                 results[index] = second with
@@ -641,6 +666,7 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                     RebootRequired = first.RebootRequired || second.RebootRequired
                 };
             }
+            Report("Relecture des applications…");
             inventory = await ReadInventoryAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

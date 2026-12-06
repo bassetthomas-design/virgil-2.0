@@ -153,12 +153,16 @@ public sealed class WindowsUpdateSequenceBackend(
         return args;
     }
 
-    public async Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(IReadOnlyList<UpdateSequenceStep> steps, CancellationToken token)
+    public Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(IReadOnlyList<UpdateSequenceStep> steps, CancellationToken token) =>
+        ExecuteGroupAsync(steps, null, token);
+
+    public async Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(
+        IReadOnlyList<UpdateSequenceStep> steps, IProgress<string>? detail, CancellationToken token)
     {
         var prepare = steps.All(s => s.Component is UpdateComponent.Defender or UpdateComponent.MicrosoftUpdate);
         if (!_prepared && !prepare)
         {
-            var protection = await RunHelperAsync(InterventionId.PrepareMicrosoftUpdates, "", token).ConfigureAwait(false);
+            var protection = await RunHelperAsync(InterventionId.PrepareMicrosoftUpdates, "", detail, token).ConfigureAwait(false);
             if (!_prepared || token.IsCancellationRequested) return steps.Select(s => new UpdateSequenceStepResult(s, false, protection.Reboot, ReadableOutput(protection.Message)) { SafetyBlocked = !_prepared }).ToArray();
         }
         if (!prepare && _restorePointSequenceNumber is null) return steps.Select(s => new UpdateSequenceStepResult(s, false, false, "Point de restauration non vérifié. Installation bloquée.") { SafetyBlocked = true }).ToArray();
@@ -172,7 +176,7 @@ public sealed class WindowsUpdateSequenceBackend(
             UpdateComponent.WindowsFeatureUpgrade => "windows-feature-upgrade",
             _ => throw new InvalidOperationException("Composant inconnu.")
         }));
-        var result = await RunHelperAsync(prepare ? InterventionId.PrepareMicrosoftUpdates : InterventionId.InstallMicrosoftUpdates, identity, token).ConfigureAwait(false);
+        var result = await RunHelperAsync(prepare ? InterventionId.PrepareMicrosoftUpdates : InterventionId.InstallMicrosoftUpdates, identity, detail, token).ConfigureAwait(false);
         var output = ParseOutput(result.Message);
         var results = new List<UpdateSequenceStepResult>();
         if (prepare)
@@ -235,7 +239,8 @@ public sealed class WindowsUpdateSequenceBackend(
         UpdateComponent.WindowsFeatureUpgrade => "windows-feature-upgrade", _ => ""
     };
 
-    private async Task<(bool Success, bool Reboot, string Message, bool HasResponse)> RunHelperAsync(InterventionId action, string identity, CancellationToken cancellationToken)
+    private async Task<(bool Success, bool Reboot, string Message, bool HasResponse)> RunHelperAsync(InterventionId action, string identity,
+        IProgress<string>? detail, CancellationToken cancellationToken)
     {
         var file = await store.CreateAsync(action, cancellationToken, identity, _restoreSessionId, _restorePointSequenceNumber).ConfigureAwait(false);
         var helperFinished = false;
@@ -244,8 +249,25 @@ public sealed class WindowsUpdateSequenceBackend(
             var cancellationRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var registration = cancellationToken.Register(() => cancellationRequested.TrySetResult());
             var launch = launcher.RunElevatedAsync(helperPath(), file.RequestPath, CancellationToken.None);
-            await Task.WhenAny(launch, cancellationRequested.Task).ConfigureAwait(false);
-            if (cancellationToken.IsCancellationRequested) store.RequestCancel(file);
+            string? lastStep = null;
+            while (!launch.IsCompleted)
+            {
+                if (cancellationToken.IsCancellationRequested) store.RequestCancel(file);
+                if (detail is not null)
+                {
+                    var update = await store.ReadProgressAsync(file, CancellationToken.None).ConfigureAwait(false);
+                    if (!launch.IsCompleted && update is { Step.Length: > 0 } && update.Step != lastStep)
+                    {
+                        lastStep = update.Step;
+                        detail.Report(lastStep);
+                    }
+                }
+                using var wait = new CancellationTokenSource();
+                var tick = Task.Delay(500, wait.Token);
+                await Task.WhenAny(launch, tick, cancellationToken.IsCancellationRequested ? tick : cancellationRequested.Task)
+                    .ConfigureAwait(false);
+                wait.Cancel();
+            }
             await launch.ConfigureAwait(false);
             helperFinished = true;
             if (cancellationToken.IsCancellationRequested) store.RequestCancel(file);
