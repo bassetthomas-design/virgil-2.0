@@ -24,7 +24,7 @@ Le cadrage disponible ne fournit pas l'affectation de toutes les ambitions à un
 
 Le bouton prépare une sélection et un aperçu unique. `UpdateSequenceService` lie toute la sélection au `ConfirmedPlan`, puis exécute les étapes et produit un résultat. L'annulation intervient entre deux étapes ; elle ne coupe pas brutalement une installation. Le redémarrage reste manuel.
 
-Windows qualité/sécurité, Defender, pilotes via Windows Update et applications WinGet ont un backend effectif. Windows et les pilotes exigent un point de restauration vérifié. Steam, Epic Games et Ubisoft Connect sont seulement trois consignes fixes ; leur détection et leur mise à jour ne sont pas assurées par cette séquence. Le backend les compte réussies sans rien faire (« À mettre à jour depuis le lanceur. »). Aucun scan de mises à jour Store.
+Windows qualité/sécurité, Defender, pilotes via Windows Update et applications WinGet ont un backend effectif. Windows (logiciels), les pilotes et la nouvelle version de Windows exigent un point de restauration vérifié. Defender, l’enregistrement de Microsoft Update et le parcours utilisateur du Microsoft Store peuvent s’exécuter sans ce point. Steam, Epic Games et Ubisoft Connect sont seulement trois consignes fixes ; leur détection et leur mise à jour ne sont pas assurées par cette séquence. Le backend les compte réussies sans rien faire (« À mettre à jour depuis le lanceur. »). Aucun scan de mises à jour Store.
 
 **Cible L6 :** le résultat des lanceurs devrait distinguer une consigne d'une installation réussie. La couverture Store et jeux devrait être complétée et vérifiée. Cible L6 : Battle.net pourrait rejoindre le périmètre des mises à jour ; il n'y figure pas aujourd'hui. Les outils constructeurs, les pilotes GPU et les runtimes devraient être précisés dans cette cible L6. BIOS et firmware resteraient en information seulement, sans installation automatique.
 
@@ -94,7 +94,7 @@ Le lot R1 autorise `wsreset.exe` sans argument pour réinitialiser le cache du M
 
 **État à 4af1cce : partiel ; modification livrée en 3d.**
 
-L'inventaire lit les entrées Run, dossiers et tâches prises en charge par la source. Les autorisations StartupApproved reconnues peuvent être désactivées, réactivées et restaurées avec aperçu et `ConfirmedPlan`. Sauvegarde vérifiée et point de restauration précèdent l'écriture. La vue peut restaurer la dernière modification de la session ; ce n'est pas une restauration globale de tout le démarrage. Aucune entrée ni tâche n'est supprimée ; les tâches restent en lecture seule.
+L'inventaire lit les entrées Run, dossiers et tâches prises en charge par la source. Les applis du Microsoft Store au démarrage sont inventoriées en lecture seule. Les autorisations StartupApproved reconnues peuvent être désactivées, réactivées et restaurées avec aperçu et `ConfirmedPlan`. Sauvegarde vérifiée et point de restauration précèdent l'écriture. La vue peut restaurer la dernière modification de la session ; ce n'est pas une restauration globale de tout le démarrage. Aucune entrée ni tâche n'est supprimée ; les tâches restent en lecture seule.
 
 **Cible L12 :** logos, impact faible/moyen/fort, recommandation par élément et temps avant/après devraient être ajoutés. Impact et temps actuels : « indisponible sans mesure » / non mesuré. L'inventaire ne prouve pas une lenteur.
 
