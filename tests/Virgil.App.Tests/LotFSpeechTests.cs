@@ -18,8 +18,8 @@ public sealed class LotFSpeechTests
         ["Failed"] = ["Ça n'a pas fonctionné. Le bilan ci-dessus indique ce qui a échoué.", "Un problème est survenu. Lisez le détail avant de relancer.", "Je n'ai pas pu aller au bout. Le détail vous dit pourquoi."],
         ["CancelledHumour"] = ["Annulé. Je range mes outils, sans rancune.", "Arrêt demandé. On reprendra quand vous voudrez.", "Changement de programme, noté. Le bilan montre où j'en étais."],
         ["CancelledSober"] = ["Annulé. Le bilan montre ce qui a été fait avant l'arrêt.", "Arrêt demandé. Rien de nouveau ne sera lancé.", "Annulation prise en compte. Le détail est ci-dessus."],
-        ["NeutralHumour"] = ["Le bilan est juste au-dessus. Je l'ai écrit, autant le lire.", "Voilà le constat. Je n'invente rien, je rapporte.", "Le détail ci-dessus dit tout, même ce qui fâche."],
-        ["NeutralSober"] = ["Voici ce que j'ai constaté. À vous de juger.", "Le détail est ci-dessus, sans enjolivure.", "Le bilan ci-dessus résume ce qui s'est passé."],
+        ["NeutralHumour"] = ["Le bilan est affiché. Je l'ai écrit, autant le lire.", "Voilà le constat. Je n'invente rien, je rapporte.", "Le détail dit tout, même ce qui fâche."],
+        ["NeutralSober"] = ["Voici ce que j'ai constaté. À vous de juger.", "Le détail est affiché, sans enjolivure.", "Le bilan résume ce qui s'est passé."],
     };
     internal static Type Type(string name)
     {

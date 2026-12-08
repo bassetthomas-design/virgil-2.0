@@ -66,6 +66,18 @@ public static class DiagnosticAnalyzer
             process.Path.Value.Contains("Blizzard", StringComparison.OrdinalIgnoreCase)) ||
             process.Publisher.IsAvailable && process.Publisher.Value.Contains("Blizzard", StringComparison.OrdinalIgnoreCase);
     }
+    private static bool IsDistributedComSource(string source)
+    {
+        var countStart = source.LastIndexOf(" (", StringComparison.Ordinal);
+        if (countStart >= 0 && source.EndsWith(')')
+            && int.TryParse(source.AsSpan(countStart + 2, source.Length - countStart - 3),
+                NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            source = source[..countStart];
+
+        return source.Equals("Microsoft-Windows-DistributedCOM", StringComparison.OrdinalIgnoreCase)
+            || source.Equals("DistributedCOM", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static DiagnosticFindings Analyze(DiagnosticSnapshot snapshot, DiagnosticSignals signals, DiagnosticSnapshot? previous = null)
     {
         var issues = new List<DiagnosticIssue>();
@@ -111,8 +123,16 @@ public static class DiagnosticAnalyzer
         }
         if (!snapshot.Disks.Any(d => d.Kind == "Volume")) Missing("Espace libre", "aucun volume observé.");
         if (!signals.Errors.IsAvailable) Missing("Erreurs Windows", signals.Errors.Reason, signals.Errors.IsReadFailure);
-        else if (signals.Errors.Value.Count > 0) issues.Add(new("windows.errors", "Windows a quelques réclamations",
-            $"{signals.Errors.Value.Count} événements Critique/Erreur dans System sur les dernières 24 heures. Sources principales : {string.Join(", ", signals.Errors.Value.MainSources)}. Aucun message personnel collecté.", 2, 10, "errors", DiagnosticSuggestion.Updates));
+        else if (signals.Errors.Value.Count > 0)
+        {
+            var errors = signals.Errors.Value;
+            var distributedComOnly = errors.MainSources.Count > 0 && errors.MainSources.All(IsDistributedComSource);
+            var description = $"{errors.Count} événements Critique/Erreur dans System sur les dernières 24 heures. Sources principales : {string.Join(", ", errors.MainSources)}. Aucun message personnel collecté.";
+            if (distributedComOnly)
+                description += " Les erreurs DistributedCOM sont fréquentes et le plus souvent sans gravité ; aucune mise à jour n'est proposée.";
+            issues.Add(new("windows.errors", "Windows a quelques réclamations", description, 2, 10, "errors",
+                distributedComOnly ? DiagnosticSuggestion.None : DiagnosticSuggestion.Updates));
+        }
         if (!signals.Devices.IsAvailable) Missing("Pilotes", signals.Devices.Reason, signals.Devices.IsReadFailure);
         else foreach (var device in signals.Devices.Value) issues.Add(new("device." + device.Name + "." + device.ProblemCode,
             device.Name + " : périphérique en échec", $"Code problème {device.ProblemCode}, statut {device.Status}. Consultez Mises à jour avant toute intervention.", 3, 10, "devices", DiagnosticSuggestion.Updates));
