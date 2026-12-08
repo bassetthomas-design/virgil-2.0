@@ -127,7 +127,8 @@ public sealed class WindowsUpdateSequenceBackend(
             var success = completed && (result.ExitCode == 0 || current);
             if (success && !current)
             {
-                message = "Application mise à jour.";
+                // La passe globale n’est associée à aucune application.
+                message = $"Application mise à jour{(app is null ? "" : $" : {app.Name}")}.";
                 if (step.Component == UpdateComponent.Winget && versionCheck is not null)
                 {
                     var verification = await versionCheck.CheckAsync(detection.ExecutablePath, app!, capabilities, cancellationToken).ConfigureAwait(false);
@@ -137,11 +138,52 @@ public sealed class WindowsUpdateSequenceBackend(
             }
             else if (!completed) message = "Exécution WinGet interrompue ou impossible.";
             else if (alreadyCurrent && !current) message = $"Mise à jour non terminée (code WinGet {result.ExitCode}).";
+            var technicalDetails = result.ExitCode == unchecked((int)0x8A150014) && step.Component == UpdateComponent.Winget
+                ? await ReadWingetNotFoundDetailsAsync(detection.ExecutablePath, app!, capabilities, cancellationToken).ConfigureAwait(false)
+                : null;
             return new(step, success, result.ExitCode == 3010, string.Join("\n", notes.Append(message)))
-                { VerifiedStatus = current ? "à jour" : null };
+            {
+                VerifiedStatus = current ? "à jour" : null,
+                TechnicalDetails = technicalDetails
+            };
         }
         var grouped = await ExecuteGroupAsync([step], cancellationToken).ConfigureAwait(false);
         return grouped.First(result => result.Step == step);
+    }
+
+    private async Task<string> ReadWingetNotFoundDetailsAsync(string executable, UpdateItem app,
+        WingetCapabilities capabilities, CancellationToken cancellationToken)
+    {
+        var arguments = new List<string> { "show", "--id", app.Id, "--exact" };
+        var source = "non précisée";
+        if (WingetInstalledVersionCheck.IsValidSource(app.SourceName))
+        {
+            source = app.SourceName;
+            arguments.AddRange(["--source", source]);
+        }
+        arguments.Add("--versions");
+        if (capabilities.SupportsDisableInteractivity) arguments.Add("--disable-interactivity");
+        if (capabilities.SupportsAcceptSourceAgreements) arguments.Add("--accept-source-agreements");
+
+        var lookup = await runner.RunAsync(new(executable, arguments, TimeSpan.FromSeconds(60)), cancellationToken).ConfigureAwait(false);
+        var versions = lookup is { ExitCode: 0, TimedOut: false, Cancelled: false, LaunchError: null }
+            ? ReadKnownWingetVersions(lookup.StandardOutput)
+            : "non lues";
+        var details = $"Id={app.Id} ; source={source} ; version demandée={app.AvailableVersion} ; code=0x8A150014 ; versions connues={versions}"
+            .ReplaceLineEndings(" ").Replace('|', ' ');
+        return details[..Math.Min(details.Length, 300)];
+    }
+
+    private static string ReadKnownWingetVersions(string output)
+    {
+        var lines = output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries);
+        var separator = Array.FindIndex(lines, line => line.Length >= 3 && line.All(character => character == '-'));
+        if (separator < 0) return "non lues";
+
+        var versions = lines.Skip(separator + 1)
+            .Where(line => line.Length > 0 && !line.Any(char.IsWhiteSpace))
+            .Take(10).ToArray();
+        return versions.Length == 0 ? "non lues" : string.Join(", ", versions);
     }
 
     public static IReadOnlyList<string> BuildFinalArguments(WingetCapabilities capabilities)
