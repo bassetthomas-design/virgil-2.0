@@ -183,6 +183,6 @@ public static class SystemStatusText
     }
     public static string CleanupValue(CleanupScanInfo estimate) => Bytes(estimate.PotentialBytes) + " récupérables";
     public static string CleanupDetail(CleanupScanInfo estimate) =>
-        $"Sans risque : {Bytes(estimate.SafePotentialBytes)} · À vérifier : {Bytes(estimate.AdvancedPotentialBytes)} · {estimate.ReviewItemCount} éléments à revoir";
+        $"Sans risque : {Bytes(estimate.SafePotentialBytes)} · À vérifier : {Bytes(estimate.AdvancedPotentialBytes)} · {estimate.ItemsToVerifyCount} éléments à revoir";
     public static string MeasuredAt(DateTimeOffset capturedAt) => "Mesuré à " + capturedAt.ToLocalTime().ToString("HH:mm", French);
 }

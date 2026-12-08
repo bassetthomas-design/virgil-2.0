@@ -786,7 +786,7 @@ public partial class MainWindow : Window
             ? "N/A - aucun disque fixe accessible"
             : $"{systemDisk.Name} : {systemDisk.UsedPercent:0.0} % utilisés";
         ReportCleanupText.Text = report.Cleanup.WasAnalyzed
-            ? $"Sans risque : {FormatBytes(report.Cleanup.SafePotentialBytes)} · À vérifier : {FormatBytes(report.Cleanup.AdvancedPotentialBytes)} · {report.Cleanup.ReviewItemCount} éléments à revoir."
+            ? $"Sans risque : {FormatBytes(report.Cleanup.SafePotentialBytes)} · À vérifier : {FormatBytes(report.Cleanup.AdvancedPotentialBytes)} · {report.Cleanup.ItemsToVerifyCount} éléments à revoir."
             : "Non analysé pour scan rapide.";
         ReportRecommendationsText.Text = report.Recommendations.Count == 0
             ? "Aucune recommandation prioritaire."

@@ -63,7 +63,7 @@ public sealed class SystemStatusStoreTests
         Assert.True(summary.PersonalDataProtected);
         Assert.Equal(summary.PotentialBytes, store.LastCleanupEstimate!.Value.PotentialBytes);
         Assert.Equal(analysis.CapturedAt, store.LastCleanupEstimate.CapturedAt);
-        Assert.Equal("Sans risque : 100 o · À vérifier : 500 o · 0 éléments à revoir", SystemStatusText.CleanupDetail(summary));
+        Assert.Equal("Sans risque : 100 o · À vérifier : 500 o · 2 éléments à revoir", SystemStatusText.CleanupDetail(summary));
         Assert.Equal("7,2 Go récupérables", SystemStatusText.CleanupValue(summary with { PotentialBytes = (long)(7.2 * 1024 * 1024 * 1024) }));
     }
 
