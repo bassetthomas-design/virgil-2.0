@@ -64,8 +64,7 @@ internal static class UpdateRestorePoint
             readError = null;
             now = timeProvider.GetUtcNow();
             var newlyVisible = after.Where(p => !previousNumbers.Contains(p.SequenceNumber) && Recent(p, now, 2));
-            session = newlyVisible.Where(p => p.Description == description).MaxBy(p => p.SequenceNumber)
-                ?? newlyVisible.MaxBy(p => p.SequenceNumber);
+            session = newlyVisible.Where(p => p.Description == description).MaxBy(p => p.SequenceNumber);
             if (session is not null) return (true, Selected(session), "");
             existing = after.Where(p => Recent(p, now, 24)).MaxBy(p => p.CreationTime);
             invalidPoint = after.Any(p => !previousNumbers.Contains(p.SequenceNumber) && !Recent(p, now, 2));
