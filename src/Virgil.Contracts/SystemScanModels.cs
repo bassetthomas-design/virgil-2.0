@@ -121,6 +121,8 @@ public sealed record CleanupScanInfo(
     public long SafePotentialBytes { get; init; }
     public long AdvancedPotentialBytes { get; init; }
     public int ReviewItemCount { get; init; }
+    public int AdvancedItemCount { get; init; }
+    public int ItemsToVerifyCount => AdvancedItemCount + ReviewItemCount;
     public long ReviewItemBytes { get; init; }
     public int InformationOnlyZoneCount { get; init; }
     public bool PersonalDataProtected { get; init; } = true;

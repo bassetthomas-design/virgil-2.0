@@ -144,10 +144,10 @@ public sealed class LotC18CoreTests
     }
 
     [Theory]
-    [InlineData("2.0", true, true, "Application mise à jour.")]
+    [InlineData("2.0", true, true, "Application mise à jour : Example.")]
     [InlineData("1.0", true, false, "Installation terminée (code 0), mais la version installée (1.0) n'est pas celle attendue (2.0).")]
     [InlineData(null, true, false, "Installation terminée (code 0), mais la version installée n'a pas pu être confirmée.")]
-    [InlineData(null, false, true, "Application mise à jour.")]
+    [InlineData(null, false, true, "Application mise à jour : Example.")]
     public async Task Version_check_confirms_before_success(string? version, bool wired, bool success, string message)
     {
         var runner = new Runner(version);
@@ -266,9 +266,8 @@ public sealed class LotC18CoreTests
         if (!wired) return new(runner, null!, null!, () => "", availability);
         var verifier = Assert.IsAssignableFrom<Type>(typeof(WingetUpdateExecutionService).Assembly
             .GetType("Virgil.Core.Updates.WingetInstalledVersionCheck"));
-        Func<ProcessRunRequest, CancellationToken, Task<ProcessRunResult>> readList = runner.RunAsync;
         return Assert.IsType<WindowsUpdateSequenceBackend>(Activator.CreateInstance(typeof(WindowsUpdateSequenceBackend),
-            runner, null, null, (Func<string>)(() => ""), availability, null, null, Activator.CreateInstance(verifier, readList)));
+            runner, null, null, (Func<string>)(() => ""), availability, null, null, Activator.CreateInstance(verifier, runner)));
     }
 
     private sealed class AdvancingClock : TimeProvider

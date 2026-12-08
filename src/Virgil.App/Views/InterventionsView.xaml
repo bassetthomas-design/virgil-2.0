@@ -295,8 +295,19 @@
                                        TextWrapping="Wrap"
                                        Margin="0,4,0,12" />
                             <TextBlock Text="GARDE-FOUS" Style="{StaticResource VirgilMicroLabel}" />
-                            <TextBlock Text="{Binding CriticalConfirmationPrompt}" TextWrapping="Wrap" Style="{StaticResource VirgilHudSecondaryText}" />
-                            <TextBox Text="{Binding TypedConfirmation, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Confirmation Critique sans point de restauration" />
+                            <StackPanel>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CriticalConfirmationPrompt}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="{Binding CriticalConfirmationPrompt}" TextWrapping="Wrap" Style="{StaticResource VirgilHudSecondaryText}" />
+                                <TextBox Text="{Binding TypedConfirmation, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Confirmation Critique sans point de restauration" />
+                            </StackPanel>
                             <TextBlock x:Name="ValidationSafetyText"
                                        Text="{Binding ValidationSafety}"
                                    Style="{StaticResource VirgilHudSecondaryText}"

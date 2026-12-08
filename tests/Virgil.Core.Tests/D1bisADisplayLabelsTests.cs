@@ -21,7 +21,8 @@ public sealed class D1bisADisplayLabelsTests
         Assert.Equal("WinGetUI", result.Step.Title);
         Assert.Equal("WinGetUI", result.Step.Application!.Name);
         Assert.Contains(sourceFails ? "Actualisation des sources des applications impossible" : "Sources des applications actualisées", result.Message);
-        Assert.DoesNotContain("WinGet", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Application mise à jour : WinGetUI.", result.Message);
+        Assert.DoesNotContain("WinGet", result.Message.Replace("WinGetUI", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed class Runner(bool sourceFails) : IProcessRunner

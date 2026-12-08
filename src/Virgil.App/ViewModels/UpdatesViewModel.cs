@@ -615,15 +615,7 @@ public partial class UpdatesViewModel : ObservableObject
     {
         IsModuleInstallVisible = report.IsWingetClientModuleMissing && _wingetModuleService is not null;
         OverallStatus = report.OverallStatus.ToUpperInvariant();
-        WingetStatus = report.Winget.IsAvailable
-            ? report.Items.Count switch
-            {
-                0 when report.Errors.Count == 0 => "À jour selon WinGet.",
-                0 => report.Winget.Message,
-                1 => "1 mise à jour détectée via WinGet.",
-                _ => $"{report.Items.Count} mises à jour détectées via WinGet."
-            }
-            : report.Winget.Errors.Count > 0 ? "WinGet indisponible : " + report.Winget.Errors[0] : "WinGet non détecté.";
+        WingetStatus = FormatWingetStatus(report);
         WindowsUpdateStatus = report.WindowsUpdate.Status;
         DriversStatus = report.Drivers.WasAnalyzed
             ? $"{report.Drivers.Drivers.Count} pilotes inventoriés. Mises à jour facultatives dans « Tout mettre à jour »."
@@ -634,6 +626,17 @@ public partial class UpdatesViewModel : ObservableObject
         RenderDrivers(report.Drivers);
         UpdateCommandState();
     }
+
+    private static string FormatWingetStatus(UpdateScanReport report) =>
+        report.Winget.IsAvailable
+            ? report.Items.Count switch
+            {
+                0 when report.Errors.Count == 0 => "À jour selon WinGet.",
+                0 => report.Winget.Message,
+                1 => "1 mise à jour détectée via WinGet.",
+                _ => $"{report.Items.Count} mises à jour détectées via WinGet."
+            }
+            : report.Winget.Errors.Count > 0 ? "WinGet indisponible : " + report.Winget.Errors[0] : "WinGet non détecté.";
 
     private void RenderItems()
     {

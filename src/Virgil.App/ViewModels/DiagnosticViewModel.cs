@@ -108,6 +108,7 @@ public sealed partial class DiagnosticViewModel : ObservableObject
         var token = session.Token;
         if (waitForTurn) await _refreshGate.WaitAsync(token);
         else if (!await _refreshGate.WaitAsync(0)) return;
+        var succeeded = false;
         try
         {
             using var refresh = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -126,12 +127,13 @@ public sealed partial class DiagnosticViewModel : ObservableObject
             foreach (var name in new[] { nameof(Snapshot), nameof(CpuDetails), nameof(MemoryDetails), nameof(DiskDetails), nameof(NetworkDetails), nameof(GpuDetails) })
                 OnPropertyChanged(name);
             ApplySort();
+            succeeded = true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { Status = "Actualisation annulée. Aucun résultat partiel publié."; }
         catch (Exception) { Status = "Indisponible : lecture Windows impossible. Utilisez « Actualiser le diagnostic » pour réessayer."; }
         finally
         {
-            Operation.Complete(Status);
+            Operation.Complete(succeeded ? "Diagnostic actualisé." : Status);
             _refreshCancellation = null;
             IsRefreshing = false;
             OnPropertyChanged(nameof(IsRefreshing));
@@ -306,6 +308,7 @@ public sealed class DiagnosticFindingRow
         {
             DiagnosticSuggestion.None when issue.Category == "disk" => "Action proposée : sauvegardez vos fichiers et faites contrôler le disque.",
             DiagnosticSuggestion.None when issue.Category == "load" => "Action proposée : regardez les programmes les plus gourmands dans la liste des processus, puis quittez ceux que vous n'utilisez pas.",
+            DiagnosticSuggestion.None when issue.Category == "errors" => "Aucune action proposée : ces événements sont fréquents et le plus souvent sans gravité.",
             DiagnosticSuggestion.None => "Action proposée : vérifiez la ventilation et réduisez la charge.",
             DiagnosticSuggestion.StartupLater => "Modification du démarrage disponible plus tard (sauvegarde et point de restauration requis)",
             _ => "Choisissez une proposition ci-dessous, puis validez son aperçu."

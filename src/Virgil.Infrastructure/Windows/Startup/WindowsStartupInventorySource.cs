@@ -172,10 +172,12 @@ public sealed class WindowsStartupInventorySource : IStartupInventorySource
                 {
                     var document = XDocument.Load(path);
                     var ns = document.Root?.Name.Namespace ?? XNamespace.None;
-                    if (!document.Descendants(ns + "LogonTrigger").Any()) continue;
+                    var logon = document.Descendants(ns + "LogonTrigger").Any();
+                    if (!logon && !document.Descendants(ns + "BootTrigger").Any()) continue;
+                    var source = logon ? WindowsScheduledTaskReader.Source : WindowsScheduledTaskReader.BootSource;
                     var command = document.Descendants(ns + "Exec").Elements(ns + "Command").Select(e => e.Value).FirstOrDefault() ?? "Commande indisponible";
                     var disabled = document.Descendants(ns + "Settings").Elements(ns + "Enabled").Any(e => e.Value == "false");
-                    items.Add(Item(System.IO.Path.GetFileName(path), WindowsScheduledTaskReader.Source, command, disabled ? "Désactivé" : "Activé", directFile: true));
+                    items.Add(Item(System.IO.Path.GetFileName(path), source, command, disabled ? "Désactivé" : "Activé", directFile: true));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
                 { warnings.Add("Une tâche planifiée est illisible."); }
