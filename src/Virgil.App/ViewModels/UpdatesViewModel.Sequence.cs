@@ -28,6 +28,7 @@ public partial class UpdatesViewModel
     private string? _sequenceFinalSummary;
     private bool _sequenceWasCancelled;
     private bool _isWaitingForSteam;
+    private int _sequenceTotalSeen;
     [ObservableProperty] private bool isSequencePreview;
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RunAllCommand))]
@@ -80,6 +81,7 @@ public partial class UpdatesViewModel
         Operation.Start(StatusText, immediately: true, nonInterruptible: true);
         SequenceProgress.Clear();
         _sequenceProgressIndices.Clear();
+        _sequenceTotalSeen = 0;
         _sequenceFinalSummary = null;
         _sequenceWasCancelled = false;
         Operation.Commentary = "Préparation des catégories de mises à jour…";
@@ -146,8 +148,10 @@ public partial class UpdatesViewModel
                     {
                         if (!_acceptingSequenceProgress || !ReferenceEquals(sequenceCancellation, _operationCancellation)
                             || !Operation.IsRunning || Operation.IsCancelling) return;
-                        Operation.Report(new Virgil.Core.Operations.OperationProgress(progress.Title, progress.Current, progress.Total));
-                        SequenceStepText = $"Étape {progress.Current}/{progress.Total} — {progress.Title} : {progress.Status}";
+                        var total = Math.Max(Math.Max(progress.Total, progress.Current), _sequenceTotalSeen);
+                        _sequenceTotalSeen = total;
+                        Operation.Report(new Virgil.Core.Operations.OperationProgress(progress.Title, progress.Current, total));
+                        SequenceStepText = $"Étape {progress.Current}/{total} — {progress.Title} : {progress.Status}";
                         StatusText = SequenceStepText;
                         Operation.Commentary = progress.Status;
                         _isWaitingForSteam = progress.Component == UpdateComponent.Launcher && progress.Status == LauncherCardSummary.Waiting;
@@ -167,10 +171,11 @@ public partial class UpdatesViewModel
             _sequenceWasCancelled = result.WasCancelled;
             RebootRequired = result.RebootRequired;
             var stepCount = _confirmedSequenceSteps.Count(step => !step.IsInformational);
-            SequenceStepText = $"Étape {stepCount}/{stepCount} — Contrôle final des sources…";
+            var finalTotal = Math.Max(stepCount, _sequenceTotalSeen);
+            SequenceStepText = $"Étape {finalTotal}/{finalTotal} — Contrôle final des sources…";
             StatusText = SequenceStepText;
             if (!result.WasCancelled)
-                Operation.Report(new Virgil.Core.Operations.OperationProgress(SequenceStepText, stepCount, stepCount));
+                Operation.Report(new Virgil.Core.Operations.OperationProgress(SequenceStepText, finalTotal, finalTotal));
             Operation.Commentary = "Contrôle final des sources en lecture seule…";
             var verification = await ReadFinalVerificationsAsync(result);
             var checks = verification.Sources;
@@ -269,6 +274,7 @@ public partial class UpdatesViewModel
             _sequenceReport = _sequenceFinalSummary;
             Operation.Commentary = allCurrent ? "Chaque source cochée a été contrôlée après les installations."
                 : "Le bilan détaille les restes détectés et les contrôles indisponibles. Aucun redémarrage automatique.";
+            var executedSteps = result.Steps.Where(step => !step.Step.IsInformational && !step.WasSkipped && !step.WasUnavailable).ToArray();
             await PersistReportAsync(new ReportEntry
             {
                 Kind = ReportKind.Updates, Module = "Mises à jour", Title = "Tout mettre à jour",
@@ -280,7 +286,9 @@ public partial class UpdatesViewModel
                     Result = step.WasUnavailable ? "Non disponible sur ce PC (information)" : DisplaySequenceText(step.Message),
                     TechnicalDetails = step.TechnicalDetails ?? string.Empty
                 }).ToArray(),
-                ExecutedActions = result.Steps.Where(step => !step.Step.IsInformational && !step.WasSkipped && !step.WasUnavailable).Select(step => new ReportAction
+                Errors = executedSteps.Where(step => !step.Succeeded)
+                    .Select(step => $"{step.Step.Title} : {DisplaySequenceText(step.Message)}").ToArray(),
+                ExecutedActions = executedSteps.Select(step => new ReportAction
                 {
                     Name = step.Step.Title, Status = step.Succeeded ? ReportActionStatus.Executed : ReportActionStatus.Failed,
                     Result = DisplaySequenceText(step.Message), RestartRequired = step.RebootRequired,
