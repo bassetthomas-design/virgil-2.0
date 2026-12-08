@@ -178,6 +178,7 @@ public partial class UpdatesViewModel
                 Operation.Report(new Virgil.Core.Operations.OperationProgress(SequenceStepText, finalTotal, finalTotal));
             Operation.Commentary = "Contrôle final des sources en lecture seule…";
             var verification = await ReadFinalVerificationsAsync(result);
+            if (verification.Applications is { } finalScan) RefreshCardsFromFinalScan(finalScan);
             var checks = verification.Sources;
             RebootRequired = result.RebootRequired || checks.Any(check => check.Status == "redémarrage nécessaire");
             var allCurrent = !result.WasRefused && !result.WasCancelled && !RebootRequired
@@ -399,6 +400,17 @@ public partial class UpdatesViewModel
         if (informationOnly) return ("reste à vérifier", identity + "Étape exécutée ; contrôle final : cette application reste à vérifier, mise à jour non prouvée.");
         if (outcome.RebootRequired) return ("redémarrage nécessaire", identity + "Étape exécutée ; redémarrage nécessaire pour cette application.");
         return ("mis à jour", identity + ownDetail + "\nContrôle final : cette application n'est plus proposée.");
+    }
+
+    private void RefreshCardsFromFinalScan(UpdateScanReport scan)
+    {
+        if (scan.WindowsUpdate.AvailabilityState != "inconnu")
+            WindowsUpdateStatus = scan.WindowsUpdate.Status;
+        if (scan.Winget.IsAvailable && scan.Errors.Count == 0)
+        {
+            WingetStatus = FormatWingetStatus(scan);
+            IsModuleInstallVisible = scan.IsWingetClientModuleMissing && _wingetModuleService is not null;
+        }
     }
 
     private async Task<(IReadOnlyList<UpdateSourceVerification> Sources, UpdateScanReport? Applications)> ReadFinalVerificationsAsync(UpdateSequenceResult result)
