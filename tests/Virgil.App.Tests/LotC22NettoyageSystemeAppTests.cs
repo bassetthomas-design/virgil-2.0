@@ -32,10 +32,15 @@ public sealed class LotC22NettoyageSystemeAppTests
         var model = new CleanupReviewViewModel([new CleanupCategoryItem("Nettoyage", rows)]);
         Assert.True(model.HasSelection);
         Assert.Equal(new[] { temporary, components }, model.BuildSelection());
-        model.ChangeSelection([new CleanupReviewLeaf(candidates[0].FullPath, 1, 5, true)], false);
+        var zones = Assert.Single(model.Categories).Children;
+        zones[0].IsExpanded = true;
+        var folder = Assert.Single(zones[0].Children);
+        folder.IsExpanded = true;
+        folder.Children[0].IsChecked = false;
         Assert.Contains(components, model.BuildSelection());
         Assert.Single(model.BuildSelection()[0].Candidates);
-        model.ChangeSelection([new CleanupReviewLeaf("\0Système:WindowsComponentStore", 1, 0, true)], false);
+        zones[1].IsExpanded = true;
+        Assert.Single(zones[1].Children).IsChecked = false;
         Assert.DoesNotContain(components, model.BuildSelection());
     }
 
