@@ -145,7 +145,7 @@ public sealed class WindowsStartupInventorySource : IStartupInventorySource
 
         var xml = new List<StartupItem>();
         var warnings = new List<string>();
-        ReadTasks(folder, xml, warnings, token);
+        ReadTasks(folder, folder, xml, warnings, token);
         if (!scheduled.Warnings.Contains(WindowsScheduledTaskReader.ReadWarning, StringComparer.Ordinal))
             warnings.RemoveAll(warning => warning == WindowsScheduledTaskReader.ReadWarning);
         return new(scheduled.Items.Concat(xml).DistinctBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
@@ -159,12 +159,14 @@ public sealed class WindowsStartupInventorySource : IStartupInventorySource
     }
     public static string State(byte[]? value) => value is { Length: >= 12 } ? value[0] switch
     { 2 or 6 => "Activé", 3 or 7 => "Désactivé", _ => "État inconnu" } : "État inconnu";
-    private static void ReadTasks(string folder, List<StartupItem> items, List<string> warnings, CancellationToken token)
+    private static void ReadTasks(string folder, string root, List<StartupItem> items, List<string> warnings, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         try
         {
             if (!Directory.Exists(folder)) return;
+            var relativeFolder = Path.GetRelativePath(root, folder);
+            var taskFolder = relativeFolder == "." ? @"\" : @"\" + relativeFolder.Replace(Path.DirectorySeparatorChar, '\\') + @"\";
             foreach (var path in Directory.EnumerateFiles(folder))
             {
                 token.ThrowIfCancellationRequested();
@@ -177,12 +179,13 @@ public sealed class WindowsStartupInventorySource : IStartupInventorySource
                     var source = logon ? WindowsScheduledTaskReader.Source : WindowsScheduledTaskReader.BootSource;
                     var command = document.Descendants(ns + "Exec").Elements(ns + "Command").Select(e => e.Value).FirstOrDefault() ?? "Commande indisponible";
                     var disabled = document.Descendants(ns + "Settings").Elements(ns + "Enabled").Any(e => e.Value == "false");
-                    items.Add(Item(System.IO.Path.GetFileName(path), source, command, disabled ? "Désactivé" : "Activé", directFile: true));
+                    items.Add(Item(System.IO.Path.GetFileName(path), source, command, disabled ? "Désactivé" : "Activé", directFile: true)
+                        with { TaskFolder = taskFolder });
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
                 { warnings.Add("Une tâche planifiée est illisible."); }
             }
-            foreach (var child in Directory.EnumerateDirectories(folder)) ReadTasks(child, items, warnings, token);
+            foreach (var child in Directory.EnumerateDirectories(folder)) ReadTasks(child, root, items, warnings, token);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         { warnings.Add(WindowsScheduledTaskReader.ReadWarning); }

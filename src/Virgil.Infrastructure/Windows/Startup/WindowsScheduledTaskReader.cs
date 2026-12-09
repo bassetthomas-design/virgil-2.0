@@ -66,7 +66,7 @@ public sealed class WindowsScheduledTaskReader(IProcessRunner runner) : ISchedul
                 var metadata = StartupFileMetadata.Read(command, directFile: !command.StartsWith('"'));
                 var source = row.Trigger == "Boot" ? BootSource : Source;
                 return new StartupItem(row.Name, source, metadata.Path, state, metadata.Publisher, metadata.Signature,
-                    "Impact au démarrage non mesuré");
+                    "Impact au démarrage non mesuré", TaskFolder: row.Path);
             }).ToArray();
             return new(items, supported.Length == rows.Length ? [] : [UnsupportedTriggerWarning]);
         }
