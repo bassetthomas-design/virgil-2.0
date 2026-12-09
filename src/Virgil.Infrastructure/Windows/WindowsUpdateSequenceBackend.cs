@@ -224,7 +224,12 @@ public sealed class WindowsUpdateSequenceBackend(
         if (prepare)
         {
             var restoreNotes = output.Where(line => line.Step == "restore-point" && line.Status is not ("OK" or nameof(RestoreProtocolStatus.DETAIL))).Select(line => line.Message);
-            var restoreMessage = _prepared ? WithoutProgressMessages(string.Join("\n", restoreNotes.Prepend($"Point de restauration vérifié (numéro {_restorePointSequenceNumber})."))) : ReadableOutput(result.Message);
+            var restoreOpening = output.Any(line => line is { Step: "restore-point", Status: "INFO" })
+                ? $"Point de restauration retenu (numéro {_restorePointSequenceNumber})."
+                : $"Point de restauration vérifié (numéro {_restorePointSequenceNumber}).";
+            var restoreMessage = _prepared
+                ? WithoutProgressMessages(string.Join("\n", restoreNotes.Prepend(restoreOpening)))
+                : ReadableOutput(result.Message);
             results.Add(new(new("restore", "Point de restauration", UpdateComponent.Restore), _prepared, false, restoreMessage) { RestorePointVerified = result.HasResponse ? _prepared : null, SafetyBlocked = !_prepared,
                 TechnicalDetails = output.FirstOrDefault(line => line.Step == "restore-point" && line.Status == nameof(RestoreProtocolStatus.DETAIL))?.Message });
         }

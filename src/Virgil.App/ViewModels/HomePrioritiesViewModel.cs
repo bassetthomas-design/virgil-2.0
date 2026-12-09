@@ -35,7 +35,9 @@ public sealed partial class HomePrioritiesViewModel : ObservableObject, IDisposa
     {
         var measure = _store.LastPriorityPoints;
         Items.Clear();
-        foreach (var point in measure?.Value ?? []) Items.Add(HomePriorityCatalog.For(point, _clock.LocalTimeZone));
+        var updatesDetected = _store.LastDetectedUpdates is { Value: > 0 };
+        foreach (var point in measure?.Value ?? [])
+            Items.Add(HomePriorityCatalog.For(point, _clock.LocalTimeZone, updatesDetected));
         Resolved.Clear();
         foreach (var point in _store.LastResolvedPoints) Resolved.Add(HomePriorityCatalog.ResolvedText(point, _clock.LocalTimeZone));
         StatusText = measure is null ? "Aucune analyse récente : lancez un scan pour voir les priorités."

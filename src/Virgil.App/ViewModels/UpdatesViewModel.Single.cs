@@ -274,6 +274,8 @@ public partial class UpdatesViewModel
                 Kind = ReportKind.Updates, Module = "Mises à jour", Title = "Mettre à jour " + card.Title,
                 Summary = card.Title + " : " + card.Status, SimpleView = _sequenceReport, RestartRequired = RebootRequired,
                 Severity = card.Status is "mis à jour" or "à jour" ? ReportSeverity.Success : ReportSeverity.Warning,
+                Errors = own is { WasSkipped: false, Succeeded: false } && !result.WasRefused
+                    ? [card.Title + " : " + card.Detail] : [],
                 ExecutedActions = own is null || own.WasSkipped || result.WasRefused ? [] : [new ReportAction
                 { Name = card.Title, Result = card.Detail, Status = own.Succeeded ? ReportActionStatus.Executed : ReportActionStatus.Failed }]
             });
