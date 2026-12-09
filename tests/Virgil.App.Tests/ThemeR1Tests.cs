@@ -326,11 +326,11 @@ public sealed class ThemeR1Tests(ITestOutputHelper output)
         AssertLabels("Views/StartupView.xaml",
         [
             "Activer", "Actualiser", "Annuler",
-            "Chemin / commande", "Confirmer", "Confirmer la modification du démarrage",
-            "Démarrage", "Désactiver", "Impact",
+            "Confirmer", "Confirmer la modification du démarrage",
+            "Démarrage", "Désactiver",
             "J’ai compris les effets et je confirme cette modification.", "Nom", "Restaurer la dernière modification",
-            "Signature", "Source", "Sélectionnez une entrée pour modifier son autorisation. Les tâches planifiées restent en lecture seule. Toute modification nécessite votre confirmation, une sauvegarde vérifiée et un point de restauration.",
-            "Éditeur", "État",
+            "Sélectionnez une entrée pour modifier son autorisation. Les tâches planifiées restent en lecture seule. Toute modification nécessite votre confirmation, une sauvegarde vérifiée et un point de restauration.",
+            "État",
         ]);
         AssertLabels("AlphaWarningWindow.xaml",
         [

@@ -53,9 +53,9 @@ public sealed class ThemeR11Tests(ITestOutputHelper output)
         var background = Assert.Single(attributes, a => a.Name.LocalName == "Background");
         Assert.Equal(Scrim, background.Value);
         var texts = view.Descendants(Wpf + "TextBlock").ToArray();
-        Assert.Equal(new[] { "{StaticResource VirgilPageTitle}", SecondaryText, SecondaryText, SecondaryText,
+        Assert.Equal(new[] { "{StaticResource VirgilPageTitle}", SecondaryText, SecondaryText, SecondaryText, SecondaryText, SecondaryText,
             "{StaticResource VirgilSubtitle}", "{DynamicResource VirgilBodyText}" }, texts.Select(e => Value(e, "Style")));
-        Assert.All(texts, text => Assert.Null(text.Attribute("TextWrapping")));
+        Assert.All(texts.Where(text => Value(text, "Text") != "{Binding DetailsText}"), text => Assert.Null(text.Attribute("TextWrapping")));
         var buttons = view.Descendants(Wpf + "Button").ToArray();
         var confirm = Assert.Single(buttons, b => Value(b, "Content") == "Confirmer");
         Assert.Equal("{DynamicResource VirgilPrimaryButton}", Value(confirm, "Style"));
@@ -158,17 +158,24 @@ public sealed class ThemeR11Tests(ITestOutputHelper output)
         Assert.Equal(buttons.Select(b => Value(b, "Command")).OrderBy(s => s, StringComparer.Ordinal),
             commands.Select(a => a.Value).OrderBy(s => s, StringComparer.Ordinal));
 
-        var dataGrid = Assert.Single(view.Descendants(Wpf + "DataGrid"));
-        AssertAttributes(dataGrid, [
-            "ItemsSource={Binding Items}", "SelectedItem={Binding SelectedItem}", "AutoGenerateColumns=False",
-            "IsReadOnly=True", "CanUserAddRows=False"
-        ]);
-        var columns = Assert.Single(dataGrid.Elements(Wpf + "DataGrid.Columns")).Elements().ToArray();
-        Assert.All(columns, column => Assert.Equal(Wpf + "DataGridTextColumn", column.Name));
-        Assert.Equal(new[] {
-            "Nom|{Binding Name}|*", "Source|{Binding Source}|*", "Chemin / commande|{Binding Path}|2*",
-            "État|{Binding State}|", "Éditeur|{Binding Publisher}|", "Signature|{Binding Signature}|", "Impact|{Binding Impact}|"
-        }, columns.Select(c => string.Join("|", Value(c, "Header"), Value(c, "Binding"), Value(c, "Width"))));
+        var dataGrids = view.Descendants(Wpf + "DataGrid").ToArray();
+        Assert.Equal(2, dataGrids.Length);
+        var main = Assert.Single(dataGrids, grid => Value(grid, "ItemsSource") == "{Binding Rows}");
+        var microsoft = Assert.Single(dataGrids, grid => Value(grid, "ItemsSource") == "{Binding MicrosoftTaskRows}");
+        AssertGrid(main, "Rows", "SelectedRow");
+        AssertGrid(microsoft, "MicrosoftTaskRows", "SelectedMicrosoftRow");
+
+        void AssertGrid(XElement dataGrid, string items, string selection)
+        {
+            AssertAttributes(dataGrid, [
+                $"ItemsSource={{Binding {items}}}", $"SelectedItem={{Binding {selection}}}", "AutoGenerateColumns=False",
+                "IsReadOnly=True", "CanUserAddRows=False", "RowDetailsVisibilityMode=VisibleWhenSelected"
+            ]);
+            var columns = Assert.Single(dataGrid.Elements(Wpf + "DataGrid.Columns")).Elements().ToArray();
+            Assert.All(columns, column => Assert.Equal(Wpf + "DataGridTextColumn", column.Name));
+            Assert.Equal(new[] { "Nom|{Binding Name}|*", "État|{Binding StateText}|2*" },
+                columns.Select(c => string.Join("|", Value(c, "Header"), Value(c, "Binding"), Value(c, "Width"))));
+        }
 
         var checkBox = Assert.Single(view.Descendants(Wpf + "CheckBox"));
         Assert.Equal(Acceptance, Value(checkBox, "Content"));
@@ -182,12 +189,13 @@ public sealed class ThemeR11Tests(ITestOutputHelper output)
             || a.Name.LocalName.StartsWith("AutomationProperties.", StringComparison.Ordinal));
 
         string[] labels = [
-            "Activer", "Actualiser", "Annuler", "Chemin / commande", "Confirmer", "Confirmer la modification du démarrage",
-            "Démarrage", "Désactiver", "Impact", Acceptance, "Nom", "Restaurer la dernière modification", "Signature", "Source",
-            Help, "Éditeur", "État"
+            "Activer", "Actualiser", "Annuler", "Confirmer", "Confirmer la modification du démarrage",
+            "Démarrage", "Désactiver", Acceptance, "Nom", "Restaurer la dernière modification",
+            Help, "État"
         ];
         Assert.Equal(labels.OrderBy(s => s, StringComparer.Ordinal), attributes
             .Where(a => (a.Name.LocalName is "Content" or "Text" or "Header" or "Title") && !a.Value.StartsWith('{'))
+            .Where(a => a.Name.LocalName != "Header" || !a.Parent!.Ancestors(Wpf + "DataGrid").Contains(microsoft))
             .Select(a => a.Value).OrderBy(s => s, StringComparer.Ordinal));
     }
 
@@ -195,7 +203,7 @@ public sealed class ThemeR11Tests(ITestOutputHelper output)
     public void Startup_view_keeps_no_menu_no_face_and_no_back_button()
     {
         var view = Startup();
-        string[] forbidden = ["VirgilCoreControl", "ComboBox", "Expander", "ContextMenu", "Menu", "MenuItem", "TabControl", "Popup"];
+        string[] forbidden = ["VirgilCoreControl", "ComboBox", "ContextMenu", "Menu", "MenuItem", "TabControl", "Popup"];
         Assert.DoesNotContain(view.Descendants(), e => forbidden.Contains(e.Name.LocalName));
         Assert.DoesNotContain(view.Descendants().Attributes(), a => a.Value.Contains("retour", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(view.DescendantNodes().OfType<XText>(), t => t.Value.Contains("retour", StringComparison.OrdinalIgnoreCase));
