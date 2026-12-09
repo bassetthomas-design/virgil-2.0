@@ -47,7 +47,8 @@ public enum CleanupZoneId
     WindowsOld,
     PrefetchInformation,
     OldDownloads,
-    SoftwareLeftovers
+    SoftwareLeftovers,
+    WindowsComponentStore
 }
 
 public enum CleanupStepStatus
@@ -198,6 +199,7 @@ public sealed record CleanupStepResult(
     public string QuarantineSummary => $"{QuarantinedFiles} fichiers mis en quarantaine ({QuarantinedBytes} octets), conservé {QuarantineRetentionDays} jours en quarantaine, puis effacement définitif proposé avec confirmation";
     /// <summary>Renseigné uniquement pour un refus avant effet, jamais pour une erreur d'exécution.</summary>
     public string? RefusalReason { get; init; }
+    public string? SpaceSummary { get; init; }
 }
 
 public sealed record CleanupSessionReport(
