@@ -20,6 +20,7 @@ internal sealed class SystemCleanupRunner(ISystemCleanupHost host, TimeProvider 
     {
         var root = Path.Combine(Path.GetDirectoryName(systemDirectory)!, "SoftwareDistribution", "Download");
         var lines = new List<string>();
+        var restartErrors = new List<string>();
         var deleted = 0;
         var remaining = 0;
         var failedEntries = 0;
@@ -120,11 +121,13 @@ internal sealed class SystemCleanupRunner(ISystemCleanupHost host, TimeProvider 
                 }
                 catch (Exception)
                 {
-                    Error($"Le service {name} n'a pas redémarré : redémarrez le PC pour que Windows le relance.");
+                    restartErrors.Add(ErrorPrefix + $"Le service {name} n'a pas redémarré : redémarrez le PC pour que Windows le relance.");
                     code = 2;
                 }
             }
         }
+        // Les erreurs de relance doivent rester visibles dans les rapports à nombre de lignes limité.
+        lines.InsertRange(0, restartErrors);
         return Finish(code);
 
         void Error(string message) => lines.Add(ErrorPrefix + message.Replace('\r', ' ').Replace('\n', ' '));

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Virgil.Contracts;
 using Virgil.Contracts.Actions;
+using Virgil.Core.Actions;
 using Virgil.Core.Cleanup;
 using Virgil.Core.Interventions;
 using Virgil.Infrastructure.Windows;
