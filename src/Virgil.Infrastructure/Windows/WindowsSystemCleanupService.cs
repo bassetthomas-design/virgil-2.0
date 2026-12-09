@@ -68,7 +68,7 @@ public sealed class WindowsSystemCleanupService(IInterventionElevatedHelperClien
     private static string PartialError(CleanupZoneId zone, int code) => zone switch
     {
         CleanupZoneId.WindowsUpdateCache => $"Cache Windows Update : nettoyage incomplet (code {code}).",
-        CleanupZoneId.DeliveryOptimizationCache => $"Cache Delivery Optimization non vidé : l'outil Windows a renvoyé le code {code}.",
+        CleanupZoneId.DeliveryOptimizationCache => $"Échec du vidage du cache Delivery Optimization : l'outil Windows a renvoyé le code {code}.",
         _ => $"Anciennes mises à jour Windows : DISM a renvoyé le code {code}. Redémarrez le PC puis relancez le nettoyage."
     };
 }

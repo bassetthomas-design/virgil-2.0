@@ -258,7 +258,7 @@ public sealed class LotC22NettoyageSystemeTests
 
     [Theory]
     [InlineData(Wu, "Cache Windows Update", "Fichiers de mises à jour déjà téléchargés par Windows Update. Virgil arrête Windows Update et BITS, vide le dossier Download, puis les relance.")]
-    [InlineData(Do, "Cache Delivery Optimization", "Cache de distribution des mises à jour Windows, vidé par l'outil officiel de Windows.")]
+    [InlineData(Do, "Cache Delivery Optimization", "Cache de distribution des mises à jour Windows. L'outil officiel de Windows permet de le vider.")]
     [InlineData(Components, "Anciennes mises à jour Windows (composants)", "Anciennes versions de composants remplacées par des mises à jour, nettoyées par l'outil officiel de Windows (DISM). Les mises à jour installées restent désinstallables.")]
     public void T15_CatalogActivatesOnlySystemZones(CleanupZoneId id, string title, string description)
     {
@@ -278,7 +278,7 @@ public sealed class LotC22NettoyageSystemeTests
     [Theory]
     [InlineData(Wu, InterventionId.CleanWindowsUpdateCache, InterventionStatus.Completed, 0, "VIRGIL|cleanup|DONE|3|0", CleanupStepStatus.Completed, null)]
     [InlineData(Wu, InterventionId.CleanWindowsUpdateCache, InterventionStatus.PartialFailure, 2, "VIRGIL|cleanup|ERROR|" + RestartError, CleanupStepStatus.Failed, RestartError)]
-    [InlineData(Do, InterventionId.CleanDeliveryOptimizationCache, InterventionStatus.PartialFailure, 1, "", CleanupStepStatus.PartialFailure, "Cache Delivery Optimization non vidé : l'outil Windows a renvoyé le code 1.")]
+    [InlineData(Do, InterventionId.CleanDeliveryOptimizationCache, InterventionStatus.PartialFailure, 1, "", CleanupStepStatus.PartialFailure, "Échec du vidage du cache Delivery Optimization : l'outil Windows a renvoyé le code 1.")]
     [InlineData(Components, InterventionId.CleanComponentStore, InterventionStatus.Cancelled, -1, "", CleanupStepStatus.Cancelled, "Nettoyage annulé.")]
     [InlineData(Wu, InterventionId.CleanWindowsUpdateCache, InterventionStatus.Failed, -1, "", CleanupStepStatus.Failed, "Droits administrateur requis.")]
     public async Task T16_ElevatedStatusAndMeasurements(CleanupZoneId zone, InterventionId id, InterventionStatus status,
