@@ -63,6 +63,8 @@ public sealed class OperationCancellationSafetyTests
     [InlineData(InterventionId.ResetStoreCache)]
     [InlineData(InterventionId.ScheduleSystemDiskCheck)]
     [InlineData(InterventionId.ResetWindowsUpdate)]
+    [InlineData(InterventionId.CleanDeliveryOptimizationCache)]
+    [InlineData(InterventionId.CleanComponentStore)]
     public async Task ElevatedAtomicCommandFinishesAfterCancellationWithoutReceivingKillToken(InterventionId action)
     {
         using var cancellation = new CancellationTokenSource();
