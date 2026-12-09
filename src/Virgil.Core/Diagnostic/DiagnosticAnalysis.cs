@@ -24,7 +24,8 @@ public interface IDiagnosticSignalSource
 }
 public enum DiagnosticSuggestion { None, Cleanup, Updates, Close, StartupLater }
 public sealed record DiagnosticIssue(string Id, string Title, string Description, int Severity, int Impact,
-    string Category, DiagnosticSuggestion Suggestion = DiagnosticSuggestion.None, ProcessResourceInfo? Process = null);
+    string Category, DiagnosticSuggestion Suggestion = DiagnosticSuggestion.None, ProcessResourceInfo? Process = null,
+    string? Recommendation = null);
 public sealed record HealthScore(int Value, bool IsPartial)
 {
     public int FailedReadCount { get; init; }
@@ -78,7 +79,7 @@ public static class DiagnosticAnalyzer
             || source.Equals("DistributedCOM", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static DiagnosticFindings Analyze(DiagnosticSnapshot snapshot, DiagnosticSignals signals, DiagnosticSnapshot? previous = null)
+    public static DiagnosticFindings Analyze(DiagnosticSnapshot snapshot, DiagnosticSignals signals, DiagnosticSnapshot? previous = null, bool updatesDetected = true)
     {
         var issues = new List<DiagnosticIssue>();
         var missing = new List<string>();
@@ -131,11 +132,21 @@ public static class DiagnosticAnalyzer
             if (distributedComOnly)
                 description += " Les erreurs DistributedCOM sont fréquentes et le plus souvent sans gravité ; aucune mise à jour n'est proposée.";
             issues.Add(new("windows.errors", "Windows a quelques réclamations", description, 2, 10, "errors",
-                distributedComOnly ? DiagnosticSuggestion.None : DiagnosticSuggestion.Updates));
+                !distributedComOnly && updatesDetected ? DiagnosticSuggestion.Updates : DiagnosticSuggestion.None,
+                Recommendation: !distributedComOnly && !updatesDetected
+                    ? "Aucune mise à jour à installer n'est détectée : aucune action proposée par Virgil." : null));
         }
         if (!signals.Devices.IsAvailable) Missing("Pilotes", signals.Devices.Reason, signals.Devices.IsReadFailure);
-        else foreach (var device in signals.Devices.Value) issues.Add(new("device." + device.Name + "." + device.ProblemCode,
-            device.Name + " : périphérique en échec", $"Code problème {device.ProblemCode}, statut {device.Status}. Consultez Mises à jour avant toute intervention.", 3, 10, "devices", DiagnosticSuggestion.Updates));
+        else foreach (var device in signals.Devices.Value)
+        {
+            var description = $"Code problème {device.ProblemCode}, statut {device.Status}.";
+            if (updatesDetected) description += " Consultez Mises à jour avant toute intervention.";
+            issues.Add(new("device." + device.Name + "." + device.ProblemCode,
+                device.Name + " : périphérique en échec", description, 3, 10, "devices",
+                updatesDetected ? DiagnosticSuggestion.Updates : DiagnosticSuggestion.None,
+                Recommendation: updatesDetected ? null
+                    : "Aucune mise à jour à installer n'est détectée : vérifiez ce périphérique dans le Gestionnaire de périphériques de Windows."));
+        }
         if (!signals.Processes.IsAvailable) Missing("Processus", signals.Processes.Reason, signals.Processes.IsReadFailure);
         else foreach (var p in snapshot.Processes.Where(IsKnownLauncher))
         {

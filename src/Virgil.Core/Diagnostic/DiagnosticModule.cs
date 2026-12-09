@@ -5,7 +5,8 @@ using Virgil.Core.Actions;
 namespace Virgil.Core.Diagnostic;
 
 public sealed class DiagnosticModule(DiagnosticSampler sampler, IDiagnosticSignalSource? signals = null,
-    Virgil.Core.Resources.IProcessActionService? processes = null, IConfirmedPlanGate? gate = null) : IMaintenanceModule
+    Virgil.Core.Resources.IProcessActionService? processes = null, IConfirmedPlanGate? gate = null,
+    Func<bool>? updatesDetected = null) : IMaintenanceModule
 {
     private DiagnosticSignals? _cached;
     private DiagnosticSnapshot? _previous;
@@ -19,7 +20,7 @@ public sealed class DiagnosticModule(DiagnosticSampler sampler, IDiagnosticSigna
         var observed = _cached ?? (signals is null ? DiagnosticSignals.Unavailable : await signals.ReadAsync(cancellationToken).ConfigureAwait(false));
         cancellationToken.ThrowIfCancellationRequested();
         _cached = observed;
-        var findings = DiagnosticAnalyzer.Analyze(snapshot, observed, _previous);
+        var findings = DiagnosticAnalyzer.Analyze(snapshot, observed, _previous, updatesDetected?.Invoke() ?? true);
         _previous = snapshot;
         return findings;
     }

@@ -24,6 +24,7 @@ public interface ISystemStatusStore
     MeasuredStatus<DiskScanInfo>? LastSystemDisk { get; }
     MeasuredStatus<CleanupScanInfo>? LastCleanupEstimate { get; }
     MeasuredStatus<int>? LastPriorities { get; }
+    MeasuredStatus<int>? LastDetectedUpdates { get; }
     MeasuredStatus<IReadOnlyList<PriorityPoint>>? LastPriorityPoints { get; }
     IReadOnlyList<PriorityPoint> LastResolvedPoints { get; }
     event EventHandler? Changed;
@@ -40,6 +41,7 @@ public sealed class SystemStatusStore : ISystemStatusStore
     private MeasuredStatus<DiskScanInfo>? _disk;
     private MeasuredStatus<CleanupScanInfo>? _cleanup;
     private MeasuredStatus<int>? _priorities;
+    private MeasuredStatus<int>? _detectedUpdates;
     private MeasuredStatus<IReadOnlyList<PriorityPoint>>? _priorityPoints;
     private MeasuredStatus<IReadOnlyList<PriorityPoint>>? _scanPoints;
     private MeasuredStatus<IReadOnlyList<PriorityPoint>>? _diagnosticPoints;
@@ -48,6 +50,7 @@ public sealed class SystemStatusStore : ISystemStatusStore
     public MeasuredStatus<DiskScanInfo>? LastSystemDisk { get { lock (_sync) return _disk; } }
     public MeasuredStatus<CleanupScanInfo>? LastCleanupEstimate { get { lock (_sync) return _cleanup; } }
     public MeasuredStatus<int>? LastPriorities { get { lock (_sync) return _priorities; } }
+    public MeasuredStatus<int>? LastDetectedUpdates { get { lock (_sync) return _detectedUpdates; } }
     public MeasuredStatus<IReadOnlyList<PriorityPoint>>? LastPriorityPoints { get { lock (_sync) return _priorityPoints; } }
     public IReadOnlyList<PriorityPoint> LastResolvedPoints { get { lock (_sync) return _resolved; } }
     public event EventHandler? Changed;
@@ -60,6 +63,8 @@ public sealed class SystemStatusStore : ISystemStatusStore
             var disk = report.Disks.FirstOrDefault(d => d.IsSystemDrive);
             if (disk is { TotalBytes: > 0 }) Set(ref _disk, disk, report.CapturedAt);
             if (report.Cleanup.WasAnalyzed && report.Cleanup.Errors.Count == 0) Set(ref _cleanup, report.Cleanup, report.CapturedAt);
+            if (report.Mode == ScanMode.Deep && report.Updates is { WasAnalyzed: true, Errors.Count: 0 })
+                Set(ref _detectedUpdates, report.Updates.ApplicationUpdates, report.CapturedAt);
             var fresh = report.Findings.Where(f => f.Severity >= ScanSeverity.Attention).OrderByDescending(f => f.Severity)
                 .Select((f, order) => new PriorityPoint(f.Id, f.Title, f.Value ?? string.Empty, order)
                 { Source = PrioritySource.Scan, State = PriorityState.Active, MeasuredAt = report.CapturedAt }).ToArray();

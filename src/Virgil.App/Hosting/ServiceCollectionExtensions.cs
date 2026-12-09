@@ -69,7 +69,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<DiagnosticSampler>(sp => new DiagnosticSampler(sp.GetRequiredService<IDiagnosticSource>(), sp.GetRequiredService<TimeProvider>()));
         services.AddTransient<IDiagnosticSignalSource>(sp => new WindowsDiagnosticSignals(sp.GetRequiredService<ProcessProtectionPolicy>()));
         services.AddTransient<DiagnosticModule>(sp => new DiagnosticModule(sp.GetRequiredService<DiagnosticSampler>(),
-            sp.GetRequiredService<IDiagnosticSignalSource>(), sp.GetRequiredService<IProcessActionService>(), sp.GetRequiredService<IConfirmedPlanGate>()));
+            sp.GetRequiredService<IDiagnosticSignalSource>(), sp.GetRequiredService<IProcessActionService>(), sp.GetRequiredService<IConfirmedPlanGate>(),
+            updatesDetected: () => sp.GetRequiredService<ISystemStatusStore>().LastDetectedUpdates is { Value: > 0 }));
         services.AddTransient<IMaintenanceModule>(sp => sp.GetRequiredService<DiagnosticModule>());
         services.AddSingleton<IProcessRunner>(_ => new Virgil.Infrastructure.Processes.ProcessRunner());
 
