@@ -72,9 +72,14 @@ internal static class UpdateRestorePoint
 
         if (readError is { } error) return ReadFailure(error, creation);
         if (existing is not null)
-            return (true, Selected(existing) + "\nVIRGIL|restore-point|INFO|point existant du " +
-                existing.CreationTime.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("fr-FR")) +
-                " (" + Safe(existing.Description) + ") réutilisé", "");
+        {
+            var date = existing.CreationTime.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("fr-FR"));
+            var descriptionAtDate = $"{date} ({Safe(existing.Description)})";
+            var note = previousNumbers.Contains(existing.SequenceNumber)
+                ? $"point existant du {descriptionAtDate} réutilisé"
+                : $"point apparu pendant la création du {descriptionAtDate} retenu : description différente de celle de la session";
+            return (true, Selected(existing) + "\nVIRGIL|restore-point|INFO|" + note, "");
+        }
 
         var detail = Detail($"{nameof(creation)}={creation.ExitCode} {creation.StandardError}");
         if (creation.ExitCode != 0)
