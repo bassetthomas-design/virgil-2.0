@@ -21,6 +21,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
 
     private readonly PersonalFolderPolicy? _personal;
     private readonly ICleanupDisk _disk;
+    private readonly ISystemCleanupService? _systemCleanup;
 
     public CleanupExecutionService(
         ICleanupDisk disk,
@@ -28,10 +29,12 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
         Func<DateTimeOffset>? now = null,
         IRecycleBinService? recycleBinService = null,
         CleanupSafetyClassifier? safetyClassifier = null,
-        PersonalFolderPolicy? personal = null)
+        PersonalFolderPolicy? personal = null,
+        ISystemCleanupService? systemCleanup = null)
     {
         _disk = disk;
         _personal = personal;
+        _systemCleanup = systemCleanup;
         _gate = gate;
         _now = now ?? (() => DateTimeOffset.Now);
         _recycleBinService = recycleBinService ?? disk.RecycleBin;
@@ -48,7 +51,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
     }
 
     public Task<CleanupSelectionResult> ExecuteSelectionAsync(IReadOnlyList<CleanupZonePreview> selection, ConfirmedPlan? plan,
-        IProgress<CleanupProgress>? progress, CancellationToken cancellationToken) => Task.Run(() =>
+        IProgress<CleanupProgress>? progress, CancellationToken cancellationToken) => Task.Run(async () =>
     {
         var snapshot = selection.Select(CleanupMaintenanceSnapshot.Copy).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
@@ -66,7 +69,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
         foreach (var zone in snapshot)
         {
             results.Add(cancellationToken.IsCancellationRequested ? CancelZone(zone)
-                : ExecuteConfirmedZone(zone, progress, cancellationToken));
+                : await ExecuteConfirmedZone(zone, progress, cancellationToken).ConfigureAwait(false));
         }
         return new CleanupSelectionResult(results, null);
     }, CancellationToken.None);
@@ -111,7 +114,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
             errors.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
     }
 
-    private CleanupStepResult ExecuteZone(
+    private async Task<CleanupStepResult> ExecuteZone(
         CleanupZonePreview preview,
         ConfirmedPlan? plan,
         IProgress<CleanupProgress>? progress,
@@ -152,11 +155,11 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
                 RefusalReason = validation.Message
             };
 
-        return ExecuteConfirmedZone(preview, progress, cancellationToken);
+        return await ExecuteConfirmedZone(preview, progress, cancellationToken).ConfigureAwait(false);
     }
 
     // Accessible uniquement après consommation de la porte, par zone ou par sélection complète.
-    private CleanupStepResult ExecuteConfirmedZone(CleanupZonePreview preview, IProgress<CleanupProgress>? progress,
+    private async Task<CleanupStepResult> ExecuteConfirmedZone(CleanupZonePreview preview, IProgress<CleanupProgress>? progress,
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -182,6 +185,24 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
                 recycleResult.Success ? 0 : 1,
                 stopwatch.Elapsed,
                 string.IsNullOrWhiteSpace(recycleResult.ReadableError) ? Array.Empty<string>() : new[] { recycleResult.ReadableError });
+        }
+
+        if (SystemCleanupZones.Handles(preview.Definition.Id))
+        {
+            if (_systemCleanup is null)
+                return new(preview.Definition, CleanupStepStatus.Failed, 0, 0, 0, 1, stopwatch.Elapsed,
+                    ["Nettoyage Windows indisponible : service système non configuré."]);
+
+            var system = await _systemCleanup.RunAsync(preview.Definition.Id, cancellationToken).ConfigureAwait(false);
+            long freed = 0;
+            var summary = "Espace libéré non mesuré : espace libre du disque système indisponible.";
+            if (system.FreeBytesBefore is long before && system.FreeBytesAfter is long after)
+            {
+                freed = Math.Max(0, after - before);
+                summary = $"Espace libéré : {ScanRules.FormatBytes(freed)} (espace libre avant : {ScanRules.FormatBytes(before)}, après : {ScanRules.FormatBytes(after)}).";
+            }
+            return new(preview.Definition, system.Status, 0, freed, 0, system.Errors.Count, stopwatch.Elapsed, system.Errors)
+                { SpaceSummary = summary };
         }
 
         var items = new List<CleanupItemOutcome>();

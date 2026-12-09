@@ -32,7 +32,8 @@ public static class CleanupSelectionPolicy
             [CleanupZoneId.WindowsOld] = false,
             [CleanupZoneId.PrefetchInformation] = false,
             [CleanupZoneId.OldDownloads] = false,
-            [CleanupZoneId.SoftwareLeftovers] = false
+            [CleanupZoneId.SoftwareLeftovers] = false,
+            [CleanupZoneId.WindowsComponentStore] = false,
         });
 
     public static bool CanSelect(CleanupZonePreview preview) =>

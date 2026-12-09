@@ -47,8 +47,8 @@ public sealed class PersonalFolderPolicy(IKnownFoldersProvider folders)
                 preview.Definition.Id is CleanupZoneId.OldDownloads or CleanupZoneId.RecycleBin ||
                 IsPersonal(preview.Definition.RootPath, known) || candidates.Any(c => c.IsPersonalFolder) },
             Candidates = candidates,
-            EligibleFileCount = preview.Definition.Id == CleanupZoneId.RecycleBin ? preview.EligibleFileCount : candidates.Count(c => c.IsEligible),
-            EligibleBytes = preview.Definition.Id == CleanupZoneId.RecycleBin ? preview.EligibleBytes : candidates.Where(c => c.IsEligible).Sum(c => c.SizeBytes)
+            EligibleFileCount = preview.Definition.Id == CleanupZoneId.RecycleBin || SystemCleanupZones.Handles(preview.Definition.Id) ? preview.EligibleFileCount : candidates.Count(c => c.IsEligible),
+            EligibleBytes = preview.Definition.Id == CleanupZoneId.RecycleBin || SystemCleanupZones.Handles(preview.Definition.Id) ? preview.EligibleBytes : candidates.Where(c => c.IsEligible).Sum(c => c.SizeBytes)
         };
     }
 

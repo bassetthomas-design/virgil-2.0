@@ -131,8 +131,6 @@ public sealed class CleanupV2SafetyTests
     }
 
     [Theory]
-    [InlineData(CleanupZoneId.WindowsUpdateCache)]
-    [InlineData(CleanupZoneId.DeliveryOptimizationCache)]
     [InlineData(CleanupZoneId.MicrosoftStoreCache)]
     [InlineData(CleanupZoneId.WindowsOld)]
     public void Sensitive_advanced_zones_are_information_only_until_reliable(CleanupZoneId id)

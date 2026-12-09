@@ -10,7 +10,7 @@ public static class CleanupItemNature
     public static CleanupNature For(CleanupZoneId id) => id switch
     {
         CleanupZoneId.WindowsTemporaryFiles or CleanupZoneId.WindowsUpdateCache or
-        CleanupZoneId.DeliveryOptimizationCache or CleanupZoneId.WindowsOld or
+        CleanupZoneId.DeliveryOptimizationCache or CleanupZoneId.WindowsComponentStore or CleanupZoneId.WindowsOld or
         CleanupZoneId.WindowsErrorReports or CleanupZoneId.TechnicalLogs or
         CleanupZoneId.InstallerTemporaryFiles or CleanupZoneId.PrefetchInformation => CleanupNature.System,
         CleanupZoneId.OldDownloads or CleanupZoneId.RecycleBin => CleanupNature.Personal,

@@ -90,6 +90,9 @@ public sealed class CleanupPreviewService : ICleanupService, ICleanupPreviewServ
             return new CleanupZonePreview(zone, generatedAt, itemCount, itemCount, state.SizeBytes, 0, candidates, errors);
         }
 
+        if (SystemCleanupZones.Handles(zone.Id) && zone.IsExecutable)
+            return PreviewSystemZone(zone, generatedAt, cancellationToken);
+
         if (string.IsNullOrWhiteSpace(zone.RootPath))
         {
             errors.Add("Zone indisponible.");
@@ -121,6 +124,50 @@ public sealed class CleanupPreviewService : ICleanupService, ICleanupPreviewServ
         }
 
         return CreatePreview(zone, generatedAt, candidates, errors);
+    }
+
+    private static CleanupZonePreview PreviewSystemZone(CleanupZoneDefinition zone, DateTimeOffset generatedAt,
+        CancellationToken cancellationToken)
+    {
+        if (zone.Id == CleanupZoneId.WindowsComponentStore)
+            return new(zone, generatedAt, 1, 1, 0, 0, [], []);
+
+        var pending = new Stack<string>();
+        pending.Push(zone.RootPath);
+        var partial = false;
+        var count = 0;
+        long bytes = 0;
+        while (pending.TryPop(out var path))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var attributes = File.GetAttributes(path);
+                if (attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                if (attributes.HasFlag(FileAttributes.Directory))
+                {
+                    foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        pending.Push(entry);
+                    }
+                }
+                else if (path != zone.RootPath)
+                {
+                    bytes += new FileInfo(path).Length;
+                    count++;
+                }
+            }
+            catch (IOException ex) when (path == zone.RootPath && count == 0 && pending.Count == 0 &&
+                ex is DirectoryNotFoundException or FileNotFoundException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                partial = true;
+            }
+        }
+        var eligible = partial ? Math.Max(1, count) : count;
+        return new(zone, generatedAt, eligible, eligible, bytes, 0, [], partial
+            ? ["Taille estimée partielle : certains fichiers ne sont lisibles qu'avec les droits administrateur."] : []);
     }
 
     private CleanupCandidate ReadCandidate(
