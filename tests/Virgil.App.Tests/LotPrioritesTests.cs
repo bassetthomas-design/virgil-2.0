@@ -36,7 +36,7 @@ public sealed class LotPrioritesTests
         PublishDiskAndWindows(store);
 
         Assert.Equal(new[] { DiskText, WindowsText }, vm.Items.Select(i => i.Text));
-        Assert.Equal(new[] { "Ouvrir Nettoyage", "Ouvrir Mises à jour" }, vm.Items.Select(i => i.Button));
+        Assert.Equal(new[] { "Ouvrir Nettoyage", "Ouvrir Diagnostic" }, vm.Items.Select(i => i.Button));
         Assert.Equal(new[] { "Scan · mesuré à 18 h 24", "Diagnostic · mesuré à 18 h 34" }, Details(vm));
         Assert.Equal("Mesuré à 18:34", vm.MeasuredAt);
 

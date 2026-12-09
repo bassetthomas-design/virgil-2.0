@@ -10,7 +10,8 @@ public sealed record HomePriorityItem(string Id, string Text, string Button, str
 
 public static class HomePriorityCatalog
 {
-    private sealed record Entry(string Id, string Phrase, string Button, string Destination, bool Prefix, string Subject);
+    private sealed record Entry(string Id, string Phrase, string Button, string Destination, bool Prefix, string Subject,
+        bool RequiresDetectedUpdates = false);
     private static readonly Entry[] Entries =
     [
         new("disk-", "Le disque {X} est presque plein.", "Ouvrir Nettoyage", "Nettoyage", true, "Espace du disque {X}"),
@@ -19,8 +20,8 @@ public static class HomePriorityCatalog
         new("cleanup-potential-attention", "Des fichiers temporaires prennent de la place ({valeur}).", "Ouvrir Nettoyage", "Nettoyage", false, "Fichiers temporaires"),
         new("updates-preview", "Des mises à jour d'applications sont disponibles.", "Ouvrir Mises à jour", "Mises à jour", false, "Mises à jour d'applications"),
         new("updates-sensitive-preview", "Certaines mises à jour touchent des éléments sensibles : à regarder avant d'installer.", "Ouvrir Mises à jour", "Mises à jour", false, "Mises à jour sensibles"),
-        new("windows.errors", "Windows a signalé des erreurs ces dernières 24 heures.", "Ouvrir Mises à jour", "Mises à jour", false, "Erreurs Windows"),
-        new("device.", "Un périphérique ne fonctionne pas correctement.", "Ouvrir Mises à jour", "Mises à jour", true, "Périphériques"),
+        new("windows.errors", "Windows a signalé des erreurs ces dernières 24 heures.", "Ouvrir Mises à jour", "Mises à jour", false, "Erreurs Windows", RequiresDetectedUpdates: true),
+        new("device.", "Un périphérique ne fonctionne pas correctement.", "Ouvrir Mises à jour", "Mises à jour", true, "Périphériques", RequiresDetectedUpdates: true),
         new("interventions-recommended", "Virgil propose une réparation à examiner.", "Ouvrir Réparation", "Réparation", false, "Réparations"),
         new("cpu-usage", "Le processeur est très chargé.", "Ouvrir Ressources", "Ressources", false, "Charge du processeur"),
         new("resources-cpu-sustained", "Le processeur est très chargé.", "Ouvrir Ressources", "Ressources", false, "Charge du processeur"),
@@ -38,12 +39,14 @@ public static class HomePriorityCatalog
         new("process.", "Un lanceur de jeux consomme beaucoup en arrière-plan.", "Ouvrir Diagnostic", "Diagnostic", true, "Lanceur de jeux"),
         new("partial-error-", "Certaines mesures n'ont pas pu être lues.", "Ouvrir Diagnostic", "Diagnostic", true, "Mesures du scan"),
     ];
-    public static HomePriorityItem For(PriorityPoint point, TimeZoneInfo zone)
+    public static HomePriorityItem For(PriorityPoint point, TimeZoneInfo zone, bool updatesDetected = true)
     {
         var entry = Find(point);
         var item = entry is null ? new HomePriorityItem(point.Id, point.Title, "Ouvrir Diagnostic", "Diagnostic")
             : new HomePriorityItem(point.Id, Expand(entry.Phrase, entry, point)
                 .Replace("{valeur}", point.Value, StringComparison.Ordinal), entry.Button, entry.Destination);
+        if (!updatesDetected && entry is { RequiresDetectedUpdates: true })
+            item = item with { Button = "Ouvrir Diagnostic", Destination = "Diagnostic" };
         var source = point.Source == PrioritySource.Scan ? "Scan" : "Diagnostic";
         var detail = $"{source} · mesuré à {MeasureTime(point, zone)}";
         if (point.State == PriorityState.ToRecheck) detail += " · à revérifier";
