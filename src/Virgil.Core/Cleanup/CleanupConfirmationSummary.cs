@@ -18,7 +18,7 @@ public static class CleanupConfirmationSummary
         // Distinction de présentation uniquement : la nature, les gardes et la sélection restent inchangées.
         var system = selection.Where(p => CleanupItemNature.For(p) == CleanupNature.System &&
             p.Definition.Id is not (CleanupZoneId.WindowsTemporaryFiles or CleanupZoneId.WindowsUpdateCache or
-                CleanupZoneId.DeliveryOptimizationCache or CleanupZoneId.WindowsErrorReports or
+                CleanupZoneId.DeliveryOptimizationCache or CleanupZoneId.WindowsComponentStore or CleanupZoneId.WindowsErrorReports or
                 CleanupZoneId.TechnicalLogs or CleanupZoneId.InstallerTemporaryFiles or
                 CleanupZoneId.PrefetchInformation)).ToArray();
         if (personal.Length == 0 && system.Length == 0)

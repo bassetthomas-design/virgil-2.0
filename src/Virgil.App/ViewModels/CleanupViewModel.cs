@@ -874,13 +874,14 @@ public partial class CleanupViewModel : ObservableObject
 
         var recycleSummary = report.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Completed)
             ? $"\nCorbeille vidée et vérifiée : {FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés." : "";
-        VirgilMessageRequested?.Invoke($"Nettoyage terminé.\n{string.Join("\n", report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin && r.DeletedFiles > 0).Select(CleanupDeletionSummary.Zone))}{recycleSummary}\nRapport disponible.");
+        VirgilMessageRequested?.Invoke($"Nettoyage terminé.\n{string.Join("\n", report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin && (r.DeletedFiles > 0 || SystemCleanupZones.Handles(r.Zone.Id))).Select(r => SystemCleanupZones.Handles(r.Zone.Id) ? r.SpaceSummary ?? "Espace libéré non mesuré : espace libre du disque système indisponible." : CleanupDeletionSummary.Zone(r)))}{recycleSummary}\nRapport disponible.");
     }
 
     private static string? NoDeletionMessage(CleanupSessionReport report)
     {
         var skipped = report.Results.Sum(step => step.SkippedFiles);
         return report.DeletedFiles == 0 && skipped + report.ErrorFiles > 0
+            && report.Results.All(r => !SystemCleanupZones.Handles(r.Zone.Id) || r.DeletedBytes == 0)
             ? $"Nettoyage terminé : aucun fichier supprimé.\n{skipped} ignorés, {report.ErrorFiles} en échec : voir le rapport."
             : null;
     }
@@ -979,7 +980,10 @@ public partial class CleanupViewModel : ObservableObject
         builder.AppendLine($"Zones passées : {report.SkippedZones}");
         builder.AppendLine($"Annulation : {(IsCancellationReport(report) ? "oui" : "non")}");
         builder.AppendLine($"Fichiers supprimés définitivement : {CleanupDeletionSummary.FileCount(report)} ({FormatBytes(CleanupDeletionSummary.FileBytes(report))})");
-        foreach (var step in report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin && r.DeletedFiles > 0)) builder.AppendLine(CleanupDeletionSummary.Zone(step));
+        foreach (var step in report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin &&
+            (r.DeletedFiles > 0 || SystemCleanupZones.Handles(r.Zone.Id))))
+            builder.AppendLine(SystemCleanupZones.Handles(step.Zone.Id)
+                ? step.SpaceSummary ?? "Espace libéré non mesuré : espace libre du disque système indisponible." : CleanupDeletionSummary.Zone(step));
         builder.AppendLine($"Fichiers supprimés de la corbeille : {CleanupDeletionSummary.RecycleCount(report)}");
         builder.AppendLine($"Volume libéré : {FormatBytes(report.DeletedBytes)}");
         builder.AppendLine($"Volume estimé : {FormatBytes(report.EstimatedBytes)}");
@@ -1006,7 +1010,9 @@ public partial class CleanupViewModel : ObservableObject
                 ? result.Status == CleanupStepStatus.Completed
                     ? $"  Corbeille vidée et vérifiée : {result.DeletedFiles} élément(s) - {FormatBytes(result.DeletedBytes)}"
                     : $"  Corbeille : {result.DeletedFiles} - {FormatBytes(result.DeletedBytes)}"
-                : CleanupDeletionSummary.Zone(result));
+                : SystemCleanupZones.Handles(result.Zone.Id)
+                    ? "  " + (result.SpaceSummary ?? "Espace libéré non mesuré : espace libre du disque système indisponible.")
+                    : CleanupDeletionSummary.Zone(result));
             builder.AppendLine($"  Ignorés : {result.SkippedFiles} - Erreurs : {result.ErrorFiles}");
 
             foreach (var error in result.Errors.Take(3))
@@ -1116,8 +1122,8 @@ public partial class CleanupViewModel : ObservableObject
     {
         CleanupZoneId.SoftwareLeftovers => "Restes de logiciels désinstallés",
         CleanupZoneId.RecycleBin => "Corbeille",
-        CleanupZoneId.WindowsOld or CleanupZoneId.PrefetchInformation or CleanupZoneId.WindowsUpdateCache
-            or CleanupZoneId.DeliveryOptimizationCache or CleanupZoneId.OldDownloads => "Informations et à vérifier",
+        CleanupZoneId.WindowsUpdateCache or CleanupZoneId.DeliveryOptimizationCache or CleanupZoneId.WindowsComponentStore => "Nettoyage de Windows",
+        CleanupZoneId.WindowsOld or CleanupZoneId.PrefetchInformation or CleanupZoneId.OldDownloads => "Informations et à vérifier",
         _ => "Temporaires et caches"
     };
 

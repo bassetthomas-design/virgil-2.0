@@ -29,7 +29,10 @@ public enum InterventionId
     InstallMicrosoftUpdates,
     ResetStoreCache,
     ScheduleSystemDiskCheck,
-    ResetWindowsUpdate
+    ResetWindowsUpdate,
+    CleanWindowsUpdateCache,
+    CleanDeliveryOptimizationCache,
+    CleanComponentStore
 }
 
 public enum InterventionCategory

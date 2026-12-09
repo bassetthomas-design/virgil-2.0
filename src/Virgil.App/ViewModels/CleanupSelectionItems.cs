@@ -34,7 +34,8 @@ public sealed partial class CleanupSelectionRow : ObservableObject
 public sealed class CleanupGroupItem : ObservableObject
 {
     public CleanupGroupItem(CleanupGroup group, IEnumerable<CleanupZonePreview> previews)
-        : this(group, previews.Where(p => p.EligibleBytes > 0 || p.Definition.Id == CleanupZoneId.RecycleBin).OrderByDescending(p => p.EligibleBytes).Select(p => new CleanupSelectionRow(p)).ToArray()) { }
+        : this(group, previews.Where(p => p.EligibleBytes > 0 || p.Definition.Id == CleanupZoneId.RecycleBin ||
+            (SystemCleanupZones.Handles(p.Definition.Id) && p.HasEligibleCandidates)).OrderByDescending(p => p.EligibleBytes).Select(p => new CleanupSelectionRow(p)).ToArray()) { }
     public CleanupGroupItem(CleanupGroup group, IReadOnlyList<CleanupSelectionRow> rows)
     {
         Group = group;

@@ -30,6 +30,10 @@ public sealed class ElevatedCommandRunner : IElevatedCommandRunner
             return await new WindowsUpdateResetRunner(new WindowsUpdateResetHost(), TimeProvider.System,
                 Environment.SystemDirectory).RunAsync().ConfigureAwait(false);
 
+        if (command.FileName == "virgil-wu-download-cleanup")
+            return await new SystemCleanupRunner(new SystemCleanupHost(), TimeProvider.System,
+                Environment.SystemDirectory).RunAsync(cancellationToken).ConfigureAwait(false);
+
         var script = command.FileName switch
         {
             "virgil-update" => "$ErrorActionPreference='Stop'; Restart-Service -Name wuauserv -ErrorAction Stop; Get-Service wuauserv",

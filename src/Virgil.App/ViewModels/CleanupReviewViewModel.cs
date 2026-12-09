@@ -29,7 +29,9 @@ public sealed class CleanupReviewViewModel : ObservableObject
                 previews.Add(preview);
                 var leaves = preview.Definition.Id == CleanupZoneId.RecycleBin
                     ? [new CleanupReviewLeaf(RecycleKey, preview.EligibleFileCount, preview.EligibleBytes, true)]
-                    : preview.Candidates.Select(candidate => new CleanupReviewLeaf(
+                    : SystemCleanupZones.Handles(preview.Definition.Id)
+                        ? [new CleanupReviewLeaf("\0Système:" + preview.Definition.Id, preview.EligibleFileCount, preview.EligibleBytes, true)]
+                        : preview.Candidates.Select(candidate => new CleanupReviewLeaf(
                         candidate.FullPath, 1, candidate.SizeBytes, candidate.IsEligible)).ToArray();
                 categoryLeaves.AddRange(leaves);
                 zones.Add(new CleanupReviewNode(this, row.Title, leaves,
@@ -87,6 +89,12 @@ public sealed class CleanupReviewViewModel : ObservableObject
                 continue;
             }
 
+            if (SystemCleanupZones.Handles(preview.Definition.Id))
+            {
+                if (!IsExcluded("\0Système:" + preview.Definition.Id)) selected.Add(preview);
+                continue;
+            }
+
             var candidates = preview.Candidates.Where(candidate => candidate.IsEligible && !IsExcluded(candidate.FullPath)).ToArray();
             if (candidates.Length == 0) continue;
             var remnantZones = preview.Definition.RemnantZones;
@@ -111,6 +119,12 @@ public sealed class CleanupReviewViewModel : ObservableObject
         if (preview.Definition.Id == CleanupZoneId.RecycleBin)
         {
             yield return new CleanupReviewNode(this, "Vidage complet de la corbeille", leaves);
+            yield break;
+        }
+
+        if (SystemCleanupZones.Handles(preview.Definition.Id))
+        {
+            yield return new CleanupReviewNode(this, "Nettoyage complet de la zone " + preview.Definition.DisplayName, leaves);
             yield break;
         }
 

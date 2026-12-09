@@ -22,7 +22,8 @@ public sealed class InterventionsModuleTests
         var definitions = catalog.GetAll();
 
         Assert.Equal(Enum.GetValues<InterventionId>().Where(id => !UpdateMaintenanceRunner.Handles(id) &&
-            id is not (InterventionId.CreateStartupRestorePoint or InterventionId.SetStartupApproval)).Order(),
+            id is not (InterventionId.CreateStartupRestorePoint or InterventionId.SetStartupApproval or
+                InterventionId.CleanWindowsUpdateCache or InterventionId.CleanDeliveryOptimizationCache or InterventionId.CleanComponentStore)).Order(),
             definitions.Select(definition => definition.Id).Order());
         Assert.DoesNotContain(definitions, definition => definition.Id is InterventionId.CreateStartupRestorePoint or InterventionId.SetStartupApproval);
         Assert.DoesNotContain(definitions, definition =>

@@ -177,9 +177,11 @@ public static class ServiceCollectionExtensions
         services.AddTransient<QuarantineService>(sp => new QuarantineService(sp.GetRequiredService<IQuarantineStore>(),
             sp.GetRequiredService<IConfirmedPlanGate>(), sp.GetRequiredService<TimeProvider>()));
         services.AddTransient<ICleanupDisk>(_ => new Virgil.Infrastructure.Windows.CleanupDisk());
+        services.AddTransient<ISystemCleanupService>(sp => new Virgil.Infrastructure.Windows.WindowsSystemCleanupService(
+            sp.GetRequiredService<IInterventionElevatedHelperClient>()));
         services.AddTransient<ICleanupExecutionService>(sp => new CleanupExecutionService(
             sp.GetRequiredService<ICleanupDisk>(), sp.GetRequiredService<IConfirmedPlanGate>(), () => DateTimeOffset.Now, sp.GetRequiredService<IRecycleBinService>(), sp.GetRequiredService<CleanupSafetyClassifier>(),
-            sp.GetRequiredService<PersonalFolderPolicy>()));
+            sp.GetRequiredService<PersonalFolderPolicy>(), systemCleanup: sp.GetRequiredService<ISystemCleanupService>()));
         services.AddTransient<CleanupStorageAnalyzer>(_ => new CleanupStorageAnalyzer(Array.Empty<string>()));
         services.AddTransient<CleanupAnalyzer>(sp => new CleanupAnalyzer(
             sp.GetRequiredService<ICleanupPreviewService>(), sp.GetRequiredService<CleanupStorageAnalyzer>()));

@@ -13,7 +13,7 @@ public sealed class Alpha12SuppressionDirecteCoreTests
     private static readonly CancellationToken Token = CancellationToken.None;
 
     public static IEnumerable<object[]> Zones() => CleanupZoneCatalog.CreateDefault()
-        .Where(zone => zone.IsExecutable && zone.Id != CleanupZoneId.RecycleBin &&
+        .Where(zone => zone.IsExecutable && zone.Id != CleanupZoneId.RecycleBin && !SystemCleanupZones.Handles(zone.Id) &&
             zone.Classification is CleanupClassification.Cleanable or CleanupClassification.AdvancedCleanable)
         .Select(zone => zone.Id).Concat([CleanupZoneId.OldDownloads, CleanupZoneId.SoftwareLeftovers])
         .Select(id => new object[] { id });

@@ -46,6 +46,11 @@ public sealed class ElevatedActionAllowlist
             InterventionId.CreateRestorePoint => Spec(actionId, false, Command("virgil-restore-point")),
             InterventionId.RestartWindowsUpdate => Spec(actionId, false, Command("virgil-update")),
             InterventionId.ResetWindowsUpdate => Spec(actionId, reboot: false, Command("virgil-update-reset")),
+            InterventionId.CleanWindowsUpdateCache => Spec(actionId, reboot: false, Command("virgil-wu-download-cleanup")),
+            InterventionId.CleanDeliveryOptimizationCache => Spec(actionId, reboot: false,
+                Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Delete-DeliveryOptimizationCache", "-Force")),
+            InterventionId.CleanComponentStore => Spec(actionId, reboot: false,
+                Command("dism.exe", "/Online", "/Cleanup-Image", "/StartComponentCleanup")),
             InterventionId.ResetStoreCache => Spec(actionId, reboot: false, Command("wsreset.exe")),
             InterventionId.RestartAudio => Spec(actionId, false, Command("virgil-audio")),
             InterventionId.ResetPrintQueue => Spec(actionId, false, Command("virgil-print")),
@@ -75,7 +80,8 @@ public sealed class ElevatedActionAllowlist
                     InterventionId.DismScanHealth or InterventionId.ResetWinsock or InterventionId.ResetTcpIp or
                     InterventionId.CreateRestorePoint or InterventionId.CreateStartupRestorePoint or InterventionId.RenewIp or
                     InterventionId.RestartWindowsUpdate or InterventionId.RestartAudio or InterventionId.ResetPrintQueue or InterventionId.FlushDns ||
-                    actionId is InterventionId.ResetStoreCache or InterventionId.ScheduleSystemDiskCheck or InterventionId.ResetWindowsUpdate || command.Arguments.Contains("/ScanHealth")
+                    actionId is InterventionId.ResetStoreCache or InterventionId.ScheduleSystemDiskCheck or InterventionId.ResetWindowsUpdate or
+                    InterventionId.CleanDeliveryOptimizationCache or InterventionId.CleanComponentStore || command.Arguments.Contains("/ScanHealth")
             }).ToArray() };
             return true;
         }
