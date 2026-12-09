@@ -304,7 +304,7 @@ public sealed class DiagnosticFindingRow
     {
         Title = issue.Title;
         Description = issue.Description;
-        Recommendation = issue.Suggestion switch
+        Recommendation = issue.Recommendation ?? issue.Suggestion switch
         {
             DiagnosticSuggestion.None when issue.Category == "disk" => "Action proposée : sauvegardez vos fichiers et faites contrôler le disque.",
             DiagnosticSuggestion.None when issue.Category == "load" => "Action proposée : regardez les programmes les plus gourmands dans la liste des processus, puis quittez ceux que vous n'utilisez pas.",

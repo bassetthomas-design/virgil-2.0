@@ -12,16 +12,29 @@
    </WrapPanel>
   </StackPanel>
   <TextBlock DockPanel.Dock="Top" Text="{Binding SelectionDetails}" Style="{DynamicResource VirgilHudSecondaryText}" Margin="0,0,0,12" />
-  <DataGrid ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+  <Expander DockPanel.Dock="Bottom" IsExpanded="False" Header="{Binding MicrosoftTasksHeader}" Visibility="{Binding HasMicrosoftTasks, Converter={StaticResource BoolVisibility}}">
+   <DataGrid ItemsSource="{Binding MicrosoftTaskRows}" SelectedItem="{Binding SelectedMicrosoftRow}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" RowDetailsVisibilityMode="VisibleWhenSelected">
+    <DataGrid.Columns>
+     <DataGridTextColumn Header="Nom" Binding="{Binding Name}" Width="*" />
+     <DataGridTextColumn Header="État" Binding="{Binding StateText}" Width="2*" />
+    </DataGrid.Columns>
+    <DataGrid.RowDetailsTemplate>
+     <DataTemplate>
+      <TextBlock Text="{Binding DetailsText}" Style="{DynamicResource VirgilHudSecondaryText}" TextWrapping="Wrap" Margin="8" />
+     </DataTemplate>
+    </DataGrid.RowDetailsTemplate>
+   </DataGrid>
+  </Expander>
+  <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" RowDetailsVisibilityMode="VisibleWhenSelected">
    <DataGrid.Columns>
     <DataGridTextColumn Header="Nom" Binding="{Binding Name}" Width="*" />
-    <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="*" />
-    <DataGridTextColumn Header="Chemin / commande" Binding="{Binding Path}" Width="2*" />
-    <DataGridTextColumn Header="État" Binding="{Binding State}" />
-    <DataGridTextColumn Header="Éditeur" Binding="{Binding Publisher}" />
-    <DataGridTextColumn Header="Signature" Binding="{Binding Signature}" />
-    <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" />
+    <DataGridTextColumn Header="État" Binding="{Binding StateText}" Width="2*" />
    </DataGrid.Columns>
+   <DataGrid.RowDetailsTemplate>
+    <DataTemplate>
+     <TextBlock Text="{Binding DetailsText}" Style="{DynamicResource VirgilHudSecondaryText}" TextWrapping="Wrap" Margin="8" />
+    </DataTemplate>
+   </DataGrid.RowDetailsTemplate>
   </DataGrid>
  </DockPanel>
  <Grid Panel.ZIndex="20" Background="{DynamicResource App.OverlayScrimBrush}" KeyboardNavigation.TabNavigation="Cycle" Visibility="{Binding IsConfirmationOpen, Converter={StaticResource BoolVisibility}}">
