@@ -53,7 +53,8 @@ public static class CleanupActionPreviewFactory
             id += "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
                 definition.RootPath + "\n" + string.Join("\n", eligible.Select(c => c.FullPath)))));
         return new ActionPreview(id,
-            (definition.IsPersonalFolder ? "Dossier personnel — " : "") + definition.DisplayName, risk, eligible.Select(candidate => candidate.FullPath).ToArray(),
+            (definition.IsPersonalFolder ? "Dossier personnel — " : "") + definition.DisplayName, risk,
+            SystemCleanupZones.Handles(definition.Id) ? [definition.RootPath] : eligible.Select(candidate => candidate.FullPath).ToArray(),
             parameters, [definition.Effect],
             definition.RequiresElevation, false, Reversibility.None, []);
     }

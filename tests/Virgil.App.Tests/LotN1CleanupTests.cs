@@ -21,8 +21,8 @@ public sealed class LotN1CleanupTests
                 CleanupZoneId.BattleNetCache, CleanupZoneId.InternetCache],
             ["Restes de logiciels désinstallés"] = [CleanupZoneId.SoftwareLeftovers],
             ["Corbeille"] = [CleanupZoneId.RecycleBin],
-            ["Informations et à vérifier"] = [CleanupZoneId.WindowsUpdateCache, CleanupZoneId.DeliveryOptimizationCache,
-                CleanupZoneId.OldDownloads, CleanupZoneId.WindowsOld, CleanupZoneId.PrefetchInformation]
+            ["Informations et à vérifier"] = [CleanupZoneId.OldDownloads, CleanupZoneId.WindowsOld, CleanupZoneId.PrefetchInformation],
+            ["Nettoyage de Windows"] = [CleanupZoneId.WindowsUpdateCache, CleanupZoneId.DeliveryOptimizationCache, CleanupZoneId.WindowsComponentStore]
         };
         fixture.Previews.Items = expected.Values.SelectMany(ids => ids).Select((id, index) =>
             new CleanupZonePreview(new CleanupZoneDefinition(id, id.ToString(), "Description", "Zone test",

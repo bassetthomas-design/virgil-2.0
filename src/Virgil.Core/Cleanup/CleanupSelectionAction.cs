@@ -64,7 +64,8 @@ public sealed record CleanupSelectionActionResult : ActionResult
 {
     public CleanupSelectionActionResult(CleanupSelectionResult result) : base("cleanup.selection",
         !result.WasRefused && result.Steps.All(s => s.Status == CleanupStepStatus.Completed), result.WasRefused, result.RefusalReason,
-        result.Steps.SelectMany(s => s.Errors).ToArray(), result.Steps.Where(s => s.DeletedFiles > 0).Select(s => s.Zone.Id == CleanupZoneId.RecycleBin
+        result.Steps.SelectMany(s => s.Errors).ToArray(), result.Steps.Where(s => s.DeletedFiles > 0 || SystemCleanupZones.Handles(s.Zone.Id))
+            .Select(s => SystemCleanupZones.Handles(s.Zone.Id) ? s.SpaceSummary ?? "Espace libéré non mesuré : espace libre du disque système indisponible." : s.Zone.Id == CleanupZoneId.RecycleBin
             ? $"Corbeille : {s.DeletedFiles} fichiers supprimés, {s.DeletedBytes} octets libérés. Suppression irréversible."
             : CleanupDeletionSummary.Zone(s) + ".").ToArray(), [])
     { Selection = result; }

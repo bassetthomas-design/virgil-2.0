@@ -75,7 +75,9 @@ public static class ReportMapper
                 Name = result.Zone.DisplayName,
                 Status = MapCleanupStatus(result.Status),
                 Risk = result.Zone.RiskLevel.ToString(),
-                Result = result.Zone.Id == CleanupZoneId.RecycleBin ? $"{result.DeletedFiles} fichier(s), {ScanRules.FormatBytes(result.DeletedBytes)} libérés, {result.SkippedFiles} ignorés." : CleanupDeletionSummary.Zone(result) + ".",
+                Result = SystemCleanupZones.Handles(result.Zone.Id)
+                    ? result.SpaceSummary ?? "Espace libéré non mesuré : espace libre du disque système indisponible."
+                    : result.Zone.Id == CleanupZoneId.RecycleBin ? $"{result.DeletedFiles} fichier(s), {ScanRules.FormatBytes(result.DeletedBytes)} libérés, {result.SkippedFiles} ignorés." : CleanupDeletionSummary.Zone(result) + ".",
                 ReadableError = result.Errors.FirstOrDefault(),
                 TechnicalDetails = $"Durée : {result.Duration}. Fichiers en erreur : {result.ErrorFiles}. Racine : {result.Zone.RootPath}"
             })
