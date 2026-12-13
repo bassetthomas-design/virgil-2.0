@@ -134,35 +134,31 @@ public sealed class LotC18CoreTests
         var app = Assert.Single(WingetUpgradeParser.ParseJson("""
             [{"Id":"Example.Package","Name":"Example","InstalledVersion":"1.0","Available":"2.0","Source":" msstore "}]
             """).Items);
-        await Backend(runner).ExecuteAsync(new("example", "Example", UpdateComponent.Winget, app), TestContextToken);
+        await Backend(runner).ExecuteAsync(new(app.Id, "Example", UpdateComponent.Winget, app), TestContextToken);
         var arguments = Assert.Single(runner.Requests, request => request.Arguments[0] == "upgrade").Arguments;
         Assert.Equal(new[] { "upgrade", "--id", Package, "--exact", "--source", "msstore" }, arguments.Take(6));
         var caps = WingetAvailabilityService.GetCapabilities("1.8");
-        Assert.Equal(new[] { "upgrade", "--id", Package, "--exact", "--force", "--include-unknown",
-            "--include-pinned", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity" },
+        Assert.Equal(new[] { "upgrade", "--id", Package, "--exact", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity" },
             WingetUpdateExecutionService.BuildUpgradeArguments(Package, caps));
     }
 
     [Theory]
-    [InlineData("2.0", true, true, "Application mise à jour : Example.")]
+    [InlineData("2.0", true, true, "1.0 → 2.0")]
     [InlineData("1.0", true, false, "Installation terminée (code 0), mais la version installée (1.0) n'est pas celle attendue (2.0).")]
     [InlineData(null, true, false, "Installation terminée (code 0), mais la version installée n'a pas pu être confirmée.")]
-    [InlineData(null, false, true, "Application mise à jour : Example.")]
+    [InlineData(null, false, false, "pas pu être confirmée")]
     public async Task Version_check_confirms_before_success(string? version, bool wired, bool success, string message)
     {
         var runner = new Runner(version);
-        var app = new UpdateItem { Id = Package, Name = "Example", InstalledVersion = "1.0", AvailableVersion = "2.0" };
+        var app = new UpdateItem { Id = Package, Name = "Example", SourceName = "winget", InstalledVersion = "1.0", AvailableVersion = "2.0" };
         var backend = Backend(runner, wired);
-        var result = await backend.ExecuteAsync(new("example", "Example", UpdateComponent.Winget, app), TestContextToken);
+        var result = await backend.ExecuteAsync(new(app.Id, "Example", UpdateComponent.Winget, app), TestContextToken);
         Assert.Equal(success, result.Succeeded);
         Assert.Contains(message, result.Message);
-        if (!wired)
-        {
-            Assert.DoesNotContain(runner.Requests, request => request.Arguments[0] == "list");
-            return;
-        }
-        var check = Assert.Single(runner.Requests, request => request.Arguments[0] == "list");
-        Assert.Equal(new[] { "list", "--id", Package, "--exact", "--disable-interactivity" }, check.Arguments);
+        var reads = runner.Requests.Where(request => request.Arguments[0] == "list").ToArray();
+        Assert.Equal(2, reads.Length);
+        var check = reads.Last();
+        Assert.Equal(new[] { "list", "--id", Package, "--exact", "--source", "winget", "--disable-interactivity" }, check.Arguments);
         Assert.Equal(TimeSpan.FromSeconds(60), check.Timeout);
     }
 
@@ -325,6 +321,8 @@ public sealed class LotC18CoreTests
             var output = request.Arguments[0] switch
             {
                 "--version" => "v1.8.0",
+                "list" when !Requests.Any(r => r.Arguments[0] == "upgrade") =>
+                    $"{"Nom",-12}{"ID",-22}Version\n" + new string('-', 60) + $"\n{"Example",-12}{Package,-22}1.0",
                 "list" when version is not null => $"{"Nom",-12}{"ID",-22}{"Version",-8}Source\n" + new string('-', 60)
                     + $"\n{"Example",-12}{Package,-22}{version,-8}winget",
                 _ => ""

@@ -5,6 +5,7 @@ public interface IWindowsUpdateItem
 {
     string Identity => string.Empty;
     string Title => string.Empty;
+    bool IsOptional => false;
     bool IsFirmware => false;
     bool IsInstalled => false;
     bool IsFeatureUpgrade { get; }

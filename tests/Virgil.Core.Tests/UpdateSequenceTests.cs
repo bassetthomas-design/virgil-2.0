@@ -72,7 +72,7 @@ public sealed class UpdateSequenceTests
     [InlineData(InterventionId.FlushDns, "", false)]
     [InlineData(InterventionId.PrepareMicrosoftUpdates, "defender,microsoft-update", true)]
     [InlineData(InterventionId.PrepareMicrosoftUpdates, "", true)]
-    [InlineData(InterventionId.InstallMicrosoftUpdates, "software,drivers,store,windows-feature-upgrade", true)]
+    [InlineData(InterventionId.InstallMicrosoftUpdates, "software,drivers,store,windows-feature-upgrade", false)]
     [InlineData(InterventionId.InstallMicrosoftUpdates, "", false)]
     [InlineData(InterventionId.InstallMicrosoftUpdates, "software,software", false)]
     [InlineData(InterventionId.InstallMicrosoftUpdates, "unknown", false)]
@@ -104,20 +104,13 @@ public sealed class UpdateSequenceTests
     }
 
     [Fact]
-    public async Task Unknown_explicit_target_is_upgraded_with_pinned_version_and_capability_flags()
+    public async Task Unknown_or_pinned_target_is_not_forced()
     {
         var runner = new Runner();
         var backend = new WindowsUpdateSequenceBackend(runner, null!, null!, () => "helper", new WingetAvailabilityService(runner, ["winget.exe"]));
         var app = new UpdateItem { Id = "Ubisoft.Connect", Name = "Ubisoft", InstalledVersion = "< 174.2", AvailableVersion = "174.2", IsInstalledVersionUnknown = true, RequiresExplicitTarget = true };
-        Assert.True((await backend.ExecuteAsync(new(app.Id, app.Name, UpdateComponent.Winget, app), CancellationToken.None)).Succeeded);
-        var upgrade = Assert.Single(runner.Requests, r => r.Arguments[0] == "upgrade");
-        Assert.Contains("--include-unknown", upgrade.Arguments);
-        Assert.Contains("--include-pinned", upgrade.Arguments);
-        Assert.Single(upgrade.Arguments, argument => argument == "--include-unknown");
-        Assert.Single(upgrade.Arguments, argument => argument == "--include-pinned");
-        Assert.Contains("--exact", upgrade.Arguments);
-        Assert.Contains("174.2", upgrade.Arguments);
-        Assert.DoesNotContain("--all", upgrade.Arguments);
+        Assert.False((await backend.ExecuteAsync(new(app.Id, app.Name, UpdateComponent.Winget, app), CancellationToken.None)).Succeeded);
+        Assert.Empty(runner.Requests);
     }
 
     [Theory]
@@ -145,7 +138,7 @@ public sealed class UpdateSequenceTests
         public List<UpdateSequenceStep> Effects { get; } = [];
         public Action? OnExecute { get; init; }
         public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken cancellationToken)
-        { Effects.Add(step); OnExecute?.Invoke(); return Task.FromResult(new UpdateSequenceStepResult(step, true, true, "Terminé")); }
+        { Effects.Add(step); OnExecute?.Invoke(); return Task.FromResult(new UpdateSequenceStepResult(step, true, OnExecute != null, "Terminé")); }
     }
     private sealed class RejectRestoreRunner : IElevatedCommandRunner
     {

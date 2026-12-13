@@ -85,11 +85,11 @@ public sealed class OutsideWingetWindowsReader(IProcessRunner runner, IOutsideWi
           }
           if(Get-Module -ListAvailable -Name Microsoft.WinGet.Client) {
             Import-Module Microsoft.WinGet.Client -ErrorAction Stop
-            $managed+=@(Get-WinGetPackage -ErrorAction Stop | ForEach-Object {$_.Name})
+            $managed+=@(Get-WinGetPackage -ErrorAction Stop | Where-Object { $_.Source -in "winget","msstore" } | ForEach-Object {$_.Name})
           } else {
             $command=Get-Command winget.exe -ErrorAction Stop
-            $lines=@(& $command.Source list --disable-interactivity 2>$null)
-            if($LASTEXITCODE -ne 0){throw 'Inventaire indisponible'}
+            $lines=@(& $command.Source list --disable-interactivity 2>&1)
+            if($LASTEXITCODE -ne 0 -or ($lines -match 'Failed|échec|0x8A15|0x80070005')){throw 'Inventaire indisponible'}
             $separator=-1
             for($i=0;$i -lt $lines.Count;$i++){if([string]$lines[$i] -match '^\s*-{5,}\s*$'){$separator=$i;break}}
             if($separator -lt 1){throw 'Inventaire incomplet'}
@@ -98,7 +98,8 @@ public sealed class OutsideWingetWindowsReader(IProcessRunner runner, IOutsideWi
             $width=$gap.Index+$gap.Length
             foreach($line in $lines[($separator+1)..($lines.Count-1)]) {
               if([string]$line -and $line.Length -ge $width) {
-                $name=$line.Substring(0,$width).Trim()
+                if($line -notmatch '\s(winget|msstore)\s*$'){continue}
+                    $name=$line.Substring(0,$width).Trim()
                 if($name.Contains('…') -or $name.EndsWith('...')){$complete=$false} else {$managed+=$name}
               }
             }

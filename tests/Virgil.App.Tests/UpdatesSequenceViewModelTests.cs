@@ -10,6 +10,29 @@ namespace Virgil.Tests;
 
 public sealed class UpdatesSequenceViewModelTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Frozen_RunAll_executes_only_checked_target_and_reports_proof(bool proven)
+    {
+        var f = new Fixture(scan: new D1Scan());
+        f.Backend.Handler = (step, _) => Task.FromResult(new UpdateSequenceStepResult(step, proven, false,
+            proven ? "1.0 → 2.0" : "Technologies incompatibles MSI/MSIX")
+            { VerifiedStatus = proven ? "mis à jour" : "en erreur" });
+        var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
+        Assert.Empty(f.Backend.Executed);
+        Assert.False(f.Vm.SequenceChoices.Single(c => c.Step.Component == UpdateComponent.WindowsFeatureUpgrade).IsSelected);
+        foreach (var choice in f.Vm.SequenceChoices)
+            choice.IsSelected = choice.Step.Id is "app-a" or "winget-final";
+        f.Vm.ExecuteDecisionCommand.Execute(null);
+        await pending;
+        Assert.Equal(UpdateComponent.Winget, Assert.Single(f.Backend.Executed));
+        Assert.Contains(proven ? "1.0 → 2.0" : "MSI/MSIX", f.History.Report!.SimpleView);
+        Assert.Contains("non sélectionné", f.History.Report.SimpleView);
+        Assert.DoesNotContain("Tout est à jour", f.Vm.Operation.FinalSummary);
+        Assert.Equal(ReportSeverity.Warning, f.History.Report.Severity);
+    }
+
     [Fact]
     public async Task D1_real_service_keeps_same_title_applications_distinct_by_identity()
     {
@@ -22,7 +45,7 @@ public sealed class UpdatesSequenceViewModelTests
         foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Winget;
         f.Vm.ExecuteDecisionCommand.Execute(null);
         await pending;
-        var cards = f.Vm.Operation.Steps.Where(step => step.Title == "Même application").ToArray();
+        var cards = f.Vm.Operation.Steps.Where(step => step.Title.StartsWith("Même application", StringComparison.Ordinal)).ToArray();
         Assert.Collection(cards,
             card => Assert.Equal("Winget:app-a", card.Key),
             card => Assert.Equal("Winget:app-b", card.Key));
@@ -55,7 +78,7 @@ public sealed class UpdatesSequenceViewModelTests
         }
         else
         {
-            Assert.Contains("Tout est à jour.", f.Vm.Operation.FinalSummary);
+            Assert.DoesNotContain("Tout est à jour.", f.Vm.Operation.FinalSummary);
             var card = Assert.Single(f.Vm.Operation.Steps, step => step.Key == "WingetFinal:winget-final");
             Assert.Contains(card.Status, new[] { "à jour", "mis à jour" });
         }
@@ -319,10 +342,10 @@ public sealed class UpdatesSequenceViewModelTests
                 choice.IsSelected = choice.Step.Component == UpdateComponent.WingetFinal;
             f.Vm.ExecuteDecisionCommand.Execute(null);
             await pending;
-            Assert.Single(f.Backend.Executed);
+            Assert.Empty(f.Backend.Executed);
             var entry = Assert.Single(f.Vm.SequenceProgress);
-            Assert.Contains("Passe finale", entry);
-            Assert.Contains("Terminé", entry);
+            Assert.Contains("Contrôle final", entry);
+            Assert.Contains("sans installation", entry);
         }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
@@ -354,7 +377,7 @@ public sealed class UpdatesSequenceViewModelTests
         Assert.Empty(report.ExecutedActions);
         var store = Assert.Single(report.SkippedActions, action => action.Name == "Rechercher les mises à jour du Microsoft Store");
         Assert.Equal(ReportActionStatus.InformationOnly, store.Status);
-        Assert.Equal("Non disponible sur ce PC (information)", store.Result);
+        Assert.Contains("Scan Store non disponible", store.Result);
         Assert.Contains(Virgil.App.Animation.VirgilCoreState.Warning, states);
         Assert.DoesNotContain(Virgil.App.Animation.VirgilCoreState.Success, states);
     }
@@ -407,7 +430,7 @@ public sealed class UpdatesSequenceViewModelTests
         Assert.Equal(0, f.Confirmation.Calls);
         var driver = Assert.Single(f.Vm.SequenceChoices, choice => choice.Step.Component == UpdateComponent.Driver);
         Assert.True(driver.IsSelected);
-        Assert.True(Assert.Single(f.Vm.SequenceChoices, choice => choice.Step.Id == "windows-feature-upgrade").IsSelected);
+        Assert.False(Assert.Single(f.Vm.SequenceChoices, choice => choice.Step.Id == "windows-feature-upgrade").IsSelected);
         Assert.Equal(new[] { "restore", "defender", "microsoft-update", "Steam", "Battle.net", "software", "drivers", "store", "windows-feature-upgrade", "winget-final", "pending-reboot" }, f.Vm.SequenceChoices.Select(choice => choice.Step.Id));
         Assert.Equal(new[] { UpdateComponent.Restore, UpdateComponent.Defender, UpdateComponent.MicrosoftUpdate, UpdateComponent.Launcher, UpdateComponent.Launcher, UpdateComponent.Windows, UpdateComponent.Driver, UpdateComponent.Store, UpdateComponent.WindowsFeatureUpgrade, UpdateComponent.WingetFinal, UpdateComponent.PendingReboot }, f.Vm.SequenceChoices.Select(choice => choice.Step.Component));
         var information = f.Vm.SequenceChoices.Where(choice => choice.Step.Component == UpdateComponent.Launcher).ToArray();
@@ -555,10 +578,9 @@ public sealed class UpdatesSequenceViewModelTests
         await pending;
         Assert.Empty(f.Backend.Executed);
         Assert.Empty(f.History.Report!.ExecutedActions);
-        Assert.Contains(f.History.Report.SkippedActions, action => action.Result.Contains("non pris en charge automatiquement", StringComparison.Ordinal));
-        Assert.Contains(f.History.Report.SkippedActions, action => action.Result.Contains("mis à jour au prochain lancement", StringComparison.Ordinal));
-        Assert.All(f.Vm.Operation.Steps.Where(card => card.Key.StartsWith("Launcher:", StringComparison.Ordinal)),
-            card => Assert.Contains("mis à jour au prochain lancement", card.Detail, StringComparison.Ordinal));
+        Assert.Contains(f.History.Report.SkippedActions, action => action.Result == LauncherCardSummary.NoSession);
+        Assert.Contains(f.History.Report.SkippedActions, action => action.Result.Contains("Jeux à faire dans Battle.net", StringComparison.Ordinal));
+        Assert.DoesNotContain(f.Vm.Operation.Steps, card => card.Detail.Contains("mis à jour au prochain lancement", StringComparison.Ordinal));
         Assert.Equal(ReportSeverity.Warning, f.History.Report.Severity);
     }
 

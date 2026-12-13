@@ -160,7 +160,7 @@ public sealed class LotMisesAJourTests
         });
 
     [Fact]
-    public async Task Store_up_to_date_without_unmatched_items_shows_current_status_at_scan()
+    public async Task Store_empty_is_not_verified_library()
     {
         var runner = new FakeRunner { IncludeApp = false };
         using var services = Services(runner);
@@ -169,10 +169,10 @@ public sealed class LotMisesAJourTests
 
         Assert.Equal("À jour selon WinGet.", vm.WingetStatus);
         Assert.Equal("À jour selon Windows Update.", vm.WindowsUpdateStatus);
-        Assert.Contains("Microsoft Store : à jour", vm.SingleSourceSummary.Split('\n'));
+        Assert.DoesNotContain("Microsoft Store : à jour", vm.SingleSourceSummary.Split('\n'));
         var card = Assert.Single(vm.SourceCards);
         Assert.Equal("Store:store-current", card.Key);
-        Assert.Equal("à jour", card.Status);
+        Assert.Equal(StoreUpdateService.PartialStatus, card.Status);
         var property = typeof(UpdateTextCardViewModel).GetProperty("HasStoreAction");
         Assert.NotNull(property);
         Assert.False(Assert.IsType<bool>(property.GetValue(card)));
@@ -180,13 +180,13 @@ public sealed class LotMisesAJourTests
     }
 
     [Fact]
-    public void Winget_upgrade_keeps_force_and_include_unknown_flags()
+    public void Winget_upgrade_respects_unknown_versions_and_pins()
     {
         var capabilities = WingetAvailabilityService.GetCapabilities("1.8.1911");
-        Assert.Contains("--include-unknown", WingetUpdateScanService.BuildScanArguments(capabilities));
+        Assert.DoesNotContain("--include-unknown", WingetUpdateScanService.BuildScanArguments(capabilities));
         var arguments = WingetUpdateExecutionService.BuildUpgradeArguments("App.One", capabilities);
-        Assert.Contains("--force", arguments);
-        Assert.Contains("--include-unknown", arguments);
+        Assert.DoesNotContain("--force", arguments);
+        Assert.DoesNotContain("--include-unknown", arguments);
     }
 
     [Fact]

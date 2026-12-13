@@ -42,6 +42,8 @@ public sealed class UpdateRiskClassifier
     {
         "bios",
         "firmware",
+        "microprogramme",
+        "micrologiciel",
         "uefi"
     };
 

@@ -28,7 +28,7 @@ internal sealed class ComWindowsUpdateAgent : IWindowsUpdateAgent
         searcher.ServerSelection = serverSelection;
         if (serviceId is not null) searcher.ServiceID = serviceId;
         dynamic result = searcher.Search(criteria);
-        if ((int)result.ResultCode is not (2 or 3)) throw new COMException("Recherche Windows Update impossible.");
+        if ((int)result.ResultCode != 2 || (int)result.Warnings.Count != 0) throw new COMException("Recherche Windows Update impossible.");
         var updates = new List<IWindowsUpdateItem>();
         for (var i = 0; i < result.Updates.Count; i++) updates.Add(new Item(result.Updates.Item(i)));
         return Task.FromResult<IReadOnlyList<IWindowsUpdateItem>>(updates);
@@ -67,7 +67,8 @@ internal sealed class ComWindowsUpdateAgent : IWindowsUpdateAgent
         internal dynamic Value => value;
         public string Identity => (string)value.Identity.UpdateID + ":" + (int)value.Identity.RevisionNumber;
         public string Title => (string)value.Title;
-        public bool IsFirmware => new[] { "BIOS", "firmware", "UEFI" }.Any(term => Title.Contains(term, StringComparison.OrdinalIgnoreCase))
+        public bool IsOptional => (bool)value.BrowseOnly || !(bool)value.AutoSelectOnWebSites;
+        public bool IsFirmware => new[] { "BIOS", "firmware", "UEFI", "microprogramme", "micrologiciel" }.Any(term => Title.Contains(term, StringComparison.OrdinalIgnoreCase))
             || (int)value.Type == 2 && string.Equals((string)value.DriverClass, "Firmware", StringComparison.OrdinalIgnoreCase);
         public bool IsFeatureUpgrade
         {

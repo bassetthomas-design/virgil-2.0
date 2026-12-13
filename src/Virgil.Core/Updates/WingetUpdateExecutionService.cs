@@ -87,54 +87,10 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
 
         cancellationToken.ThrowIfCancellationRequested();
         var capabilities = WingetAvailabilityService.GetCapabilities(winget.Version);
-        var result = await _processRunner
-            .RunAsync(new ProcessRunRequest(
-                winget.ExecutablePath,
-                BuildPinnedUpgradeArguments(item.Id, item.AvailableVersion!, capabilities, item.SourceName),
-                TimeSpan.FromMinutes(15)),
-                CancellationToken.None)
-            .ConfigureAwait(false);
-
-        stopwatch.Stop();
-
-        if (result.Cancelled)
-        {
-            return BuildResult(item, UpdateItemStatus.Cancelled, startedAt, stopwatch.Elapsed,
-                "Installation annulée. Aucune autre mise à jour lancée.",
-                "Exécution WinGet annulée.");
-        }
-
-        if (result.TimedOut)
-        {
-            return BuildResult(item, UpdateItemStatus.Failed, startedAt, stopwatch.Elapsed,
-                "Installation interrompue par timeout.",
-                "Exécution WinGet dépassée.");
-        }
-
-        if (!string.IsNullOrWhiteSpace(result.LaunchError))
-        {
-            return BuildResult(item, UpdateItemStatus.Failed, startedAt, stopwatch.Elapsed,
-                "WinGet n'a pas pu être lancé.",
-                result.LaunchError);
-        }
-
-        if (result.ExitCode == 0)
-        {
-            if (_versionCheck is not null)
-            {
-                var verification = await _versionCheck.CheckAsync(winget.ExecutablePath, item, capabilities, cancellationToken).ConfigureAwait(false);
-                if (!verification.Confirmed)
-                    return BuildResult(item, UpdateItemStatus.Failed, startedAt, stopwatch.Elapsed,
-                        verification.FailureMessage(item.AvailableVersion), CompactTechnicalOutput(result));
-            }
-            return BuildResult(item, UpdateItemStatus.Completed, startedAt, stopwatch.Elapsed,
-                cancellationToken.IsCancellationRequested ? $"Mise à jour terminée après annulation : {item.Name}." : $"Mise à jour terminée : {item.Name}.",
-                CompactTechnicalOutput(result));
-        }
-
-        var (message, alreadyCurrent) = WingetExitCodeMessages.Describe(result, item.Id, item.Name);
-        return BuildResult(item, alreadyCurrent ? UpdateItemStatus.Completed : UpdateItemStatus.Failed,
-            startedAt, stopwatch.Elapsed, message, CompactTechnicalOutput(result));
+        var evidence = await WingetEvidence.RunAsync(_processRunner, _versionCheck ?? new(_processRunner),
+            winget.ExecutablePath, item, capabilities, cancellationToken).ConfigureAwait(false);
+        return BuildResult(item, evidence.Success ? UpdateItemStatus.Completed : UpdateItemStatus.Failed,
+            startedAt, stopwatch.Elapsed, evidence.Message, evidence.Message);
     }
 
     public UpdateExecutionResult Skip(UpdateItem item)
@@ -193,11 +149,6 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
             "--exact"
         };
         if (WingetInstalledVersionCheck.IsValidSource(source)) arguments.AddRange(["--source", source!]);
-        arguments.Add("--force");
-
-        if (capabilities.SupportsIncludeUnknown) arguments.Add("--include-unknown");
-        if (capabilities.SupportsIncludePinned) arguments.Add("--include-pinned");
-
         if (capabilities.SupportsAcceptPackageAgreements)
         {
             arguments.Add("--accept-package-agreements");

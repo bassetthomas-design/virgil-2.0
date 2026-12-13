@@ -16,7 +16,9 @@ internal sealed class SteamUpdateService(ISteamUpdateBackend backend)
             results.AddRange(initial.Select(game => GameResult(game, "non lancée", reason)));
         }
         if (token.IsCancellationRequested) { NotStarted("Non lancée : annulation avant la relance de Steam."); return results; }
-        if (!finalPassSucceeded && !singleStepSucceeded) { NotStarted("Non lancée : la passe finale des applications n’a pas été terminée."); return results; }
+        if (initial.Count == 0 || initial.Any(game => game.Error != null))
+        { NotStarted("Inventaire vide ou incomplet. Continuez dans Steam → Téléchargements."); return results; }
+        if (!finalPassSucceeded && !singleStepSucceeded) { NotStarted("Non lancée : fermeture non vérifiée, jeu en cours ou redémarrage en attente."); return results; }
         if (!await canRestart().ConfigureAwait(false))
         { NotStarted("Non lancée : un jeu tourne, Steam est ouvert ou la fermeture n’est pas vérifiée."); return results; }
         var check = await backend.SteamClient.CheckExecutableAsync(steam.SteamSession?.ExecutablePath, token).ConfigureAwait(false);
@@ -76,15 +78,16 @@ internal sealed class SteamUpdateService(ISteamUpdateBackend backend)
             var error = state.Error ?? ((state.StateFlags & (32u | 128u)) != 0 || state.StateFlags == 0 ? "Steam indique des fichiers de jeu absents ou endommagés." : null);
             var status = error is not null ? "en erreur"
                 : polls > 0 && state.StateFlags == 4 && requested.Contains(original.Id) && state.BuildId != original.BuildId ? "mis à jour"
-                : canConfirmInstalled && alwaysInstalled.Contains(original.Id) && !requested.Contains(original.Id) ? "à jour selon Steam" : "reste à installer";
-            results.Add(GameResult(original, status, error ?? (status == "reste à installer" ? "Reste à installer — Steam continue en arrière-plan." : status)));
+                : canConfirmInstalled && alwaysInstalled.Contains(original.Id) && !requested.Contains(original.Id) ? "à vérifier" : "reste à installer";
+            results.Add(GameResult(original, status, error ?? (status == "mis à jour"
+                ? $"Build Steam {original.BuildId} → {state.BuildId}" : "Continuez dans Steam → Téléchargements ; état en ligne non vérifié.")));
         }
         var steamStatus = results.Any(game => game.VerifiedStatus == "en erreur") ? "en erreur"
             : results.Any(game => game.VerifiedStatus == "reste à installer") ? "reste à installer"
-            : results.Any(game => game.VerifiedStatus == "mis à jour") ? "mis à jour" : "à jour selon Steam";
+            : "à vérifier";
         results.Insert(0, new(steam, steamStatus is "mis à jour" or "à jour selon Steam", false,
-            "Steam ouvert en silencieux ; jeux contrôlés en lecture seule.")
-        { VerifiedStatus = steamStatus, WasSkipped = steamStatus == "reste à installer" });
+            "Client ouvert ; version non prouvée. Continuez dans Steam → Téléchargements (connexion et mode hors ligne à vérifier).")
+        { VerifiedStatus = steamStatus, WasSkipped = steamStatus is "reste à installer" or "à vérifier" });
         return results;
     }
     private static bool Finished(SteamGameState original, SteamGameState state, HashSet<string> requested, HashSet<string> alwaysInstalled, int polls, TimeSpan waitLimit) =>
@@ -151,5 +154,5 @@ internal sealed class SteamUpdateService(ISteamUpdateBackend backend)
 
     private static UpdateSequenceStepResult GameResult(SteamGameState game, string status, string message) =>
         new(new("SteamGame:" + game.Id, game.Name, UpdateComponent.Launcher), status is "mis à jour" or "à jour selon Steam", false, message)
-        { VerifiedStatus = status, WasSkipped = status is "non lancée" or "reste à installer" };
+        { VerifiedStatus = status, WasSkipped = status is "non lancée" or "reste à installer" or "à vérifier" };
 }

@@ -12,18 +12,22 @@ public sealed class SteamInventoryReader(ISteamReadAccess access)
         if (string.IsNullOrWhiteSpace(directory)) throw new IOException("Dossier de Steam incomplet.");
         var libraries = LauncherManifestParser.SteamLibraries(access.ReadText(Path.Combine(directory, "steamapps", "libraryfolders.vdf")))
             .Append(directory)
-            .Select(path => path.Replace('\\', Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar, '/'))
+            .Select(path => path.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar, '/'))
             .Distinct(StringComparer.OrdinalIgnoreCase);
         var games = new Dictionary<string, SteamGameState>(StringComparer.Ordinal);
         foreach (var library in libraries)
         {
+            if (!Path.IsPathFullyQualified(library) || library.StartsWith(@"\\", StringComparison.Ordinal)
+                || library.Contains("..", StringComparison.Ordinal))
+                throw new IOException("Bibliothèque Steam non locale ou incomplète.");
             var root = Path.Combine(library, "steamapps");
             foreach (var file in access.EnumerateManifests(root))
             {
                 var fileName = Path.GetFileNameWithoutExtension(file);
                 if (!fileName.StartsWith("appmanifest_", StringComparison.Ordinal)) continue;
                 var id = fileName["appmanifest_".Length..];
-                if (id.Length == 0 || !id.All(char.IsAsciiDigit)) continue;
+                if (id.Length == 0 || !id.All(char.IsAsciiDigit) || games.ContainsKey(id))
+                    throw new IOException("Manifeste Steam ambigu.");
                 var name = "Jeu Steam";
                 try
                 {

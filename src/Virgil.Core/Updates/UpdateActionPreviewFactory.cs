@@ -22,6 +22,8 @@ public static class UpdateActionPreviewFactory
         {
             ["InstalledVersion"] = item.InstalledVersion,
             ["AvailableVersion"] = item.AvailableVersion,
+            ["Scope"] = item.Scope,
+            ["SourceName"] = item.SourceName,
             ["Source"] = item.Source.ToString(),
             ["Executable"] = command?.ExecutablePath ?? string.Empty,
             ["ArgumentCount"] = (command?.Arguments.Count ?? 0).ToString(CultureInfo.InvariantCulture)

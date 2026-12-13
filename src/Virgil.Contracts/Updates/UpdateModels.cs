@@ -1,5 +1,19 @@
 namespace Virgil.Contracts;
 
+public static class WindowsUpdateTarget
+{
+    public static string Kind(bool driver, bool feature, bool optional) =>
+        feature ? "feature" : (optional ? "optional-" : "") + (driver ? "driver" : "software");
+
+    public static bool Valid(string token)
+    {
+        var parts = token.Split(':');
+        return parts.Length == 3 && parts[0] is "software" or "optional-software" or "driver" or "optional-driver" or "feature"
+            && parts[1].Length == 36 && Guid.TryParseExact(parts[1], "D", out _)
+            && parts[2].All(char.IsAsciiDigit) && int.TryParse(parts[2], out var revision) && revision >= 0;
+    }
+}
+
 public sealed record DriverUpdateOutcome(string Identity, string Title, string Status, string Message, bool RebootRequired = false);
 
 public enum UpdateScanScope

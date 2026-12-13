@@ -86,15 +86,14 @@ public sealed class L6PlusExecutionTests
     [Theory, Trait("Category", "Safety")]
     [InlineData("1.4.0", false)]
     [InlineData("1.5.0", true)]
-    public async Task Final_winget_pass_uses_exact_script_command(string version, bool pinned)
+    public async Task Final_winget_pass_has_no_installation(string version, bool pinned)
     {
         var runner = new Runner(version);
         var backend = new WindowsUpdateSequenceBackend(runner, null!, null!, () => "helper", new WingetAvailabilityService(runner, ["winget.exe"]));
         var result = await backend.ExecuteAsync(new("winget-final", "Passe finale", UpdateComponent.WingetFinal), default);
-        var expected = "upgrade --all --include-unknown " + (pinned ? "--include-pinned " : "") + "--force --accept-source-agreements --accept-package-agreements --silent --disable-interactivity";
-        Assert.Equal(expected, string.Join(" ", Assert.Single(runner.Requests, r => r.Arguments[0] == "upgrade").Arguments));
         Assert.True(result.Succeeded);
-        if (!pinned) Assert.Contains("--include-pinned retirée", result.Message);
+        Assert.Equal(pinned, WingetAvailabilityService.GetCapabilities(version).SupportsIncludePinned);
+        Assert.Empty(runner.Requests);
         Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains("--ignore-security-hash"));
     }
 

@@ -95,14 +95,9 @@ public sealed class LotMisesAJourSteamViewTests
                 var button = Assert.Single(scenario.Buttons, button => button.Text == "Ouvrir Steam");
                 Assert.True(button.IsEnabled);
                 Assert.True(button.HasAsyncCommand);
-                Assert.Equal(2, scenario.Fixture.Runner.Launches.Count);
-                Assert.All(scenario.Fixture.Runner.Launches, launch =>
-                {
-                    Assert.Equal("steam://open/downloads", launch.FileName);
-                    Assert.True(launch.UseShellExecute);
-                    Assert.Empty(launch.Arguments);
-                });
-                Assert.Equal(new[] { "Steam ouvert.\nVirgil ne lance aucune installation.", "Ouverture de Steam impossible." }, scenario.Messages);
+                Assert.Empty(scenario.Fixture.Runner.Launches);
+                Assert.Equal(2, scenario.Messages.Length);
+                Assert.All(scenario.Messages, message => Assert.Contains("Ouverture de Steam impossible", message));
             }
         }).WaitAsync(Deadline);
 

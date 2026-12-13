@@ -6,7 +6,32 @@ namespace Virgil.Infrastructure.Windows;
 
 public sealed class DriverWindowsInventory(IProcessRunner runner) : IDriverInventoryReader
 {
-    public Task<DriverInventoryReport> ReadAsync(CancellationToken token) => new DriverInformationService(runner).InspectAsync(token);
+    public async Task<DriverInventoryReport> ReadAsync(CancellationToken token)
+    {
+        const string script = """
+            $ErrorActionPreference='Stop'
+            [Console]::OutputEncoding=[Text.Encoding]::UTF8
+            $pc=Get-CimInstance Win32_ComputerSystem
+            $items=@(foreach($d in Get-CimInstance Win32_PnPSignedDriver) {
+                if ($d.DeviceClass -in 'DISPLAY','NET','MEDIA' -and $d.DriverProviderName -match 'NVIDIA|Intel|Realtek') {
+                    @{PublishedName=[string]$d.DeviceName;Provider=[string]$d.DriverProviderName;Version=[string]$d.DriverVersion;Signer=[string]$d.Signer}
+                }
+            })
+            if ($pc.Manufacturer -match 'Micro-Star|MSI') {$items+=@{PublishedName=[string]$pc.Model;Provider='MSI';Version=''}}
+            ConvertTo-Json -InputObject $items -Compress
+            """;
+        try
+        {
+            var result = await runner.RunAsync(new("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script],
+                TimeSpan.FromSeconds(25)), token).ConfigureAwait(false);
+            if (result is { ExitCode: 0, TimedOut: false, Cancelled: false, LaunchError: null }
+                && System.Text.Json.JsonSerializer.Deserialize<DriverInformation[]>(result.StandardOutput) is { Length: > 0 } items)
+                return new() { WasAnalyzed = true, Drivers = items };
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { /* Inventaire absent, pas de déduction sur les versions. */ }
+        return new() { Errors = ["Matériel et versions constructeur non vérifiés."] };
+    }
 }
 
 public sealed class DriverPackageWindowsSource(IProcessRunner runner, WingetAvailabilityService availability) : IDriverPackageSource

@@ -11,15 +11,16 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
     {
         var arguments = new List<string> { "list", "--id", item.Id, "--exact" };
         if (IsValidSource(item.SourceName)) arguments.AddRange(["--source", item.SourceName]);
+        if (item.Scope is "machine" or "user") arguments.AddRange(["--scope", item.Scope]);
         if (capabilities.SupportsDisableInteractivity) arguments.Add("--disable-interactivity");
 
         var result = await runner.RunAsync(new(executable, arguments, TimeSpan.FromSeconds(60)), token).ConfigureAwait(false);
-        var installed = result is { ExitCode: 0, TimedOut: false, Cancelled: false, LaunchError: null } && !token.IsCancellationRequested
+        var installed = WingetEvidence.Problem(result) is null && !token.IsCancellationRequested
             ? ReadVersion(result.StandardOutput, item.Id) : null;
         return new(installed, installed is not null && VersionsMatch(installed, item.AvailableVersion));
     }
 
-    private static bool VersionsMatch(string installed, string expected) =>
+    public static bool VersionsMatch(string installed, string expected) =>
         string.Equals(installed, expected, StringComparison.Ordinal)
         || (Version.TryParse(installed, out var actualVersion) && Version.TryParse(expected, out var expectedVersion)
             && Normalize(actualVersion) == Normalize(expectedVersion));
@@ -33,7 +34,7 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
     private static string? ReadVersion(string output, string packageId)
     {
         var lines = output.ReplaceLineEndings("\n").Split('\n');
-        var versions = new HashSet<string>(StringComparer.Ordinal);
+        var versions = new List<string>();
         for (var index = 1; index < lines.Length; index++)
         {
             var separator = lines[index].Trim();

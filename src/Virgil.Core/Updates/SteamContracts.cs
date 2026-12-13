@@ -11,6 +11,7 @@ public interface ISteamClient
     Task<SteamSession> ReadSessionAsync(CancellationToken token);
     Task<IReadOnlyList<SteamGameState>> ReadGamesAsync(CancellationToken token);
     Task<SteamExecutableCheck> CheckExecutableAsync(string? path, CancellationToken token);
+    Task<bool> OpenDownloadsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> LaunchSilentAsync(string path, CancellationToken token);
 }
 public interface ISteamUpdateBackend

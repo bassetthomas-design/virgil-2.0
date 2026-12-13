@@ -131,11 +131,11 @@ public sealed class LotMisesAJourSteamCoreTests
     }
 
     [Fact]
-    public void Final_winget_pass_preserves_force_and_include_unknown()
+    public void Final_control_is_read_only()
     {
         var args = WindowsUpdateSequenceBackend.BuildFinalArguments(WingetAvailabilityService.GetCapabilities("1.8.1911"));
-        Assert.Contains("--force", args);
-        Assert.Contains("--include-unknown", args);
+        Assert.DoesNotContain("--force", args);
+        Assert.DoesNotContain("--include-unknown", args);
         Assert.DoesNotContain("--ignore-security-hash", args);
     }
 

@@ -49,7 +49,8 @@ public sealed class StoreUpdateService(IStoreUpdateClient client)
         {
             if (search.Supported && unmatched == 0)
                 ScreenCard = StatusCard("Aucune mise à jour détectée dans le Microsoft Store.");
-            return [new("store", "Rechercher les mises à jour du Microsoft Store", UpdateComponent.Store)];
+            return [new("store", search.Supported ? "Store : contrôle limité au compte" : search.Reason, UpdateComponent.Store)
+                { InformationOnly = !search.Supported }];
         }
         foreach (var package in detected.Where(p => !IsManaged(p)))
             _packages.TryAdd(package.ProductId, package);
@@ -99,11 +100,11 @@ public sealed class StoreUpdateService(IStoreUpdateClient client)
             after.TryGetValue(package.FamilyName, out var newVersion);
             var increased = Version.TryParse(oldVersion, out var oldValue) && Version.TryParse(newVersion, out var newValue) && newValue > oldValue;
             var gone = after.ContainsKey(package.FamilyName) && rescan.Supported && !rescan.Packages.Any(p => p.ProductId == package.ProductId || p.FamilyName == package.FamilyName);
-            var status = increased || gone ? "mis à jour" : rescan.Supported ? "reste à installer" : "en erreur";
+            var status = increased ? "mis à jour" : rescan.Supported ? "reste à installer" : "en erreur";
             var detail = $"Version avant : {oldVersion ?? "non disponible"} ; après : {newVersion ?? "non disponible"}. "
-                + (increased ? "La version installée a augmenté." : gone ? "Cette application n'est plus proposée au contrôle final."
+                + (increased ? "La version installée a augmenté." : gone ? "Offre disparue, mais changement de version non prouvé."
                     : rescan.Supported ? "Cette application reste proposée au contrôle final." : "Le contrôle final n'a pas pu confirmer l'installation.");
-            return new(step, increased || gone, false, detail) { VerifiedStatus = status };
+            return new(step, increased, false, detail) { VerifiedStatus = status };
         }
         catch { return new(step, false, false, "Installation lancée ; preuve finale indisponible.") { VerifiedStatus = "en erreur" }; }
     }
@@ -112,6 +113,8 @@ public sealed class StoreUpdateService(IStoreUpdateClient client)
     {
         var search = await SearchAsync(token).ConfigureAwait(false);
         if (!search.Supported) return new(UpdateComponent.Store, "non pris en charge automatiquement", search.Reason);
+        if (Partial != null || _packages.Count == 0 && search.Packages.Count == 0)
+            return new(UpdateComponent.Store, PartialStatus, Partial?.Message ?? "Bibliothèque non vérifiée. Ouvrez le Store.");
         var remaining = search.Packages.Any(p => !string.IsNullOrWhiteSpace(p.Version) && !IsManaged(p));
         return new(UpdateComponent.Store, remaining ? "reste à installer" : _packages.Count == 0 ? "à jour" : "mis à jour",
             remaining ? "Des applications restent proposées au contrôle final." : "Contrôle final : aucune mise à jour sélectionnée ne reste proposée.") { HasRemaining = remaining };
@@ -133,7 +136,7 @@ public sealed class StoreUpdateService(IStoreUpdateClient client)
 
     private static UpdateSequenceStepResult StatusCard(string detail) =>
         new(new(StatusStepId, "Microsoft Store", UpdateComponent.Store) { InformationOnly = true }, false, false, detail)
-        { WasSkipped = true, VerifiedStatus = "à jour" };
+        { WasSkipped = true, VerifiedStatus = PartialStatus };
 
     private static UpdateSequenceStepResult Unsupported(UpdateSequenceStep step, string reason) =>
         new(step, false, false, string.IsNullOrWhiteSpace(reason) ? "Les droits ou le contexte de ce compte ne permettent pas cette mise à jour." : reason)

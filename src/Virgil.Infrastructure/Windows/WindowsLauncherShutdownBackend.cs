@@ -82,6 +82,10 @@ public sealed class WindowsLauncherShutdownBackend(IProcessRunner runner,
     public async Task CloseAsync(string executable, bool force, CancellationToken token)
     {
         if (!LauncherCatalog.Executables.Values.Contains(executable, StringComparer.OrdinalIgnoreCase)) throw new InvalidOperationException("Fermeture refusée : hors catalogue.");
+        if (executable.Equals("steam.exe", StringComparison.OrdinalIgnoreCase)
+            && (force || _steamExecutablePath == null || !string.Equals(_steamExecutablePath,
+                new SteamWindowsReadAccess().ReadExecutablePath(), StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Chemin Steam non vérifié ou fermeture forcée interdite.");
         var args = force ? new[] { "/IM", executable, "/F" } : new[] { "/IM", executable };
         var result = await runner.RunAsync(executable == "steam.exe" && !force ? new(_steamExecutablePath ?? throw new InvalidOperationException("Chemin du processus Steam indisponible."), ["-shutdown"], TimeSpan.FromSeconds(10)) : new("taskkill.exe", args, TimeSpan.FromSeconds(10)), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();

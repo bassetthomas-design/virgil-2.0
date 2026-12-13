@@ -17,7 +17,7 @@ public sealed class WindowsUpdateReader(IProcessRunner runner) : IWindowsUpdateR
           $q.ServiceID='7971f918-a847-4430-9279-4a52d1efe18d'
         }
         $r = $q.Search("IsInstalled=0 and IsHidden=0")
-        if ($r.ResultCode -ne 2) { throw 'VIRGIL_WUA_001' }
+        if ($r.ResultCode -ne 2 -or $r.Warnings.Count -gt 0) { throw 'VIRGIL_WUA_001' }
         $titles=@(for ($i=0; $i -lt [Math]::Min(5,$r.Updates.Count); $i++) { [string]$r.Updates.Item($i).Title })
         @{Count=$r.Updates.Count;Titles=$titles} | ConvertTo-Json -Compress
         """;

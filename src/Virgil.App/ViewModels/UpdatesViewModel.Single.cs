@@ -78,7 +78,7 @@ public partial class UpdatesViewModel
         try
         {
             var result = await LaunchUriAsync(StoreUpdatesUri, cancellationToken);
-            VirgilMessageRequested?.Invoke(result.LaunchError is null
+            VirgilMessageRequested?.Invoke(result.Started && result.LaunchError is null
                 ? "Microsoft Store ouvert.\nVirgil ne lance aucune installation." : failure);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -93,9 +93,12 @@ public partial class UpdatesViewModel
         const string failure = "Ouverture de Steam impossible.";
         try
         {
-            var result = await LaunchUriAsync(SteamDownloadsUri, cancellationToken);
-            VirgilMessageRequested?.Invoke(result.LaunchError is null
-                ? "Steam ouvert.\nVirgil ne lance aucune installation." : failure);
+            if (_sequenceService == null || !await _sequenceService.OpenSteamDownloadsAsync(cancellationToken))
+            {
+                VirgilMessageRequested?.Invoke(failure + " Exécutable Valve non vérifié ou indisponible.");
+                return;
+            }
+            VirgilMessageRequested?.Invoke("Steam ouvert.\nVirgil ne lance aucune installation.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch { VirgilMessageRequested?.Invoke(failure); }
@@ -225,8 +228,8 @@ public partial class UpdatesViewModel
                     ? (Sources: (IReadOnlyList<UpdateSourceVerification>)Array.Empty<UpdateSourceVerification>(), Applications: (UpdateScanReport?)null)
                     : await ReadFinalVerificationsAsync(result);
                 var state = WingetCardResult(target, own, verification.Applications);
-                card.Status = state.Status == "Non lancée" ? "non lancée" : state.Status;
-                card.Detail = own?.VerifiedStatus == "non lancée" ? own.Message : state.Status == "mis à jour" ? "Cette application n'est plus proposée au contrôle final."
+                card.Status = result.WasRefused ? "bloquée" : state.Status == "Non lancée" ? "non lancée" : state.Status;
+                card.Detail = result.WasRefused ? result.Message : own?.VerifiedStatus == "non lancée" ? own.Message : state.Status == "mis à jour" ? own?.Message ?? state.Detail
                     : own is not null && state.Status is "en erreur" or "bloquée" && !own.Succeeded
                         ? Regex.Replace(own.Message, @"(?<![\p{L}\p{N}_.-])" + Regex.Escape(target.Id) + @"(?![\p{L}\p{N}_.-])", "cette application", RegexOptions.IgnoreCase)
                         : state.Detail;
@@ -239,7 +242,7 @@ public partial class UpdatesViewModel
                 card.Status = result.WasRefused ? "bloquée" : own is null ? "non lancée"
                     : UpdateSequenceService.IsSafetyBlocked(own) ? "bloquée" : own.VerifiedStatus
                         ?? (own.WasUnavailable ? "indisponible" : own.Succeeded ? "à vérifier" : "en erreur");
-                card.Detail = own?.Message ?? (result.WasRefused ? "Confirmation refusée. Aucune action lancée." : "Aucun résultat confirmé. Non lancée.");
+                card.Detail = own?.Message ?? (result.WasRefused ? result.Message : "Aucun résultat confirmé. Non lancée.");
                 if (target.Application is not null && own?.Succeeded == true && target.Component is UpdateComponent.Driver or UpdateComponent.Launcher)
                 {
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -250,7 +253,7 @@ public partial class UpdatesViewModel
                         else if (check.Items.Any(itemAfter => itemAfter.Id == target.Application.Id && itemAfter.Status == UpdateItemStatus.Available))
                         { card.Status = "reste à installer"; card.Detail = "Cet élément reste proposé au contrôle final."; }
                         else if (target.Component == UpdateComponent.Launcher && target.Id != "Steam")
-                        { card.Status = "mis à jour"; card.Detail = "Cet élément n'est plus proposé au contrôle final."; }
+                        { card.Status = own.VerifiedStatus ?? "à vérifier"; card.Detail = own.Message; }
                     }
                     catch { card.Status = "indisponible"; card.Detail = "Installation exécutée ; contrôle final de cet élément indisponible."; }
                 }

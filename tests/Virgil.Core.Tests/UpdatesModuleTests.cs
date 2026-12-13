@@ -158,13 +158,17 @@ VLC media player VideoLAN.VLC          3.0.18       3.0.20       winget
     {
         var runner = new FakeProcessRunner(
             _ => new ProcessRunResult(0, "v1.8.0", string.Empty),
-            _ => new ProcessRunResult(0, "done", string.Empty));
+            _ => new ProcessRunResult(0, "Name   Id                     Version\n-------------------------------------\nApp    Microsoft.PowerToys    0.76.0", ""),
+            _ => new ProcessRunResult(0, "done", string.Empty),
+            _ => new ProcessRunResult(0, "Name   Id                     Version\n-------------------------------------\nApp    Microsoft.PowerToys    0.77.0", ""));
         var availability = new WingetAvailabilityService(runner, new[] { @"C:\tools\winget.exe" });
         var service = new WingetUpdateExecutionService(availability, runner, _authority);
         var item = new UpdateItem
         {
             Id = "Microsoft.PowerToys",
             Name = "PowerToys",
+            SourceName = "winget",
+            CommandPreview = new() { Arguments = ["upgrade", "--id", "Microsoft.PowerToys", "--exact", "--source", "winget"] },
             InstalledVersion = "0.76.0",
             AvailableVersion = "0.77.0",
             Source = UpdateSource.Winget,
@@ -172,7 +176,7 @@ VLC media player VideoLAN.VLC          3.0.18       3.0.20       winget
         };
 
         var result = await service.ExecuteAsync(item, _authority.Issue(UpdateActionPreviewFactory.Create(item), new ConfirmationConsent(ConfirmationLevel.Simple, null)), CancellationToken.None);
-        var command = runner.Requests[1].Arguments;
+        var command = Assert.Single(runner.Requests, r => r.Arguments[0] == "upgrade").Arguments;
 
         Assert.Equal(UpdateItemStatus.Completed, result.Status);
         Assert.Contains("--id", command);
@@ -180,7 +184,7 @@ VLC media player VideoLAN.VLC          3.0.18       3.0.20       winget
         Assert.Contains("--exact", command);
         Assert.DoesNotContain("--all", command);
         Assert.DoesNotContain("--silent", command);
-        Assert.Contains("--force", command);
+        Assert.DoesNotContain("--force", command);
     }
 
     [Fact]
@@ -276,7 +280,7 @@ Signer Name:        Microsoft Windows Hardware Compatibility Publisher
         Assert.Contains("--exact", arguments);
         Assert.DoesNotContain("--all", arguments);
         Assert.DoesNotContain("--silent", arguments);
-        Assert.Contains("--force", arguments);
+        Assert.DoesNotContain("--force", arguments);
     }
 
     [Fact]

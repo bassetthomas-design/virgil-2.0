@@ -11,7 +11,6 @@ public static class UpdateMaintenanceRunner
 
     internal const string MicrosoftUpdateServiceId = "7971f918-a847-4430-9279-4a52d1efe18d";
     internal const string FeatureCategoryId = "3689bdc8-b205-4af4-8d4a-a63924c5e9d5";
-    internal const string StoreScript = "Get-CimInstance -Namespace root\\cimv2\\mdm\\dmmap -ClassName MDM_EnterpriseModernAppManagement_AppManagement01 -ErrorAction Stop | Invoke-CimMethod -MethodName UpdateScanMethod -ErrorAction Stop";
     private const string CancelMessage = "Annulation demandée — l'opération Windows Update en cours se termine (elle ne peut pas être interrompue), rien d'autre ne sera lancé.";
 
     public static bool Handles(InterventionId id) => id is InterventionId.InstallWindowsUpdates or InterventionId.InstallDriverUpdate or
@@ -21,14 +20,15 @@ public static class UpdateMaintenanceRunner
         if (!Handles(id) || identity is null) return false;
         if (id == InterventionId.InstallDriverUpdate) return Guid.TryParseExact(identity, "D", out _);
         if (id is InterventionId.InstallWindowsUpdates or InterventionId.UpdateDefenderSignatures) return identity.Length == 0;
-        if (id == InterventionId.InstallMicrosoftUpdates && identity.StartsWith("driver:", StringComparison.Ordinal))
+        if (id == InterventionId.InstallMicrosoftUpdates)
         {
-            var parts = identity[7..].Split(':');
-            return parts.Length == 2 && Guid.TryParseExact(parts[0], "D", out _) && parts[1].Length > 0
-                && parts[1].All(char.IsAsciiDigit) && int.TryParse(parts[1], out _);
+            if (identity.Length > 32000) return false;
+            var targets = identity.Split(',');
+            return targets.All(WindowsUpdateTarget.Valid)
+                && targets.Select(t => t[(t.IndexOf(':') + 1)..]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == targets.Length;
         }
         if (identity.Length == 0) return id == InterventionId.PrepareMicrosoftUpdates;
-        string[] allowed = id == InterventionId.PrepareMicrosoftUpdates ? ["defender", "microsoft-update"] : ["software", "drivers", "store", "windows-feature-upgrade"];
+        string[] allowed = id == InterventionId.PrepareMicrosoftUpdates ? ["defender", "microsoft-update"] : [];
         var tokens = identity.Split(',');
         return tokens.Distinct(StringComparer.Ordinal).Count() == tokens.Length && tokens.All(t => allowed.Contains(t, StringComparer.Ordinal));
     }
@@ -56,9 +56,7 @@ public static class UpdateMaintenanceRunner
             if (status != nameof(RestoreProtocolStatus.DETAIL)) ReportProgress(message);
         }
         void ReportProgress(string message) => progress?.Report(new() { Step = message });
-        var driverIdentity = request.ActionId == InterventionId.InstallMicrosoftUpdates && request.UpdateIdentity.StartsWith("driver:", StringComparison.Ordinal)
-            ? request.UpdateIdentity[7..] : null;
-        var tokens = request.UpdateIdentity.Split(',').ToHashSet(StringComparer.Ordinal);
+        var tokens = request.UpdateIdentity.Split(',').ToHashSet(StringComparer.OrdinalIgnoreCase);
         bool Has(string token) => tokens.Contains(token);
         if (request.ActionId != InterventionId.UpdateDefenderSignatures)
         {
@@ -89,7 +87,7 @@ public static class UpdateMaintenanceRunner
             cancellationToken.ThrowIfCancellationRequested();
             var defender = await commands.RunAsync(UpdateRestorePoint.PowerShell("Update-MpSignature -ErrorAction Stop")).ConfigureAwait(false);
             success &= defender.ExitCode == 0;
-            Report("defender", defender.ExitCode == 0 ? "OK" : "FAILED", defender.ExitCode == 0 ? "Signatures Defender à jour." : "Mise à jour Defender impossible.");
+            Report("defender", defender.ExitCode == 0 ? "OK" : "FAILED", defender.ExitCode == 0 ? "Commande de signatures exécutée ; version à vérifier." : "Mise à jour Defender impossible.");
             cancellationToken.ThrowIfCancellationRequested();
         }
         if (request.ActionId == InterventionId.UpdateDefenderSignatures) return (success, false, Summary());
@@ -116,25 +114,15 @@ public static class UpdateMaintenanceRunner
         using var registration = cancellationToken.Register(() => progress?.Report(new() { Step = CancelMessage }));
         try
         {
-            for (var pass = 1; pass <= (legacy || driverIdentity is not null ? 1 : 3); pass++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var count = 0;
-                if (Has("software") || request.ActionId == InterventionId.InstallWindowsUpdates) count += await InstallKindAsync("Software", false).ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (Has("drivers") || driverIdentity is not null || request.ActionId == InterventionId.InstallDriverUpdate) count += await InstallKindAsync("Driver", false).ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (count == 0) break;
-            }
-            if (!legacy && Has("store"))
-            {
-                Report("store", "INFO", "Recherche des mises à jour du Store.");
-                cancellationToken.ThrowIfCancellationRequested();
-                var store = await commands.RunAsync(UpdateRestorePoint.PowerShell(StoreScript)).ConfigureAwait(false);
-                Report("store", store.ExitCode == 0 ? "OK" : "UNAVAILABLE", store.ExitCode == 0 ? "Scan Store lancé." : "Scan Store non disponible sur ce PC");
-            }
+            bool Requested(string kind) => tokens.Any(t => t.StartsWith(kind + ":", StringComparison.Ordinal)
+                || t.StartsWith("optional-" + kind + ":", StringComparison.Ordinal));
+            if (Requested("software") || request.ActionId == InterventionId.InstallWindowsUpdates)
+                await InstallKindAsync("Software", false).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!legacy && Has("windows-feature-upgrade"))
+            if (!reboot && (Requested("driver") || request.ActionId == InterventionId.InstallDriverUpdate))
+                await InstallKindAsync("Driver", false).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!reboot && Requested("feature"))
             {
                 Report("windows-feature-upgrade", "INFO", "Nouvelle version de Windows (si disponible)");
                 Report("windows-feature-upgrade", "INFO", "Opération longue, redémarrage obligatoire si une nouvelle version est installée.");
@@ -159,32 +147,30 @@ public static class UpdateMaintenanceRunner
             catch (COMException)
             {
                 cancellationToken.ThrowIfCancellationRequested(); success = false;
-                if (request.ActionId == InterventionId.InstallDriverUpdate || driverIdentity is not null) Report(step, "FAILED", "Canal de pilotes Windows Update indisponible.");
-                else
-                {
-                    var fallback = await commands.RunAsync(new("UsoClient.exe", ["StartInteractiveScan"])).ConfigureAwait(false);
-                    Report(step, "FAILED", fallback.ExitCode == 0 ? "Recherche Windows Update lancée en secours ; vérifiez les Paramètres pour terminer." : "Windows Update indisponible.");
-                }
+                    Report(step, "FAILED", "Recherche Windows Update indisponible ou partielle. Vérifiez les Paramètres.");
                 return 0;
             }
             cancellationToken.ThrowIfCancellationRequested();
-            var updates = found.Where(u => u.IsFeatureUpgrade == feature
-                && (driverIdentity is null || string.Equals(u.Identity, driverIdentity, StringComparison.OrdinalIgnoreCase))).ToArray();
-            if (driverIdentity is not null && updates.Length != 1)
-            {
-                Report(step, "INFO", "à vérifier : ce pilote n'est plus proposé ; relancez l'examen des pilotes.");
-                output.Add("VIRGIL|driver-item|RESULT|" + JsonSerializer.Serialize(new DriverUpdateOutcome(driverIdentity,
-                    "Pilote sélectionné", "à vérifier", "Ce pilote n'est plus proposé ; relancez l'examen des pilotes.")));
-                return 0;
-            }
-            var individualDrivers = !legacy && kind == "Driver";
-            void DriverResult(IWindowsUpdateItem item, string status, string message, bool needsReboot = false) => output.Add("VIRGIL|driver-item|RESULT|" +
-                JsonSerializer.Serialize(new DriverUpdateOutcome(item.Identity, item.Title, status, message, needsReboot)));
+            var updates = found.Where(u => !u.IsFirmware && u.IsFeatureUpgrade == feature
+                && (legacy ? !u.IsOptional : tokens.Contains(WindowsUpdateTarget.Kind(kind == "Driver", feature, u.IsOptional) + ":" + u.Identity)))
+                .ToArray();
+            void ItemResult(IWindowsUpdateItem item, string status, string message, bool needsReboot = false) =>
+                output.Add("VIRGIL|update-item|RESULT|" + JsonSerializer.Serialize(
+                    new DriverUpdateOutcome(item.Identity, item.Title, status, message, needsReboot)));
             if (!legacy)
             {
-                foreach (var item in updates.Where(u => u.IsFirmware))
-                    DriverResult(item, "non pris en charge automatiquement", "Virgil n'installe jamais le BIOS ni le firmware ; passez par l'outil officiel du fabricant de l'ordinateur si une mise à jour est proposée.");
-                updates = updates.Where(u => !u.IsFirmware).ToArray();
+                var prefix = feature ? "feature" : kind == "Driver" ? "driver" : "software";
+                foreach (var target in tokens.Where(t => t.StartsWith(prefix + ":", StringComparison.Ordinal)
+                    || t.StartsWith("optional-" + prefix + ":", StringComparison.Ordinal)))
+                {
+                    var id = target[(target.IndexOf(':') + 1)..];
+                    if (updates.Any(u => u.Identity.Equals(id, StringComparison.OrdinalIgnoreCase))) continue;
+                    success = false;
+                    var blocked = found.Any(u => u.IsFirmware && u.Identity.Equals(id, StringComparison.OrdinalIgnoreCase));
+                    output.Add("VIRGIL|update-item|RESULT|" + JsonSerializer.Serialize(new DriverUpdateOutcome(id, step,
+                        blocked ? "non pris en charge automatiquement" : "à vérifier",
+                        blocked ? "Firmware réservé au fabricant." : "Offre absente ou modifiée. Relancez l’analyse.")));
+                }
             }
             foreach (var update in updates) { cancellationToken.ThrowIfCancellationRequested(); if (!update.EulaAccepted) update.AcceptEula(); }
             if (updates.Length == 0) { Report(step, "OK", legacy ? "Aucune mise à jour nécessaire." : "Rien à installer"); return 0; }
@@ -194,31 +180,38 @@ public static class UpdateMaintenanceRunner
             catch (COMException)
             {
                 success = false; Report(step, "FAILED", "Téléchargement Windows Update impossible.");
-                if (individualDrivers) foreach (var item in updates) DriverResult(item, "en erreur", "Téléchargement du pilote impossible.");
+                foreach (var item in updates) ItemResult(item, "en erreur", "Téléchargement impossible.");
                 return 0;
             }
-            if (individualDrivers)
+            if (!legacy)
             {
                 var count = 0;
                 foreach (var item in updates)
                 {
-                    if (cancellationToken.IsCancellationRequested) { DriverResult(item, "non lancée", "Non lancée : annulation demandée."); continue; }
-                    if (item.IsInstalled) { DriverResult(item, "à jour", "Ce pilote est déjà installé."); continue; }
-                    if (!item.IsDownloaded) { success = false; DriverResult(item, "en erreur", "Téléchargement du pilote incomplet."); continue; }
+                    if (cancellationToken.IsCancellationRequested || reboot)
+                    {
+                        ItemResult(item, "non lancée", reboot ? "Redémarrage requis avant de poursuivre." : "Annulée.");
+                        continue;
+                    }
+                    if (item.IsInstalled) { ItemResult(item, "à jour", "Installation déjà vérifiée par Windows."); continue; }
+                    if (!item.IsDownloaded) { success = false; ItemResult(item, "en erreur", "Téléchargement incomplet."); continue; }
                     ReportProgress("Installation Windows Update — ne peut pas être interrompue");
                     try
                     {
                         var own = await agent.InstallAsync([item]).ConfigureAwait(false);
-                        var ownSucceeded = own.Items.FirstOrDefault(r => r.Identity == item.Identity)?.Success ?? own.Success;
-                        reboot |= own.RebootRequired; success &= ownSucceeded; count += ownSucceeded ? 1 : 0;
-                        DriverResult(item, ownSucceeded ? "mis à jour" : "en erreur", ownSucceeded ? "Pilote installé." : "Installation du pilote impossible ; un redémarrage peut être nécessaire.", own.RebootRequired);
+                        var proof = own.Items.SingleOrDefault(r => r.Identity == item.Identity);
+                        var ok = own.Success && proof is { Success: true, ResultCode: 2, ErrorCode: >= 0 };
+                        reboot |= own.RebootRequired;
+                        success &= ok;
+                        if (ok) count++;
+                        ItemResult(item, ok ? "mis à jour" : "en erreur",
+                            $"WUA {item.Identity} : " + (proof is null ? "preuve absente" :
+                            $"résultat {proof.ResultCode}, HRESULT 0x{proof.ErrorCode:X8}" + (ok ? "" : " ; échec ou résultat partiel")), own.RebootRequired);
                     }
-                    catch (COMException) { success = false; DriverResult(item, "en erreur", "Installation du pilote impossible ; un redémarrage peut être nécessaire."); }
+                    catch (COMException) { success = false; ItemResult(item, "en erreur", "Installation impossible."); }
                 }
-                cancellationToken.ThrowIfCancellationRequested();
                 return count;
             }
-            cancellationToken.ThrowIfCancellationRequested();
             var downloaded = updates.Where(u => u.IsDownloaded).ToArray();
             if (downloaded.Length < updates.Length) { success = false; Report(step, "FAILED", legacy ? "Téléchargement incomplet ; installation bloquée." : "Téléchargement incomplet."); }
             if (downloaded.Length == 0) return 0;

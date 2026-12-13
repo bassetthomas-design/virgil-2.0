@@ -105,8 +105,6 @@ public sealed class WingetUpdateScanService : IUpdateScanService
     {
         var arguments = new List<string> { "upgrade" };
 
-        if (capabilities.SupportsIncludeUnknown) arguments.Add("--include-unknown");
-        if (capabilities.SupportsIncludePinned) arguments.Add("--include-pinned");
 
         if (capabilities.SupportsAcceptSourceAgreements)
         {
@@ -149,13 +147,15 @@ public sealed class WingetUpdateScanService : IUpdateScanService
             return Array.Empty<UpdateItem>();
         }
 
-        if (result.ExitCode != 0 && string.IsNullOrWhiteSpace(result.StandardOutput))
+        if (WingetEvidence.Problem(result) is { } issue)
         {
-            errors.Add("La recherche WinGet a retourné un statut non nul.");
-            return Array.Empty<UpdateItem>();
+            errors.Add(issue);
+            return [];
         }
-
         var parseResult = WingetUpgradeParser.Parse(result.StandardOutput);
+        if (parseResult.Items.Count == 0 && parseResult.Warnings.Count == 0 && WingetEvidence.ExplicitEmpty(result.StandardOutput)) return [];
+        if (parseResult.Items.Count == 0)
+            errors.Add("Inventaire WinGet vide sans preuve de lecture complète.");
         foreach (var warning in parseResult.Warnings)
         {
             errors.Add(warning);
@@ -171,10 +171,12 @@ public sealed class WingetUpdateScanService : IUpdateScanService
                     BuildLookupArguments(item.Id.TrimEnd('…'), capabilities), TimeSpan.FromSeconds(120)), cancellationToken).ConfigureAwait(false);
                 if (lookup.Cancelled) throw new OperationCanceledException(cancellationToken);
                 var ids = ReadListedIds(lookup.StandardOutput).Where(id => !id.Contains('…') && id.StartsWith(item.Id.TrimEnd('…'), StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                if (lookup.ExitCode == 0 && !lookup.TimedOut && ids.Count == 1) item = item with { Id = ids[0], IsIdTruncated = false };
+                if (WingetEvidence.Problem(lookup) is null && ids.Count == 1) item = item with { Id = ids[0], IsIdTruncated = false };
             }
             items.Add(PrepareItem(item, winget, capabilities));
         }
+        if (items.DistinctBy(item => item.Id, StringComparer.OrdinalIgnoreCase).Count() != items.Count)
+            errors.Add("Identités WinGet ambiguës : vérifiez sources et portées.");
         return items;
     }
 
@@ -227,9 +229,9 @@ public sealed class WingetUpdateScanService : IUpdateScanService
                 ExecutablePath = winget.ExecutablePath ?? "winget.exe",
                 Arguments = WingetUpdateExecutionService.BuildUpgradeArguments(item.Id, capabilities, item.SourceName)
             },
-            Message = item.IsIdTruncated ? "Identifiant tronqué : cible exacte non résolue, mise à jour indisponible." : item.IsInstalledVersionUnknown ? "Version installée inconnue." : item.Message,
+            Message = item.RequiresExplicitTarget ? "Cible explicite ou épinglée : vérifiez le canal officiel." : item.IsIdTruncated ? "Identifiant tronqué : cible exacte non résolue, mise à jour indisponible." : item.IsInstalledVersionUnknown ? "Version installée inconnue." : item.Message,
             RiskLevel = item.IsIdTruncated ? UpdateRiskLevel.CriticalInformationOnly : risk.Level,
-            Status = item.IsIdTruncated || risk.Level == UpdateRiskLevel.CriticalInformationOnly
+            Status = !WingetEvidence.Supported(item) || risk.Level == UpdateRiskLevel.CriticalInformationOnly
                 ? UpdateItemStatus.InformationOnly
                 : UpdateItemStatus.Available
         };
