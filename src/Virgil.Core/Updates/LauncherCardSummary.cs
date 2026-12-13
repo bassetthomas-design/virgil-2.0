@@ -9,7 +9,41 @@ public static class LauncherCardSummary
     public static string Confirmation(UpdateSequenceStep step) => step.Id == "Steam"
         ? step.SteamSession?.IsOpen == true ? "Steam : fermeture douce et relance vérifiée ; file gérée par Steam"
             : "Steam : jeux non pris en charge automatiquement — " + NoSession
-        : step.Title + " : jeux non pris en charge automatiquement";
+        : step.Title + " : autoriser la fermeture douce si le client est aussi coché ; jeux à gérer dans le lanceur";
+
+    // Même décision pour l'effet signé dans l'aperçu et pour la fermeture après validation.
+    internal enum ClientPolicy { Skip, CloseIfSafe, AfterSteam }
+    internal sealed record ClientAction(string Launcher, ClientPolicy Policy, string Effect);
+
+    internal static ClientAction? ClientUpdate(UpdateSequenceStep step, IReadOnlyList<UpdateSequenceStep> selection)
+    {
+        var native = step.Component == UpdateComponent.Launcher && step.IsSingleItem && step.Id != "Steam";
+        if (!native && step.Component != UpdateComponent.Winget) return null;
+        if (step.Application is not { } app) return null;
+        var name = LauncherCatalog.Detect([app.Name]).FirstOrDefault();
+        if (name == null && !native) return null;
+        if (name == null || (native ? step.Id != name : step.Id != app.Id)
+            || !UpdateSequenceService.IsSingleTarget(new(app.Id, app.Name, UpdateComponent.Winget, app)))
+            return new(step.Id, ClientPolicy.Skip, "Client non vérifiable : aucune fermeture ni installation.");
+        if (name == "Steam")
+            return new(name, ClientPolicy.AfterSteam, "Client Steam : mise à jour uniquement après l’étape Steam avec session et fermeture vérifiées.");
+        if (!step.IsSingleItem && !selection.Any(s => s.Component == UpdateComponent.Launcher && s.Id == name && !s.IsInformational))
+            return new(name, ClientPolicy.Skip, $"{name} : lanceur non sélectionné. Aucune fermeture ni installation du client.");
+        return new(name, ClientPolicy.CloseIfSafe, $"Fermeture douce : {name} ({LauncherCatalog.Executables[name]}) si ouvert, avant la mise à jour de {app.Id}. "
+            + "Aucune fermeture forcée ; en cas de jeu actif ou de doute, l’action sera ignorée.");
+    }
+
+    internal static IEnumerable<string> Effects(IReadOnlyList<UpdateSequenceStep> selection)
+    {
+        foreach (var step in selection)
+        {
+            if (step.Component == UpdateComponent.Launcher && step.Id == "Steam")
+                yield return Confirmation(step);
+            else if (ClientUpdate(step, selection) is { } action)
+                yield return action.Effect;
+        }
+    }
+
     public static UpdateSourceVerification Summarize(IReadOnlyList<UpdateSequenceStepResult> outcomes)
     {
         var games = outcomes.Where(r => r.Step.Id.StartsWith("SteamGame:", StringComparison.Ordinal)).ToArray();

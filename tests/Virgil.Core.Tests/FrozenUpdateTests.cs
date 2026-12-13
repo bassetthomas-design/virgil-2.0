@@ -1,4 +1,6 @@
 using Virgil.Contracts;
+using Virgil.Contracts.Actions;
+using Virgil.Core.Actions;
 using Virgil.Core.Processes;
 using Virgil.Core.Updates;
 using Virgil.Infrastructure.Windows;
@@ -58,7 +60,7 @@ public sealed class FrozenUpdateTests
         Assert.Equal(complete, report.Errors.Count == 0);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Windows")]
     public void Steam_without_uninstall_record_requires_verified_local_path()
     {
         const string exe = @"C:\Games\Nouveau dossier\steam.exe";
@@ -67,6 +69,88 @@ public sealed class FrozenUpdateTests
         Assert.Null(SteamWindowsReadAccess.Resolve([value], new(_ => true, _ => false)));
         Assert.Null(SteamWindowsReadAccess.UriExecutable($"\"{exe}\" -extra \"%1\""));
         Assert.Equal("42", Assert.Single(new SteamInventoryReader(new Files()).Read()).Id);
+    }
+
+    private sealed class LauncherBackend : IUpdateSequenceBackend, ILauncherShutdownBackend
+    {
+        public List<string> Events { get; } = [];
+        public Task<LauncherSnapshot> ReadAsync(string name, CancellationToken token)
+        {
+            Events.Add("read:" + name);
+            return Task.FromResult(new LauncherSnapshot(true, [], ["games"]));
+        }
+        public Task CloseAsync(string executable, bool force, CancellationToken token)
+        {
+            Events.Add("close:" + executable);
+            return Task.CompletedTask;
+        }
+        public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token)
+        {
+            Events.Add("install:" + step.Id);
+            return Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Simulé"));
+        }
+    }
+
+    [Theory, Trait("Category", "Safety")]
+    [InlineData("Epic Games Launcher", "Epic Games")]
+    [InlineData("Uplay", "Ubisoft Connect")]
+    [InlineData("EA Desktop", "EA app")]
+    [InlineData("Blizzard Battle.net", "Battle.net")]
+    [InlineData("WeGame", "WeGame")]
+    public async Task Launcher_selection_and_exact_effect_are_both_bound_to_consent(string name, string launcher)
+    {
+        var backend = new LauncherBackend();
+        var authority = new ConfirmationService(TimeProvider.System);
+        var service = new UpdateSequenceService(backend, authority, launcherShutdown: new(backend, TimeProvider.System));
+        var app = new UpdateItem { Id = "Client.Test", Name = name, InstalledVersion = "1.0", AvailableVersion = "2.0" };
+        var package = new UpdateSequenceStep(app.Id, name, UpdateComponent.Winget, app);
+        var choice = new UpdateSequenceStep(launcher, launcher, UpdateComponent.Launcher);
+        var consent = new ConfirmationConsent(ConfirmationLevel.Reinforced, null);
+        var both = new[] { choice, package };
+        var preview = service.CreatePreview(both);
+        var executable = LauncherCatalog.Executables[launcher];
+        var effect = Assert.Single(preview.Effects, e => e.Contains(executable));
+        Assert.Contains(app.Id, effect);
+        foreach (var selection in new[] { new[] { package }, new[] { choice },
+            new[] { choice with { InformationOnly = true }, package }, new[] { choice with { Id = "other" }, package } })
+        {
+            var reduced = service.CreatePreview(selection);
+            Assert.DoesNotContain(effect, reduced.Effects);
+            var plan = authority.Issue(reduced, consent);
+            Assert.True((await service.ExecuteAsync(both, plan, null, default)).WasRefused);
+            Assert.False((await service.ExecuteAsync(selection, plan, null, default)).WasRefused);
+            Assert.Empty(backend.Events);
+        }
+        foreach (var selection in new[] { both, [package with { IsSingleItem = true }],
+            [choice with { IsSingleItem = true, Application = app }] })
+        {
+            var exact = service.CreatePreview(selection);
+            Assert.Contains(effect, exact.Effects);
+            var missing = exact with { Effects = exact.Effects.Except([effect]).ToArray() };
+            Assert.True((await service.ExecuteAsync(selection, authority.Issue(missing, consent), null, default)).WasRefused);
+            Assert.True((await service.ExecuteAsync(selection, null, null, default)).WasRefused);
+            Assert.Empty(backend.Events);
+        }
+    }
+
+    [Fact, Trait("Category", "Safety")]
+    public async Task Unexpected_launcher_identity_or_WinGet_Steam_without_session_cannot_close_anything()
+    {
+        var backend = new LauncherBackend();
+        var authority = new ConfirmationService(TimeProvider.System);
+        var service = new UpdateSequenceService(backend, authority, launcherShutdown: new(backend, TimeProvider.System));
+        var app = new UpdateItem { Id = "Valve.Steam", Name = "Steam", AvailableVersion = "2.0" };
+        UpdateSequenceStep[] targets = [new(app.Id, app.Name, UpdateComponent.Winget, app),
+            new("Epic Games", "Epic Games", UpdateComponent.Launcher, app),
+            new("Steam", "Steam", UpdateComponent.Launcher, app with { Name = "Epic Games" })];
+        foreach (var target in targets)
+        {
+            var selection = new[] { target with { IsSingleItem = true } };
+            var plan = authority.Issue(service.CreatePreview(selection), new(ConfirmationLevel.Reinforced, null));
+            var result = await service.ExecuteAsync(selection, plan, null, default);
+            Assert.DoesNotContain(result.Steps, r => r.Step.Id == target.Id && r.Succeeded);
+            Assert.Empty(backend.Events);
+        }
     }
 
     private sealed class Files : ISteamReadAccess

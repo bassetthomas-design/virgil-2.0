@@ -112,7 +112,12 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch { session = new(false, null); }
             }
-            steps.Add(new(name, name, UpdateComponent.Launcher) { SteamSession = session });
+            steps.Add(new(name, name, UpdateComponent.Launcher)
+            {
+                SteamSession = session,
+                RequiresOptIn = name != "Steam" && apps.Any(a => a.Status == UpdateItemStatus.Available
+                    && LauncherCatalog.Detect([a.Name]).Contains(name))
+            });
         }
         _driverInformation = []; _driverOffers = []; _driverProviders = [];
         steps.AddRange(apps.Where(a => a.Status == UpdateItemStatus.Available && !DriverOfficialPackageCatalog.IsFirmware(a)
@@ -319,6 +324,7 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             .Concat(_driverInformation.Select(DriverInformationLabel)).ToArray(),
         new Dictionary<string, string> { ["Steps"] = JsonSerializer.Serialize(selected) },
         new[] { "Installer les composants cochés dans l’ordre présenté.", "Un redémarrage peut être nécessaire ; il restera manuel.", "Les pilotes et Windows exigent un point de restauration vérifié." }
+            .Concat(LauncherCardSummary.Effects(selected))
             .Concat(selected.Where(s => s.Component == UpdateComponent.Driver).Select(s => s.Title))
             .Concat(_driverInformation.Select(DriverInformationLabel)).ToArray(),
         selected.Any(s => IsElevated(s.Component)), true, Reversibility.Partial, ["Point de restauration"]);
@@ -460,28 +466,33 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             progress?.Report(new(results.Count + 1, snapshot.Length, step.Title, "En cours") { StepId = step.Id, Component = step.Component });
             try
             {
-                var applicationLauncher = step.Component == UpdateComponent.Winget && step.Application is not null
-                    ? LauncherCatalog.Detect([step.Application.Name]).FirstOrDefault() : null;
-                if (applicationLauncher is not null)
+                if (LauncherCardSummary.ClientUpdate(step, snapshot) is { } client)
                 {
-                    if (applicationLauncher == "Steam" && steamStep == null && !single)
+                    // Steam est fermé une seule fois, par son étape dédiée et après ses contrôles.
+                    if (client.Policy == LauncherCardSummary.ClientPolicy.Skip ||
+                        client.Policy == LauncherCardSummary.ClientPolicy.AfterSteam &&
+                        (!steamMayRestart || launcherShutdown is null || !await launcherShutdown.CanRestartSteamAsync(cancellationToken).ConfigureAwait(false)))
                     {
-                        results.Add(new(step, false, false, "Client Steam : session et relance non confirmées. Continuez dans Steam.") { WasSkipped = true });
+                        results.Add(new(step, false, false, client.Effect) { WasSkipped = true, VerifiedStatus = "non lancée" });
                         continue;
                     }
-                    if (applicationLauncher == "Steam" && (steamGuardError != null || steamReadError != null))
+                    if (client.Policy == LauncherCardSummary.ClientPolicy.CloseIfSafe)
                     {
-                        results.Add(new(step, false, false, steamGuardError ?? steamReadError!) { SafetyBlocked = true });
-                        continue;
+                        var shutdown = launcherShutdown is null ? null : await launcherShutdown.ExecuteAsync([client.Launcher], cancellationToken).ConfigureAwait(false);
+                        if (shutdown?.ClosedOrAlreadyClosed != true)
+                        {
+                            results.Add(new(step, false, false, "Non lancée : un jeu tourne ou la fermeture du lanceur n'est pas vérifiée.") { WasSkipped = true, VerifiedStatus = "non lancée" });
+                            continue;
+                        }
                     }
-                    var shutdown = launcherShutdown is null ? null : await launcherShutdown.ExecuteAsync([applicationLauncher], cancellationToken).ConfigureAwait(false);
-                    if (shutdown?.ClosedOrAlreadyClosed != true)
-                    {
-                        results.Add(new(step, false, false, "Non lancée : un jeu tourne ou la fermeture du lanceur n'est pas vérifiée.") { WasSkipped = true, VerifiedStatus = "non lancée" });
-                        handled.Add((step.Component, step.Id)); continue;
-                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var app = step.Application!;
+                    var target = step.Component == UpdateComponent.Winget ? step : new(app.Id, app.Name, UpdateComponent.Winget, app);
+                    var outcome = await backend.ExecuteAsync(target, cancellationToken).ConfigureAwait(false);
+                    results.Add(outcome with { Step = step });
+                    handled.Add((step.Component, step.Id));
                 }
-                if (step.Component == UpdateComponent.WingetFinal)
+                else if (step.Component == UpdateComponent.WingetFinal)
                 {
                     results.Add(new(step, true, false, "Relecture des applications dans le bilan, sans installation."));
                     handled.Add((step.Component, step.Id));
@@ -503,40 +514,32 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                         results.Add(new(step, false, false, LauncherCardSummary.NoSession) { VerifiedStatus = LauncherCardSummary.Unsupported, WasSkipped = true });
                         handled.Add((step.Component, step.Id)); continue;
                     }
-                    if (!single && step.Id != "Steam")
+                    if (step.Id != "Steam")
                     {
                         results.Add(new(step, false, false, "Jeux à faire dans " + step.Title + ". Client traité séparément si reconnu.")
                             { VerifiedStatus = LauncherCardSummary.Unsupported, WasSkipped = true });
                         continue;
                     }
-                    var names = step.Id == "launchers" ? step.Title.Replace("Virgil fermera : ", "", StringComparison.Ordinal).Split(", ") : new[] { step.Id };
-                    var shutdown = launcherShutdown is null ? new LauncherShutdownResult(false, "Vérifiez la file dans le lanceur.") : await launcherShutdown.ExecuteAsync(names, cancellationToken).ConfigureAwait(false);
-                    if (step.Id == "Steam") steamMayRestart = shutdown.ClosedOrAlreadyClosed;
+                    if (backend is not ISteamUpdateBackend || (step.Application != null
+                        && !LauncherCatalog.Detect([step.Application.Name]).Contains("Steam")))
+                    {
+                        results.Add(new(step, false, false, "Steam : identité ou session non vérifiable.") { SafetyBlocked = true });
+                        continue;
+                    }
+                    var shutdown = launcherShutdown is null ? new LauncherShutdownResult(false, "Vérifiez la file dans le lanceur.") : await launcherShutdown.ExecuteAsync(["Steam"], cancellationToken).ConfigureAwait(false);
+                    steamMayRestart = shutdown.ClosedOrAlreadyClosed;
                     if (single && step.Application is not null && shutdown.ClosedOrAlreadyClosed)
                     {
                         var package = await backend.ExecuteAsync(new(step.Application.Id, step.Application.Name, UpdateComponent.Winget, step.Application), cancellationToken).ConfigureAwait(false);
                         if (!package.Succeeded) { results.Add(package with { Step = step }); steamMayRestart = false; steamReadError = "Steam : la mise à jour a échoué. Aucune relance automatique."; handled.Add((step.Component, step.Id)); continue; }
-                        if (step.Id != "Steam")
-                        {
-                            results.Add(package with { Step = step });
-                            handled.Add((step.Component, step.Id)); continue;
-                        }
                     }
                     if (single && step.Application is not null && !shutdown.ClosedOrAlreadyClosed)
                     {
                         results.Add(new(step, false, false, "Non lancée : un jeu tourne ou la fermeture du lanceur n'est pas vérifiée.") { WasSkipped = true, VerifiedStatus = "non lancée" });
                         handled.Add((step.Component, step.Id)); continue;
                     }
-                    if (step.Id == "launchers")
-                        results.Add(new(step, shutdown.AnyClosed, false, shutdown.Message) { WasSkipped = !shutdown.AnyClosed });
-                    else
-                    {
-                        var supported = step.Id == "Steam" && step.SteamSession?.IsOpen == true && backend is ISteamUpdateBackend;
-                        var detail = shutdown.Message + (single ? string.Empty : "\n" + (supported ? "Jeux : contrôle Steam après les applications."
-                            : step.Id == "Steam" ? "Jeux : non pris en charge automatiquement — " + LauncherCardSummary.NoSession : LauncherCardSummary.OtherGames));
-                        results.Add(new(step, supported && shutdown.AnyClosed, false, detail)
-                        { WasSkipped = !supported || !shutdown.AnyClosed, VerifiedStatus = supported ? "à vérifier" : LauncherCardSummary.Unsupported });
-                    }
+                    results.Add(new(step, shutdown.AnyClosed, false, shutdown.Message)
+                        { WasSkipped = !shutdown.AnyClosed, VerifiedStatus = "à vérifier" });
                     handled.Add((step.Component, step.Id));
                 }
                 else if (step.Component == UpdateComponent.Store && backend is IStoreUpdateBackend storeBackend)

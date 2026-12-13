@@ -19,6 +19,7 @@ public partial class UpdatesViewModel
     private readonly WingetClientModuleService? _wingetModuleService;
     [ObservableProperty] private bool isModuleInstallVisible;
     private IReadOnlyList<UpdateSequenceStep> _confirmedSequenceSteps = Array.Empty<UpdateSequenceStep>();
+    private ActionPreview? _displayedSequencePreview;
     private string? _sequenceReport;
     public ObservableCollection<UpdateSequenceChoiceViewModel> SequenceChoices { get; } = new();
     public ObservableCollection<string> SequenceProgress { get; } = new();
@@ -134,7 +135,9 @@ public partial class UpdatesViewModel
             IsValidationOpen = true;
             if (await decision.Task != UpdateDecision.Execute) return;
             _operationCancellation.Token.ThrowIfCancellationRequested();
-            var preview = _sequenceService.CreatePreview(_confirmedSequenceSteps);
+            // Signer l'aperçu affiché, jamais une nouvelle liste d'effets après le clic.
+            // La séquence recalculera son empreinte sur les étapes effectivement transmises.
+            var preview = _displayedSequencePreview ?? throw new ConfirmationRefusedException();
             var level = preview.RiskLevel == RiskLevel.Critical ? ConfirmationLevel.Critical
                 : preview.RiskLevel == RiskLevel.Sensitive ? ConfirmationLevel.Reinforced : ConfirmationLevel.Simple;
             var plan = _confirmationService.Issue(preview, new ConfirmationConsent(level, null));
@@ -347,6 +350,7 @@ public partial class UpdatesViewModel
         {
             lock (_sequenceProgressLock) _acceptingSequenceProgress = false;
             IsSequencePreview = false;
+            _displayedSequencePreview = null;
             _isWaitingForSteam = false;
             EndOperation();
         }
@@ -532,11 +536,13 @@ public partial class UpdatesViewModel
         ValidationDetails = "Pilotes facultatifs et nouvelle version de Windows : uniquement sur choix explicite. Point de restauration requis pour Windows et les pilotes. Certaines étapes ne peuvent pas être interrompues une fois lancées.";
         if (_sequenceService is null || selected.Length == 0)
         {
+            _displayedSequencePreview = null;
             ValidationCommand = "Aucun composant sélectionné.";
             ValidationSafety = "Aucune action sans confirmation.";
             return;
         }
         var preview = _sequenceService.CreatePreview(selected);
+        _displayedSequencePreview = preview;
         ValidationCommand = string.Join("\n", preview.Effects);
         ValidationSafety = "Un point de restauration récent (moins de 24 h) pourra être réutilisé si Windows refuse d'en créer un.\nOffice Click-to-Run se met à jour lui-même.\nSeules les cibles cochées sont autorisées. Le contrôle final n’installe rien.\nCertaines étapes ne peuvent pas être interrompues une fois lancées.\nUne seule confirmation pour les composants cochés. Annulation possible entre les étapes. Aucun redémarrage automatique.\n"
             + string.Join("\n", preview.RequiredBackups);

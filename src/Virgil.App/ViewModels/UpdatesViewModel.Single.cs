@@ -190,7 +190,7 @@ public partial class UpdatesViewModel
                 ? (string.IsNullOrWhiteSpace(item.InstalledVersion) ? "version non disponible" : item.InstalledVersion) + " → " + item.AvailableVersion
                 : "version non disponible";
             ValidationDetails = target.Title + "\n" + versions + "\n" + card.MethodText;
-            ValidationCommand = string.Empty;
+            ValidationCommand = string.Join("\n", preview.Effects);
             ValidationSafety = (UpdateSequenceService.IsElevated(target.Component)
                 ? "Un point de restauration de la session doit être vérifié. Un point de restauration récent (moins de 24 h) pourra être réutilisé si Windows refuse d'en créer un. " : string.Empty)
                 + "Aucun redémarrage automatique.";
