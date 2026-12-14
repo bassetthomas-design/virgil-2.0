@@ -19,10 +19,11 @@ public sealed class WindowsOldSource(string? detectionRoot = null) : IWindowsOld
             errors.Add("Windows.old détecté, taille indisponible : lecture refusée ou incomplète. Utilisez les outils Windows.");
         }
         var zone = new CleanupZoneDefinition(CleanupZoneId.WindowsOld, "Windows.old",
-            $"Ancienne installation Windows détectée : {files.Sum(f => f.SizeBytes)} octets, {files.Count} fichiers{(errors.Count > 0 ? " (taille indisponible)" : "")}. Suppression déléguée aux outils Windows.",
-            root, TimeSpan.Zero, CleanupRiskLevel.Medium, "Détection et taille uniquement.",
-            "Aucune suppression par Virgil.", "Windows.old reste intact.", 300)
-        { Classification = CleanupClassification.AdvancedCleanable, IsExecutable = false, RequiresElevation = true };
-        return new(zone, DateTimeOffset.UtcNow, files.Count, 0, 0, files.Count, [], errors);
+            $"Ancienne installation Windows détectée : {files.Sum(f => f.SizeBytes)} octets, {files.Count} fichiers{(errors.Count > 0 ? " (taille indisponible)" : "")}. Suppression par les outils Windows, jamais incluse dans « Tout sélectionner ».",
+            root, TimeSpan.Zero, CleanupRiskLevel.Medium, "Suppression définitive : retour à la version précédente de Windows impossible ensuite.",
+            "Suppression de Windows.old par l'outil Windows de nettoyage de disque.", "Windows actuel, fichiers personnels et applications installées.", 300)
+        { Classification = CleanupClassification.AdvancedCleanable, IsExecutable = files.Count > 0,
+            RequiresElevation = true, RequiresReinforcedConfirmation = true };
+        return new(zone, DateTimeOffset.UtcNow, files.Count, files.Count, files.Sum(f => f.SizeBytes), 0, [], errors);
     }
 }

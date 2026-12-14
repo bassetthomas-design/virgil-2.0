@@ -131,14 +131,14 @@ public sealed class LotC23NettoyageAppTests
         Assert.DoesNotContain("0 fichiers supprimés définitivement", f.Vm.ReportText + f.Vm.StatusText);
     }
 
-    private static string Notice(CleanupViewModel vm) =>
-        (string)typeof(CleanupViewModel).GetProperty("CriticalConfirmationNotice")!.GetValue(vm)!;
-
     [Fact]
     public void T20_CriticalNotices()
     {
         static string For(params CleanupZonePreview[] rows) =>
-            (string)typeof(CleanupViewModel).GetMethod("CriticalNoticeFor")!.Invoke(null, [rows])!;
+            CleanupViewModel.CriticalNoticeFor(rows);
+        Assert.Equal(Personal, CleanupViewModel.PersonalNotice);
+        Assert.Equal(Previous, CleanupViewModel.WindowsOldNotice);
+        Assert.Equal(Both, CleanupViewModel.PersonalAndWindowsOldNotice);
         Assert.Equal(Personal, For(PersonalRow()));
         Assert.Equal(Previous, For(Row(Old)));
         Assert.DoesNotContain("Dossier personnel", For(Row(Old)));
@@ -155,7 +155,7 @@ public sealed class LotC23NettoyageAppTests
         var pending = f.Run(true);
         Assert.True(f.Vm.IsValidationOpen);
         Assert.Equal(id == Old, f.Vm.RequiresCriticalConfirmation);
-        Assert.Equal(id == Old ? Previous : "", Notice(f.Vm));
+        Assert.Equal(id == Old ? Previous : "", f.Vm.CriticalConfirmationNotice);
         f.Vm.CancelDecisionCommand.Execute(null);
         await pending;
     }
@@ -166,19 +166,19 @@ public sealed class LotC23NettoyageAppTests
         var personal = PersonalRow();
         var f = await Prepare(personal, Row(Old));
         var pending = f.Run(true);
-        Assert.Equal(Both, Notice(f.Vm));
+        Assert.Equal(Both, f.Vm.CriticalConfirmationNotice);
         var node = Assert.Single(f.Vm.Review!.Categories.SelectMany(c => c.Children),
             n => n.Title == personal.Definition.DisplayName);
         node.IsChecked = false;
         f.Vm.ExecuteDecisionCommand.Execute(null);
         await pending;
         Assert.Equal("Execute:WindowsOld", Assert.Single(f.Actions.Order));
-        Assert.Equal(Previous, Notice(f.Vm));
+        Assert.Equal(Previous, f.Vm.CriticalConfirmationNotice);
         Assert.DoesNotContain("Dossier personnel", f.Vm.ValidationWarning);
         await f.Vm.InitializeQuarantineCommand.ExecuteAsync(null);
         var purge = f.Vm.PurgeQuarantineCommand.ExecuteAsync(null);
         Assert.True(f.Vm.IsValidationOpen);
-        Assert.Equal("", Notice(f.Vm));
+        Assert.Equal("", f.Vm.CriticalConfirmationNotice);
         f.Vm.CancelDecisionCommand.Execute(null);
         await purge;
     }

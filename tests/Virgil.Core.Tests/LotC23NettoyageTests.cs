@@ -195,8 +195,7 @@ public sealed class LotC23NettoyageTests
             Status = status, ExitCode = status == InterventionStatus.Completed ? 0 : 5,
             ReadableError = status == InterventionStatus.Failed ? "cleanmgr.exe indisponible." : ""
         });
-        var service = (WindowsSystemCleanupService)Activator.CreateInstance(typeof(WindowsSystemCleanupService),
-            client, (Func<long?>)(() => 100), (Func<bool>)(() => exists))!;
+        var service = new WindowsSystemCleanupService(client, () => 100, () => exists);
         var result = await service.RunAsync(Old, Token);
         Assert.Equal(expected, result.Status);
         Assert.Equal(error is null ? [] : new[] { error, Hint }, result.Errors);
@@ -291,7 +290,9 @@ public sealed class LotC23NettoyageTests
         CancellationToken token = default, IProgress<CleanupProgress>? progress = null)
     {
         var preview = CleanupSelectionAction.CreatePreview(rows);
-        var plan = TestPlans.Authority.Issue(preview, new(RiskConfirmationPolicy.RequiredLevel(preview.RiskLevel), null));
+        var level = RiskConfirmationPolicy.RequiredLevel(preview.RiskLevel);
+        var plan = TestPlans.Authority.Issue(preview, new(level,
+            level == ConfirmationLevel.Critical ? ConfirmationService.ExpectedCriticalText(preview) : null));
         return executor.ExecuteSelectionAsync(rows, plan, progress, token);
     }
 

@@ -17,7 +17,7 @@ public sealed class LotC22NettoyageSystemeAppTests
     {
         var group = new CleanupGroupItem(CleanupGroup.AVerifier,
             new[] { Preview(Components, 1), Preview(CleanupZoneId.WindowsUpdateCache, 0), Preview(CleanupZoneId.RecycleBin, 0), Preview(Temporary, 0) });
-        Assert.Equal(new[] { Components, CleanupZoneId.RecycleBin }, group.Rows.Select(row => row.Preview.Definition.Id));
+        Assert.Equal(new[] { Components, CleanupZoneId.WindowsUpdateCache, CleanupZoneId.RecycleBin }, group.Rows.Select(row => row.Preview.Definition.Id));
     }
 
     [Fact]

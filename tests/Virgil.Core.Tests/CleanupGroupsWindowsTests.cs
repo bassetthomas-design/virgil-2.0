@@ -64,7 +64,7 @@ public sealed class CleanupGroupsWindowsTests
 
     [Fact]
     [Trait("Category", "Windows")]
-    public void WindowsOldIsMeasuredWithoutExposingAnExecutableAction()
+    public void WindowsOldIsMeasuredAndExecutableOnlyThroughWindows()
     {
         var root = Directory.CreateTempSubdirectory("VirgilOld-");
         try
@@ -73,8 +73,12 @@ public sealed class CleanupGroupsWindowsTests
             var preview = new WindowsOldSource(root.FullName).Read(CancellationToken.None);
             Assert.NotNull(preview);
             Assert.Equal(CleanupGroup.AVerifier, preview.Definition.Group);
-            Assert.False(preview.Definition.IsExecutable);
-            Assert.Equal(1, preview.ExaminedFileCount); Assert.Equal(0, preview.EligibleFileCount);
+            Assert.True(preview.Definition.IsExecutable);
+            Assert.True(preview.Definition.RequiresElevation);
+            Assert.True(preview.Definition.RequiresReinforcedConfirmation);
+            Assert.Equal(1, preview.ExaminedFileCount);
+            Assert.Equal(1, preview.EligibleFileCount);
+            Assert.Equal(5, preview.EligibleBytes);
             Assert.Contains("5 octets", preview.Definition.Description);
             Assert.Contains("outils Windows", preview.Definition.Description);
             Assert.True(File.Exists(path));
