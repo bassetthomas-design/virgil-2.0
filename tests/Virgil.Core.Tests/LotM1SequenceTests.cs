@@ -19,9 +19,9 @@ public sealed class LotM1SequenceTests
     private static readonly UpdateSequenceStep Software = new("software", "Windows Update", UpdateComponent.Windows);
 
     [Fact]
-    public async Task Bulk_passes_precede_targeted_apps_and_windows_then_final_pass_runs()
+    public async Task Only_targeted_apps_run_before_windows_and_final_is_read_only()
     {
-        var backend = new Backend();
+        var backend = new Backend { AlreadyCurrent = true };
         backend.Inventories.Enqueue(new(true, [Current, Busy, PowerShell], ""));
         backend.Inventories.Enqueue(new(true, [Busy, PowerShell], ""));
         backend.Inventories.Enqueue(new(true, [Busy with { Id = "vendor.busy" }, PowerShell], ""));
@@ -31,12 +31,12 @@ public sealed class LotM1SequenceTests
 
         var result = await Run(service, authority, [Step(Current), Step(Busy), Step(PowerShell), Software, Final]);
 
-        Assert.Equal(new[] { "prepare", "inventory", "source", "all", "inventory", "all", "inventory",
-            Busy.Id, PowerShell.Id, "windows", "inventory", "source", "all" }, backend.Events);
+        Assert.Equal(new[] { "prepare", "source", Busy.Id, PowerShell.Id, "windows" }, backend.Events);
+        Assert.Equal(4, backend.Inventories.Count);
         var current = Assert.Single(result.Steps, r => r.Step.Id == Current.Id);
         Assert.True(current.Succeeded);
         Assert.Equal("à jour", current.VerifiedStatus);
-        Assert.Equal("Application à jour après la passe d'ensemble.", current.Message);
+        Assert.Contains("déjà à jour (vérifié", current.Message);
         var busy = Assert.Single(result.Steps, r => r.Step.Id == Busy.Id);
         Assert.False(busy.Succeeded);
         Assert.Contains("en cours d'exécution", busy.Message);
@@ -61,8 +61,8 @@ public sealed class LotM1SequenceTests
 
         await Run(service, authority, [Step(Current), Final]);
 
-        Assert.Equal(2, backend.Events.Count(e => e == "all"));
-        Assert.Equal(!complete, backend.Events.Contains(Current.Id));
+        Assert.Equal(new[] { "source", Current.Id }, backend.Events);
+        Assert.Equal(4, backend.Inventories.Count);
     }
 
     [Fact]
@@ -78,19 +78,20 @@ public sealed class LotM1SequenceTests
     [Theory]
     [InlineData(unchecked((int)0x8A15002B))]
     [InlineData(unchecked((int)0x8A15004F))]
-    public async Task Targeted_no_applicable_upgrade_is_current(int exitCode)
+    public async Task Targeted_no_applicable_upgrade_cannot_prove_current(int exitCode)
     {
         var backend = new Backend { ExitCode = exitCode };
         var result = await backend.ExecuteAsync(Step(Current), default);
-        Assert.True(result.Succeeded);
-        Assert.Equal("à jour", result.VerifiedStatus);
-        Assert.DoesNotContain("Mise à jour non terminée", result.Message);
+        Assert.False(result.Succeeded);
+        Assert.Equal("en erreur", result.VerifiedStatus);
+        Assert.Contains($"0x{exitCode:X8}", result.Message);
+        Assert.Contains("1.0 → 1.0", result.Message);
     }
 
     [Fact]
     public async Task Unsupported_providers_share_one_neutral_row_and_bios_keeps_its_own()
     {
-        const string label = "2 pilotes sans mise à jour proposée : rien à faire";
+        const string label = "Fournisseurs détectés : Fabricant A, Fabricant B. Versions hors Windows Update à vérifier chez le fabricant.";
         var backend = new Backend();
         var authority = new ConfirmationService(TimeProvider.System);
         var service = new UpdateSequenceService(backend, authority);
@@ -117,11 +118,15 @@ public sealed class LotM1SequenceTests
         var progress = new RecordingProgress();
         var result = await UpdateMaintenanceRunner.ExecuteAsync(new()
         {
-            ActionId = InterventionId.InstallMicrosoftUpdates, UpdateIdentity = "software",
+            ActionId = InterventionId.InstallMicrosoftUpdates, UpdateIdentity = "software:11111111-1111-1111-1111-111111111111:1",
             RestoreSessionId = Commands.Session, RestorePointSequenceNumber = 12
         }, new Commands(), new EmptyWindowsUpdate(), progress: progress);
 
-        Assert.True(result.Success);
+        Assert.False(result.Success);
+        var item = Assert.Single(result.Message.Split('\n'), line => line.StartsWith("VIRGIL|update-item|RESULT|", StringComparison.Ordinal));
+        var outcome = JsonSerializer.Deserialize<DriverUpdateOutcome>(item.Split('|', 4)[3]);
+        Assert.Equal("à vérifier", outcome!.Status);
+        Assert.Equal("11111111-1111-1111-1111-111111111111:1", outcome.Identity);
         Assert.Contains("Rien à installer", result.Message);
         Assert.Contains(progress.Steps, s => s.Contains("ne peut pas être interrompue", StringComparison.Ordinal));
         Assert.DoesNotContain("ne peut pas être interrompu", result.Message);
@@ -130,7 +135,7 @@ public sealed class LotM1SequenceTests
     private static Task<UpdateSequenceResult> Run(UpdateSequenceService service, ConfirmationService authority, UpdateSequenceStep[] selected) =>
         service.ExecuteAsync(selected, authority.Issue(service.CreatePreview(selected), new(ConfirmationLevel.Reinforced, null)), null, default);
 
-    private static UpdateItem App(string id) => new() { Id = id, Name = id, AvailableVersion = "2.0", Status = UpdateItemStatus.Available };
+    private static UpdateItem App(string id) => new() { Id = id, Name = id, InstalledVersion = "1.0", SourceName = "winget", AvailableVersion = "2.0", Status = UpdateItemStatus.Available };
     private static UpdateSequenceStep Step(UpdateItem app) => new(app.Id, app.Name, UpdateComponent.Winget, app);
 
     private sealed class Backend : IUpdateSequenceBackend, IProcessRunner, IDriverFinalPassBackend,
@@ -140,6 +145,7 @@ public sealed class LotM1SequenceTests
 
         public Backend() => _windows = new(this, null!, null!, () => "helper.exe", new WingetAvailabilityService(this, ["winget.exe"]));
 
+        public bool AlreadyCurrent { get; init; }
         public int ExitCode { get; init; }
         public List<string> Events { get; } = [];
         public Queue<DriverFinalPassInventory> Inventories { get; } = new();
@@ -177,6 +183,12 @@ public sealed class LotM1SequenceTests
         {
             Assert.Equal("winget.exe", request.FileName);
             if (request.Arguments.SequenceEqual(new[] { "--version" })) return Task.FromResult(new ProcessRunResult(0, "v1.8.0", ""));
+            if (request.Arguments[0] == "list")
+            {
+                var id = request.Arguments[2];
+                var version = id == Current.Id && (AlreadyCurrent || ExitCode == 0 && Events.Contains(id)) ? "2.0" : "1.0";
+                return Task.FromResult(new ProcessRunResult(0, $"Name {"Id",-24} Version\n---------------------------------------\nApp  {id,-24} {version}", ""));
+            }
             if (request.Arguments.SequenceEqual(new[] { "source", "update" })) Events.Add("source");
             else if (request.Arguments.Contains("--all"))
             {

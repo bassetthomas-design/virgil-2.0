@@ -84,6 +84,18 @@ public sealed class InstallerArchitectureTests
     }
 
     [Fact]
+    public void Windows_build_bounds_hung_tests_without_skipping_windows_or_ui_coverage()
+    {
+        var build = Read(".github/workflows/build.yml");
+        Assert.Contains("runs-on: windows-latest", build);
+        Assert.Contains("dotnet test Virgil.sln --configuration Release --no-build --filter \"Category!=UI\" --blame-hang --blame-hang-timeout 2m --blame-hang-dump-type none", build);
+        Assert.Contains("--logger trx", build);
+        Assert.Contains("exit $testExit", build);
+        Assert.DoesNotContain("continue-on-error", build);
+        Assert.Contains("dotnet test tests/Virgil.UiTests --configuration Release --no-build --filter \"Category=UI\"", build);
+    }
+
+    [Fact]
     public void BothWorkflowsBuildSameInstallerAndReleasePermissionsAreJobScoped()
     {
         var build = Read(".github/workflows/build.yml");

@@ -210,7 +210,10 @@ public sealed class InterfaceAccentTests
     {
         var labels = SourceLabels();
         var dictionary = BuildDictionary(labels.Select(label => label.Text), ReadPairs("MotsAccentues.txt"), ReadPairs("ValideSansAccent.txt"));
-        var failures = labels.SelectMany(label => Violations(label.Text, dictionary)
+        // Seul le nom de propriété de l’API WUA est technique ; vérifier tout le reste du script.
+        var failures = labels.SelectMany(label => Violations(label.File == "Virgil.Infrastructure/Windows/UpdateProbes.cs"
+            ? label.Text.Replace("$u.Categories | Where-Object CategoryID", "$u | Where-Object CategoryID", StringComparison.Ordinal)
+            : label.Text, dictionary)
             .Select(word => $"{label.File}:{label.Line} : « {word.Wrong} » → « {word.Correct} » : \"{label.Text}\"")).ToArray();
         Assert.True(failures.Length == 0, string.Join(Environment.NewLine, failures));
     }

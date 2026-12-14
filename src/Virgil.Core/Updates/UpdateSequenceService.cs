@@ -451,7 +451,10 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             if (results.Any(r => r.RebootRequired) || reasonToStop != null)
             {
                 steamMayRestart = false;
-                results.Add(new(step, false, false, reasonToStop ?? "Non lancée : redémarrage requis.") { SafetyBlocked = true });
+                // Une étape différée par le redémarrage de l’étape précédente n’a pas échoué.
+                results.Add(reasonToStop is null
+                    ? new(step, false, false, "Non lancée : redémarrage requis.") { WasSkipped = true, VerifiedStatus = "non lancée" }
+                    : new(step, false, false, reasonToStop) { SafetyBlocked = true });
                 continue;
             }
             if (microsoftBlocked && RequiresRestorePoint(step, backend))

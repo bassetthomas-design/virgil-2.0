@@ -5,6 +5,44 @@ namespace Virgil.Core.Updates;
 
 public sealed record WingetEvidence(bool Success, string Message, string? Status = null, bool Reboot = false)
 {
+    public string? TechnicalDetails { get; init; }
+
+    private static async Task<string> ReadWingetNotFoundDetailsAsync(IProcessRunner runner, string executable, UpdateItem app,
+        WingetCapabilities capabilities, CancellationToken cancellationToken)
+    {
+        var arguments = new List<string> { "show", "--id", app.Id, "--exact", "--source", app.SourceName, "--versions" };
+        if (capabilities.SupportsDisableInteractivity) arguments.Add("--disable-interactivity");
+        if (capabilities.SupportsAcceptSourceAgreements) arguments.Add("--accept-source-agreements");
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var versions = "non lues";
+        try
+        {
+            var lookup = await runner.RunAsync(new(executable, arguments, TimeSpan.FromSeconds(60)), cancellationToken).ConfigureAwait(false);
+            if (Problem(lookup) is null) versions = ReadKnownWingetVersions(lookup.StandardOutput);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Le diagnostic facultatif ne doit pas remplacer l'erreur de la mise à jour.
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        var details = $"Id={app.Id} ; source={app.SourceName} ; version demandée={app.AvailableVersion} ; code=0x8A150014 ; versions connues={versions}"
+            .ReplaceLineEndings(" ").Replace('|', ' ');
+        return details[..Math.Min(details.Length, 300)];
+    }
+
+    private static string ReadKnownWingetVersions(string output)
+    {
+        var lines = output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries);
+        var separator = Array.FindIndex(lines, line => line.Length >= 3 && line.All(character => character == '-'));
+        if (separator < 0) return "non lues";
+
+        var versions = lines.Skip(separator + 1)
+            .Where(line => line.Length > 0 && !line.Any(char.IsWhiteSpace))
+            .Take(10).ToArray();
+        return versions.Length == 0 ? "non lues" : string.Join(", ", versions);
+    }
+
     public static bool Supported(UpdateItem app) =>
         app.SourceName is "winget" or "msstore" && !app.RequiresExplicitTarget && !app.IsIdTruncated && !app.IsInstalledVersionUnknown
         && !string.IsNullOrWhiteSpace(app.InstalledVersion) && !DriverOfficialPackageCatalog.IsFirmware(app)
@@ -49,12 +87,20 @@ public sealed record WingetEvidence(bool Success, string Message, string? Status
         var proof = $"{key} : {initial} → {after.InstalledVersion ?? "?"} (cible {app.AvailableVersion})";
         if (Problem(run) is { } problem)
         {
+            string? details = null;
             if (run.ExitCode == unchecked((int)0x8A150014))
-                problem += " Cible introuvable : vérifier le catalogue et le format MSI/MSIX/EXE chez l’éditeur.";
-            if (app.Id == "Microsoft.PowerShell") problem += " https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows";
-            return new(false, $"{proof}. {problem}", "en erreur", run.ExitCode == 3010);
+            {
+                problem = WingetExitCodeMessages.Describe(run, app.Id, app.Name).Message
+                    + " Vérifiez la source et le format MSI/MSIX/EXE chez l’éditeur.";
+                details = await ReadWingetNotFoundDetailsAsync(runner, executable, app, capabilities, token).ConfigureAwait(false);
+            }
+            else if (run.ExitCode is unchecked((int)0x8A150101) or unchecked((int)0x8A150103) or unchecked((int)0x8A150111) or 3010)
+                problem = WingetExitCodeMessages.Describe(run, app.Id, app.Name).Message;
+            if (string.Equals(app.Id, "Microsoft.PowerShell", StringComparison.OrdinalIgnoreCase))
+                problem += " Pour changer de format, suivez la migration officielle de PowerShell : https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows";
+            return new(false, $"{proof}. {problem}", "en erreur", run.ExitCode == 3010) { TechnicalDetails = details };
         }
-        return after.Confirmed ? new(true, $"Mis à jour : {proof}.", "mis à jour")
+        return after.Confirmed ? new(true, $"{proof}. Application mise à jour : {app.Name}.", "mis à jour")
             : new(false, $"{proof}. {after.FailureMessage(app.AvailableVersion)}", "à vérifier");
     }
 }

@@ -43,7 +43,7 @@ public sealed class D2SingleItemTests
             calls.Add(step.Id);
             if (step.Id == "a") scan.Remaining.Remove("a");
             return Task.FromResult(new UpdateSequenceStepResult(step, step.Id == "a", false,
-                step.Id == "a" ? "Installation réussie." : "Installation impossible."));
+                step.Id == "a" ? "Installation réussie." : "Installation impossible.") { VerifiedStatus = step.Id == "a" ? "mis à jour" : null });
         };
         await f.Vm.ScanUpdatesCommand.ExecuteAsync(null);
         var command = Command(f.Vm);
@@ -83,7 +83,7 @@ public sealed class D2SingleItemTests
         await f.Vm.ScanUpdatesCommand.ExecuteAsync(null);
         scan.Unavailable = unavailable;
         f.Backend.Reboot = false;
-        f.Backend.Handler = (step, _) => Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Installation réussie."));
+        f.Backend.Handler = (step, _) => Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Installation réussie.") { VerifiedStatus = step.Id == "a" ? "mis à jour" : null });
         var pending = Command(f.Vm).ExecuteAsync(Step("a"));
         f.Vm.ExecuteDecisionCommand.Execute(null);
         await pending;
@@ -120,7 +120,7 @@ public sealed class D2SingleItemTests
             Assert.False(pending.IsCompleted);
             scan.Remaining.Remove("a");
         }
-        finally { finish.TrySetResult(new(Step("a"), true, false, "Installation réussie.")); await pending; }
+        finally { finish.TrySetResult(new(Step("a"), true, false, "Installation réussie.") { VerifiedStatus = "mis à jour" }); await pending; }
         Assert.Equal("mis à jour", Read<string>(Card(f.Vm, "Winget:a"), "Status"));
         Assert.Single(f.Backend.Executed);
         await Capture(f.Vm, "08-annulation");

@@ -13,7 +13,7 @@ public sealed class WingetScanS1Tests
     private const string Warning = "Une ligne du tableau WinGet a été ignorée (format inattendu). Les autres mises à jour restent listées.";
 
     [Fact]
-    public async Task Empty_module_inventory_still_runs_cli_upgrade_with_include_unknown()
+    public async Task Empty_module_inventory_still_runs_cli_upgrade_without_include_unknown()
     {
         var runner = new ScanRunner();
         var service = new WingetUpdateScanService(new WingetAvailabilityService(runner, ["winget.exe"]), runner,
@@ -31,7 +31,7 @@ public sealed class WingetScanS1Tests
         AssertText("3.0.20", item.AvailableVersion);
         Assert.Equal(UpdateSource.Winget, item.Source);
         Assert.Contains(runner.Requests, request =>
-            request.Arguments.Contains("upgrade") && request.Arguments.Contains("--include-unknown"));
+            request.Arguments.Contains("upgrade") && !request.Arguments.Contains("--include-unknown"));
         Assert.All(runner.Requests, request =>
         {
             Assert.DoesNotContain("Install-Module".ReplaceLineEndings("\n"), string.Join(" ", request.Arguments).ReplaceLineEndings("\n"));
@@ -40,7 +40,7 @@ public sealed class WingetScanS1Tests
     }
 
     [Fact]
-    public async Task Empty_module_and_empty_cli_table_report_no_application_updates()
+    public async Task Empty_module_and_explicit_empty_cli_result_report_no_application_updates()
     {
         var runner = new ScanRunner { IncludeVlc = false };
         var service = new WingetUpdateScanService(new WingetAvailabilityService(runner, ["winget.exe"]), runner,
@@ -56,7 +56,7 @@ public sealed class WingetScanS1Tests
         Assert.Empty(report.Errors);
         AssertText("Aucune mise à jour applicative détectée", report.OverallStatus);
         Assert.Contains(runner.Requests, request =>
-            request.Arguments.Contains("upgrade") && request.Arguments.Contains("--include-unknown"));
+            request.Arguments.Contains("upgrade") && !request.Arguments.Contains("--include-unknown"));
         Assert.All(runner.Requests, request =>
         {
             Assert.DoesNotContain("Install-Module".ReplaceLineEndings("\n"), string.Join(" ", request.Arguments).ReplaceLineEndings("\n"));
@@ -139,7 +139,7 @@ public sealed class WingetScanS1Tests
         public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
-            string[] lines = IncludeVlc ? [Header, Separator, Vlc] : [Header, Separator];
+            string[] lines = IncludeVlc ? [Header, Separator, Vlc] : ["No applicable upgrade found."];
             var output = request.FileName == "powershell.exe" ? "[]"
                 : request.Arguments.Contains("--version") ? "1.8.0"
                 : request.Arguments.Contains("upgrade") ? string.Join("\n", lines)

@@ -12,10 +12,14 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -29,7 +33,34 @@ jobs:
         run: dotnet build Virgil.sln --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test Virgil.sln --configuration Release --no-build --filter "Category!=UI" --logger "console;verbosity=normal"
+        shell: pwsh
+        run: |
+          # Keep raw output, TRX and blame sequences on the ephemeral runner only.
+          $results = Join-Path $env:RUNNER_TEMP 'virgil-tests'
+          dotnet test Virgil.sln --configuration Release --no-build --filter "Category!=UI" --blame-hang --blame-hang-timeout 2m --blame-hang-dump-type none --logger trx --results-directory $results *> "$results.log"
+          $testExit = $LASTEXITCODE
+          Write-Host "dotnet test: $testExit"
+          # Never publish arguments, test output, exception messages or paths.
+          Get-ChildItem -LiteralPath $results -Recurse -File -Include '*.trx','Sequence_*.xml' | ForEach-Object {
+            $reader = [System.Xml.XmlReader]::Create($_.FullName)
+            try {
+              while ($reader.Read()) {
+                if ($reader.NodeType -ne 'Element') { continue }
+                if ($reader.LocalName -eq 'Counters') {
+                  foreach ($key in 'total','passed','failed','notExecuted') {
+                    Write-Host "${key}: $([int]$reader.GetAttribute($key))"
+                  }
+                } elseif ($reader.LocalName -eq 'UnitTestResult' -and $reader.GetAttribute('outcome') -eq 'Failed') {
+                  $name = $reader.GetAttribute('testName').Split('(')[0]
+                  if ($name -match '^Virgil\.[\w.]+$') { Write-Host "FAIL: $name" }
+                } elseif ($reader.LocalName -eq 'Test' -and $reader.GetAttribute('Completed') -eq 'False') {
+                  $name = $reader.GetAttribute('Name')
+                  if ($name -match '^Virgil\.[\w.]+$') { Write-Host "INCOMPLETE: $name" }
+                }
+              }
+            } finally { $reader.Dispose() }
+          }
+          exit $testExit
 
       - name: Publish app
         run: dotnet publish src/Virgil.App/Virgil.App.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/Virgil2 -p:Version=0.0.0-dev -p:InformationalVersion=0.0.0-dev -p:IncludeSourceRevisionInInformationalVersion=false

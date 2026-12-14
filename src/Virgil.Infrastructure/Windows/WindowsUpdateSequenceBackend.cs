@@ -59,6 +59,8 @@ public sealed class WindowsUpdateSequenceBackend(
 
     public async Task<UpdateSourceVerification> VerifyAsync(UpdateComponent component, CancellationToken token)
     {
+        if (component == UpdateComponent.Store)
+            return new(component, "à vérifier", "à terminer dans le Microsoft Store");
         if (component == UpdateComponent.Defender)
         {
             var state = await _probes.DefenderAsync(token).ConfigureAwait(false);
@@ -126,7 +128,7 @@ public sealed class WindowsUpdateSequenceBackend(
             var evidence = await WingetEvidence.RunAsync(runner, versionCheck ?? new(runner), detection.ExecutablePath, app,
                 WingetAvailabilityService.GetCapabilities(detection.Version), cancellationToken).ConfigureAwait(false);
             return new(step, evidence.Success, evidence.Reboot, evidence.Message)
-                { VerifiedStatus = evidence.Status, TechnicalDetails = evidence.Message };
+                { VerifiedStatus = evidence.Status, TechnicalDetails = evidence.TechnicalDetails ?? evidence.Message };
         }
         var grouped = await ExecuteGroupAsync([step], cancellationToken).ConfigureAwait(false);
         return grouped.First(result => result.Step == step);

@@ -24,13 +24,13 @@ public sealed class LauncherShutdownTests
         };
         var result = await Execute(state, new Clock());
         Assert.Empty(state.Commands);
-        Assert.Contains(result.Steps, s => s.WasSkipped && !s.Succeeded && s.Message.Contains("mis à jour au prochain lancement", StringComparison.Ordinal));
+        Assert.Contains(result.Steps, s => s.WasSkipped && !s.Succeeded && s.Message.Contains("jeu en cours", StringComparison.Ordinal));
     }
 
     [Theory, Trait("Category", "Safety")]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Launcher_is_force_closed_only_after_15_seconds(bool exits)
+    public async Task Launcher_is_never_force_closed_after_15_seconds(bool exits)
     {
         var backend = new Backend();
         var clock = new Clock();
@@ -43,8 +43,8 @@ public sealed class LauncherShutdownTests
         if (exits) backend.Snapshot = backend.Snapshot with { Processes = [] };
         clock.Advance(TimeSpan.FromSeconds(1));
         var result = await WaitForShutdownAsync(pending);
-        Assert.Equal(exits ? new[] { false } : new[] { false, true }, backend.Commands);
-        if (!exits) Assert.Contains(result.Steps, s => s.Message.Contains("fermé de force", StringComparison.Ordinal));
+        Assert.Equal(new[] { false }, backend.Commands);
+        if (!exits) Assert.Contains(result.Steps, s => s.VerifiedStatus == "non lancée");
     }
 
     [Fact, Trait("Category", "Safety")]
@@ -53,7 +53,8 @@ public sealed class LauncherShutdownTests
         var backend = new Backend();
         var result = await Execute(backend, new Clock(), "notepad");
         Assert.Empty(backend.Commands);
-        Assert.Contains(result.Steps, s => s.Message.Contains("hors catalogue", StringComparison.Ordinal));
+        Assert.True(result.WasRefused);
+        Assert.Equal(0, backend.Reads);
     }
 
     [Theory, Trait("Category", "Safety")]
@@ -66,7 +67,7 @@ public sealed class LauncherShutdownTests
         var clock = new Clock();
         var authority = new ConfirmationService(clock);
         var service = new UpdateSequenceService(new SequenceBackend(), authority, launcherShutdown: new(backend, clock));
-        UpdateSequenceStep[] selected = [new("launchers", "Virgil fermera : Steam", UpdateComponent.Launcher)];
+        UpdateSequenceStep[] selected = [SteamStep];
         var plan = kind == "missing" ? null : authority.Issue(service.CreatePreview(selected), new(ConfirmationLevel.Reinforced, null));
         if (kind == "expired") clock.Advance(TimeSpan.FromMinutes(11));
         if (kind == "consumed") await service.ExecuteAsync(selected, plan, null, default);
@@ -83,7 +84,7 @@ public sealed class LauncherShutdownTests
     public async Task Graceful_shutdown_uses_catalogue_commands_without_force(string executable, string command, string arguments)
     {
         var runner = new RecordingRunner();
-        var backend = new Virgil.Infrastructure.Windows.WindowsLauncherShutdownBackend(runner, (_, _) => (true, new[] { @"C:\Steam\steamapps\common" }));
+        var backend = new Virgil.Infrastructure.Windows.WindowsLauncherShutdownBackend(runner, (_, _) => (true, new[] { @"C:\Steam\steamapps\common" }), () => @"C:\Steam\steam.exe");
         if (executable == "steam.exe") await backend.ReadAsync("Steam", default);
         await backend.CloseAsync(executable, false, default);
         var request = Assert.Single(runner.Requests, r => r.FileName != "powershell.exe");
@@ -92,6 +93,20 @@ public sealed class LauncherShutdownTests
         Assert.DoesNotContain("/F", request.Arguments);
         await Assert.ThrowsAsync<InvalidOperationException>(() => backend.CloseAsync("notepad.exe", true, default));
         Assert.Equal(executable == "steam.exe" ? 2 : 1, runner.Requests.Count);
+    }
+
+    [Theory, Trait("Category", "Safety"), Trait("Category", "Windows")]
+    [InlineData(null, false)]
+    [InlineData(@"D:\Other\steam.exe", false)]
+    [InlineData(@"C:\Steam\steam.exe", true)]
+    public async Task Unverified_changed_or_forced_Steam_shutdown_never_runs(string? verified, bool force)
+    {
+        var runner = new RecordingRunner();
+        var backend = new Virgil.Infrastructure.Windows.WindowsLauncherShutdownBackend(runner,
+            (_, _) => (true, new[] { @"C:\Steam\steamapps\common" }), () => verified);
+        await backend.ReadAsync("Steam", default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => backend.CloseAsync("steam.exe", force, default));
+        Assert.Equal("powershell.exe", Assert.Single(runner.Requests).FileName);
     }
 
     [Fact, Trait("Category", "Safety")]
@@ -147,8 +162,8 @@ public sealed class LauncherShutdownTests
         Assert.Equal(new[] { false }, backend.Commands);
         await clock.AdvanceWhenArmedAsync(TimeSpan.FromSeconds(15));
         var result = await WaitForShutdownAsync(pending);
-        Assert.Equal(new[] { false, true }, backend.Commands);
-        Assert.Contains(result.Steps, step => step.Message.Contains("fermé de force", StringComparison.Ordinal));
+        Assert.Equal(new[] { false }, backend.Commands);
+        Assert.Contains(result.Steps, step => step.VerifiedStatus == "non lancée");
     }
 
     [Theory, Trait("Category", "Safety")]
@@ -172,15 +187,15 @@ public sealed class LauncherShutdownTests
     [Fact, Trait("Category", "Safety"), Trait("Category", "Windows")]
     public Task Empty_system_path_outside_launcher_tree_does_not_block_shutdown() => VerifyNativeShutdown(true, 0);
     [Fact, Trait("Category", "Safety"), Trait("Category", "Windows")]
-    public Task Failed_soft_shutdown_reaches_force_only_after_15_seconds() => VerifyNativeShutdown(false, 1);
+    public Task Failed_soft_shutdown_never_forces_after_15_seconds() => VerifyNativeShutdown(false, 1);
     private static async Task VerifyNativeShutdown(bool missingSystemPath, int softExitCode)
     {
         var runner = new RecordingRunner { MissingSystemPath = missingSystemPath, SoftExitCode = softExitCode };
-        var backend = new Virgil.Infrastructure.Windows.WindowsLauncherShutdownBackend(runner, (_, _) => (true, new[] { @"C:\Steam\steamapps\common" }));
+        var backend = new Virgil.Infrastructure.Windows.WindowsLauncherShutdownBackend(runner, (_, _) => (true, new[] { @"C:\Steam\steamapps\common" }), () => @"C:\Steam\steam.exe");
         var clock = new Clock();
         var authority = new ConfirmationService(clock);
         var service = new UpdateSequenceService(new SequenceBackend(), authority, launcherShutdown: new(backend, clock));
-        UpdateSequenceStep[] selected = [new("launchers", "Virgil fermera : Steam", UpdateComponent.Launcher)];
+        UpdateSequenceStep[] selected = [SteamStep];
         var pending = service.ExecuteAsync(selected, authority.Issue(service.CreatePreview(selected), new(ConfirmationLevel.Reinforced, null)), null, default);
         Assert.Equal(@"C:\Steam\steam.exe", Assert.Single(runner.Requests, r => r.Arguments.Contains("-shutdown")).FileName);
         var firstArming = await clock.AdvanceWhenArmedAsync(TimeSpan.FromSeconds(14));
@@ -188,8 +203,8 @@ public sealed class LauncherShutdownTests
         Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains("/F"));
         clock.Advance(TimeSpan.FromSeconds(1));
         var result = await WaitForShutdownAsync(pending);
-        Assert.Contains(runner.Requests, r => r.Arguments.Contains("/F"));
-        Assert.Contains(result.Steps, s => s.Message.Contains("fermé de force", StringComparison.Ordinal));
+        Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains("/F"));
+        Assert.Contains(result.Steps, s => s.VerifiedStatus == "non lancée");
     }
 
     [Fact, Trait("Category", "Safety")]
@@ -220,11 +235,23 @@ public sealed class LauncherShutdownTests
     {
         var authority = new ConfirmationService(clock);
         var service = new UpdateSequenceService(new SequenceBackend(), authority, launcherShutdown: new(backend, clock));
-        UpdateSequenceStep[] selected = [new("launchers", "Virgil fermera : " + name, UpdateComponent.Launcher)];
+        UpdateSequenceStep[] selected = [name == "Steam" ? SteamStep :
+            new(name, name, UpdateComponent.Launcher, new Virgil.Contracts.UpdateItem
+            { Id = "Vendor.Client", Name = name, InstalledVersion = "1.0", AvailableVersion = "2.0", SourceName = "winget" }) { IsSingleItem = true }];
         return service.ExecuteAsync(selected, authority.Issue(service.CreatePreview(selected), new(ConfirmationLevel.Reinforced, null)), null, default);
     }
-    private sealed class SequenceBackend : IUpdateSequenceBackend
+    private static readonly UpdateSequenceStep SteamStep = new("Steam", "Steam", UpdateComponent.Launcher)
+    { SteamSession = new(true, @"C:\Steam\steam.exe") };
+    private sealed class SequenceBackend : IUpdateSequenceBackend, ISteamUpdateBackend, ISteamClient
     {
+        public ISteamClient SteamClient => this;
+        public TimeSpan SteamWaitLimit => TimeSpan.Zero;
+        public Task<SteamSession> ReadSessionAsync(CancellationToken token) => Task.FromResult(SteamStep.SteamSession!);
+        public Task<IReadOnlyList<SteamGameState>> ReadGamesAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<SteamGameState>>([new("1", "Jeu", 4, "1")]);
+        public Task<SteamExecutableCheck> CheckExecutableAsync(string? path, CancellationToken token) =>
+            Task.FromResult(new SteamExecutableCheck(path == SteamStep.SteamSession!.ExecutablePath, ""));
+        public Task<bool> LaunchSilentAsync(string path, CancellationToken token) => Task.FromResult(true);
         public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token) => throw new InvalidOperationException();
     }
     private sealed class Backend : ILauncherShutdownBackend

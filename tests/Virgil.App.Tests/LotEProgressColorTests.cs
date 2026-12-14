@@ -76,7 +76,7 @@ public sealed class LotEProgressColorTests
         f.Backend.Handler = (step, _) =>
         {
             if (step.Id == "a") scan.Remaining.Remove("a");
-            return Task.FromResult(new UpdateSequenceStepResult(step, !fail || step.Id == "a", false, "Installation réussie."));
+            return Task.FromResult(new UpdateSequenceStepResult(step, !fail || step.Id == "a", false, "Installation réussie.") { VerifiedStatus = step.Id == "a" ? "mis à jour" : null });
         };
         await f.Vm.ScanUpdatesCommand.ExecuteAsync(null);
         foreach (var id in fail ? new[] { "a", "b" } : new[] { "a" })

@@ -21,11 +21,7 @@ public sealed class L6PlusExecutionTests
         Assert.False(result.HasFailures);
         Assert.Equal("Séquence terminée.", result.Message);
         Assert.Equal(1, result.SuccessfulCount);
-        var store = Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.Store);
-        Assert.False(store.Succeeded);
-        AssertUnavailable(store, true);
-        Assert.Equal(StoreClient.UnavailableReason, store.Message);
-        Assert.Equal("non pris en charge automatiquement", store.VerifiedStatus);
+        Assert.DoesNotContain(result.Steps, step => step.Step.Component == UpdateComponent.Store);
         Assert.Equal(0, f.Store.Starts);
     }
 
@@ -37,9 +33,10 @@ public sealed class L6PlusExecutionTests
         f.Launcher.FailSoftware = true;
         var result = await RunStoreSequence(f);
         Assert.True(result.HasFailures);
+        Assert.Contains(f.Launcher.Requests, r => r.UpdateIdentity == "software:" + SoftwareId);
         Assert.Equal("Séquence terminée avec erreurs ; consultez les étapes.", result.Message);
         Assert.Equal(0, result.SuccessfulCount);
-        AssertUnavailable(Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.Store), true);
+        Assert.DoesNotContain(result.Steps, step => step.Step.Component == UpdateComponent.Store);
         AssertUnavailable(Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.Windows), false);
     }
 
@@ -68,6 +65,7 @@ public sealed class L6PlusExecutionTests
         Assert.True(result.HasFailures);
         Assert.Equal("Séquence terminée avec erreurs ; consultez les étapes.", result.Message);
         Assert.Equal(0, result.SuccessfulCount);
+        Assert.Single(f.Launcher.Requests);
         var microsoft = Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.MicrosoftUpdate);
         Assert.False(microsoft.Succeeded);
         AssertUnavailable(microsoft, false);
@@ -79,7 +77,13 @@ public sealed class L6PlusExecutionTests
     private static async Task<UpdateSequenceResult> RunStoreSequence(Fixture f)
     {
         var scanned = await f.Service.ScanAsync([], default);
-        UpdateSequenceStep[] steps = [new("software", "Windows Update", UpdateComponent.Windows), Assert.Single(scanned, s => s.Component == UpdateComponent.Store)];
+        var store = Assert.Single(scanned, s => s.Component == UpdateComponent.Store);
+        if (f.Store.Failure == null)
+        {
+            Assert.True(store.IsInformational);
+            Assert.Equal(StoreClient.UnavailableReason, store.Title);
+        }
+        UpdateSequenceStep[] steps = [Assert.Single(scanned, s => s.Id == "WU:" + SoftwareId), store];
         return await f.Service.ExecuteAsync(steps, f.Authority.Issue(f.Service.CreatePreview(steps), new(ConfirmationLevel.Reinforced, null)), null, default);
     }
 
@@ -98,15 +102,15 @@ public sealed class L6PlusExecutionTests
     }
 
     [Fact, Trait("Category", "Safety")]
-    public async Task Winget_source_update_runs_before_first_and_final_pass()
+    public async Task Winget_refreshes_once_and_final_pass_never_upgrades()
     {
         var runner = new Runner("1.8.0");
         var backend = new WindowsUpdateSequenceBackend(runner, null!, null!, () => "helper", new WingetAvailabilityService(runner, ["winget.exe"]));
-        var app = new UpdateItem { Id = "Safe.Package", AvailableVersion = "1.2" };
+        var app = new UpdateItem { Id = "Safe.Package", SourceName = "winget", InstalledVersion = "1.0", AvailableVersion = "1.2" };
         await backend.ExecuteAsync(new(app.Id, "Paquet", UpdateComponent.Winget, app), default);
         await backend.ExecuteAsync(new(app.Id, "Paquet", UpdateComponent.Winget, app), default);
         await backend.ExecuteAsync(new("winget-final", "Passe finale", UpdateComponent.WingetFinal), default);
-        Assert.Equal(new[] { "source", "upgrade", "upgrade", "source", "upgrade" }, runner.Requests.Where(r => r.Arguments[0] != "--version").Select(r => r.Arguments[0]));
+        Assert.Equal(new[] { "source", "list", "upgrade", "list", "list" }, runner.Requests.Where(r => r.Arguments[0] != "--version").Select(r => r.Arguments[0]));
     }
 
     [Theory, Trait("Category", "Safety"), Trait("Category", "Windows")]
@@ -115,7 +119,10 @@ public sealed class L6PlusExecutionTests
     public async Task Update_sequence_never_requests_more_than_two_elevations(bool wingetOnly)
     {
         using var fixture = new Fixture();
-        var selected = wingetOnly ? new[] { new UpdateSequenceStep("winget-final", "Passe finale", UpdateComponent.WingetFinal) } : (await fixture.Service.ScanAsync([], default)).ToArray();
+        UpdateSequenceStep[] selected = wingetOnly
+            ? [new UpdateSequenceStep("winget-final", "Passe finale", UpdateComponent.WingetFinal)]
+            : (await fixture.Service.ScanAsync([], default)).Where(s => s.Id.StartsWith("WU:", StringComparison.Ordinal)
+                || s.Component is UpdateComponent.Defender or UpdateComponent.MicrosoftUpdate or UpdateComponent.WingetFinal).ToArray();
         var plan = fixture.Authority.Issue(fixture.Service.CreatePreview(selected), new(ConfirmationLevel.Reinforced, null));
         var result = await fixture.Service.ExecuteAsync(selected, plan, null, default);
         Assert.False(result.HasFailures);
@@ -124,25 +131,28 @@ public sealed class L6PlusExecutionTests
         {
             Assert.Equal(42, fixture.Launcher.Requests[1].RestorePointSequenceNumber);
             Assert.Equal(fixture.Launcher.Requests[0].RestoreSessionId, fixture.Launcher.Requests[1].RestoreSessionId);
-            Assert.Equal("software,drivers,windows-feature-upgrade", fixture.Launcher.Requests[1].UpdateIdentity);
+            Assert.Equal($"software:{SoftwareId},driver:{DriverId},feature:{FeatureId}", fixture.Launcher.Requests[1].UpdateIdentity);
             Assert.DoesNotContain(fixture.Launcher.Requests, request => request.UpdateIdentity.Split(',').Contains("store"));
         }
     }
 
     [Theory, Trait("Category", "Safety"), Trait("Category", "Windows")]
-    [InlineData("drivers")]
-    [InlineData("windows-feature-upgrade")]
+    [InlineData(DriverId)]
+    [InlineData(FeatureId)]
     public async Task Excluding_category_changes_plan_hash_and_removes_helper_token(string excluded)
     {
         using var f = new Fixture();
-        var all = await f.Service.ScanAsync([], default);
-        var selected = all.Where(s => s.Id != excluded).ToArray();
+        var all = (await f.Service.ScanAsync([], default)).Where(s => s.Id.StartsWith("WU:", StringComparison.Ordinal)).ToArray();
+        var selected = all.Where(s => s.Id != "WU:" + excluded).ToArray();
         var original = f.Authority.Issue(f.Service.CreatePreview(all), new(ConfirmationLevel.Reinforced, null));
         Assert.True((await f.Service.ExecuteAsync(selected, original, null, default)).WasRefused);
         Assert.Empty(f.Launcher.Requests);
         var plan = f.Authority.Issue(f.Service.CreatePreview(selected), new(ConfirmationLevel.Reinforced, null));
         await f.Service.ExecuteAsync(selected, plan, null, default);
-        Assert.DoesNotContain(excluded, f.Launcher.Requests.Last().UpdateIdentity.Split(','));
+        var targets = f.Launcher.Requests.Last().UpdateIdentity.Split(',');
+        Assert.Equal(2, targets.Length);
+        Assert.DoesNotContain(targets, t => t.EndsWith(excluded, StringComparison.Ordinal));
+        Assert.All(selected, s => Assert.Contains(targets, t => t.EndsWith(s.Id[3..], StringComparison.Ordinal)));
     }
 
     [Fact, Trait("Category", "Safety")]
@@ -154,13 +164,14 @@ public sealed class L6PlusExecutionTests
         var probe = new Probe();
         var authority = new ConfirmationService(TimeProvider.System);
         using var cancellation = new CancellationTokenSource();
-        var service = new UpdateSequenceService(new Backend(), authority, probe);
+        var service = new UpdateSequenceService(new Backend(cancel ? cancellation.Cancel : null), authority, probe);
         UpdateSequenceStep[] selected = [new("defender", "Signatures Microsoft Defender", UpdateComponent.Defender), new("winget-final", "Passe finale", UpdateComponent.WingetFinal)];
         var plan = authority.Issue(service.CreatePreview(selected), new(ConfirmationLevel.Reinforced, null));
-        if (cancel) cancellation.Cancel();
+
         var result = await service.ExecuteAsync(selected, plan, null, cancellation.Token);
-        Assert.Equal(1, probe.Calls);
-        if (cancel) Assert.All(result.Steps.Where(s => s.Step.Component != UpdateComponent.PendingReboot), s => Assert.Contains("Non lancée", s.Message));
+        Assert.Equal(2, probe.Calls);
+        Assert.Equal(cancel, result.WasCancelled);
+        if (cancel) Assert.Contains("Non lancée", Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.WingetFinal).Message);
         Assert.True(result.RebootRequired);
         Assert.Contains(result.Steps, s => s.Message.Contains("oui, signalé par Maintenance des composants", StringComparison.Ordinal));
     }
@@ -176,7 +187,7 @@ public sealed class L6PlusExecutionTests
         Assert.True(result.HasFailures);
         Assert.Equal(0, result.SuccessfulCount);
         Assert.Contains(result.Steps, s => s.Step.Component == UpdateComponent.Defender && !s.Succeeded);
-        Assert.Equal(1, probe.Calls);
+        Assert.Equal(2, probe.Calls);
     }
     [Fact, Trait("Category", "Safety"), Trait("Category", "Windows")]
     public async Task Defender_failure_does_not_block_windows_update_or_winget()
@@ -188,11 +199,7 @@ public sealed class L6PlusExecutionTests
         Assert.True(Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.MicrosoftUpdate).Succeeded);
         Assert.True(Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.Windows).Succeeded);
         Assert.Equal(new[] { InterventionId.PrepareMicrosoftUpdates, InterventionId.InstallMicrosoftUpdates }, f.Launcher.Requests.Select(r => r.ActionId));
-        Assert.Collection(f.Runner.Requests.Where(r => r.Arguments[0] == "upgrade"),
-            first => Assert.Contains("--all", first.Arguments),
-            second => Assert.Contains("--all", second.Arguments),
-            final => Assert.Contains("--all", final.Arguments));
-        Assert.Equal(1, f.Shutdown.Reads);
+        AssertTargetedOnly(f);
     }
 
     [Theory, Trait("Category", "Safety"), Trait("Category", "Windows")]
@@ -209,11 +216,18 @@ public sealed class L6PlusExecutionTests
         Assert.False(Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.Windows).Succeeded);
         Assert.True(Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.Winget).Succeeded);
         Assert.True(Assert.Single(result.Steps, s => s.Step.Component == UpdateComponent.WingetFinal).Succeeded);
-        Assert.Equal(1, f.FinalInventory.Reads);
-        Assert.Contains(f.FinalInventory.Reader.Requests, request => request.Arguments[0] == "upgrade");
-        Assert.DoesNotContain(f.FinalInventory.Reader.Requests, request => request.Arguments.Contains("--all") || request.Arguments.Contains("--id"));
-        Assert.Equal(2, f.Runner.Requests.Count(r => r.Arguments[0] == "upgrade"));
-        Assert.Equal(1, f.Shutdown.Reads);
+        AssertTargetedOnly(f);
+    }
+
+    private static void AssertTargetedOnly(Fixture f)
+    {
+        Assert.Equal(0, f.FinalInventory.Reads);
+        Assert.Empty(f.FinalInventory.Reader.Requests);
+        var upgrade = Assert.Single(f.Runner.Requests, r => r.Arguments[0] == "upgrade");
+        Assert.DoesNotContain("--all", upgrade.Arguments);
+        Assert.Contains("Safe.Package", upgrade.Arguments);
+        Assert.Contains("--exact", upgrade.Arguments);
+        Assert.Equal(0, f.Shutdown.Reads);
     }
 
     [Fact, Trait("Category", "Safety"), Trait("Category", "Windows")]
@@ -238,9 +252,9 @@ public sealed class L6PlusExecutionTests
         UpdateSequenceStep[] selected = [
             new("defender", "Signatures Microsoft Defender", UpdateComponent.Defender),
             new("microsoft-update", "Microsoft Update", UpdateComponent.MicrosoftUpdate),
-            new("launchers", "Virgil fermera : Steam", UpdateComponent.Launcher),
-            new("Safe.Package", "Application", UpdateComponent.Winget, new UpdateItem { Id = "Safe.Package", AvailableVersion = "1.2" }),
-            new("software", "Windows Update", UpdateComponent.Windows),
+            new("Steam", "Steam", UpdateComponent.Launcher) { SteamSession = new(false, null) },
+            new("Safe.Package", "Application", UpdateComponent.Winget, new UpdateItem { Id = "Safe.Package", SourceName = "winget", InstalledVersion = "1.0", AvailableVersion = "1.2" }),
+            new("WU:" + SoftwareId, "Windows Update", UpdateComponent.Windows),
             new("winget-final", "Passe finale", UpdateComponent.WingetFinal)
         ];
         return f.Service.ExecuteAsync(selected, f.Authority.Issue(f.Service.CreatePreview(selected), new(ConfirmationLevel.Reinforced, null)), null, default);
@@ -255,12 +269,15 @@ public sealed class L6PlusExecutionTests
     private sealed class Probe : IPendingRebootProbe
     {
         public int Calls { get; private set; }
-        public PendingRebootStatus Read() { Calls++; return new(true, ["Maintenance des composants"]); }
+        public PendingRebootStatus Read() { Calls++; return new(true, Calls == 1 ? [] : ["Maintenance des composants"]); }
     }
-    private sealed class Backend : IUpdateSequenceBackend
+    private sealed class Backend(Action? after) : IUpdateSequenceBackend
     {
-        public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token) => Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Terminée"));
+        public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token) { after?.Invoke(); return Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Terminée")); }
     }
+    private const string SoftwareId = "11111111-1111-1111-1111-111111111111:1";
+    private const string DriverId = "22222222-2222-2222-2222-222222222222:2";
+    private const string FeatureId = "33333333-3333-3333-3333-333333333333:3";
     private sealed class Runner(string version) : IProcessRunner
     {
         public bool IsInventoryReader { get; init; }
@@ -268,6 +285,19 @@ public sealed class L6PlusExecutionTests
         public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken token)
         {
             Requests.Add(request);
+            var script = request.Arguments.Last();
+            if (script.Contains("Win32_Process", StringComparison.Ordinal)) return Task.FromResult(new ProcessRunResult(0, "\"ok\"", ""));
+            if (script.Contains("Get-MpComputerStatus", StringComparison.Ordinal))
+                return Task.FromResult(new ProcessRunResult(0, JsonSerializer.Serialize(new DefenderVersions("1", "2", "3", true)), ""));
+            if (script.Contains("CreateUpdateSearcher", StringComparison.Ordinal))
+                return Task.FromResult(new ProcessRunResult(0, JsonSerializer.Serialize(new UpdateCatalog(true, false,
+                    [new(SoftwareId, "Logiciel", false, false, false, false), new(DriverId, "Pilote", true, false, false, false),
+                     new(FeatureId, "Version", false, true, false, false)])), ""));
+            if (request.Arguments[0] == "list")
+            {
+                var installed = Requests.Any(r => r.Arguments[0] == "upgrade") ? "1.2" : "1.0";
+                return Task.FromResult(new ProcessRunResult(0, $"Name Id           Version\n-------------------------\nApp  Safe.Package {installed}", ""));
+            }
             if (IsInventoryReader && request.Arguments[0] == "upgrade")
             {
                 var header = $"{"Name",-25}{"Id",-25}{"Version",-15}{"Available",-15}Source";
@@ -347,9 +377,19 @@ public sealed class L6PlusExecutionTests
             }
             if (prepare && MicrosoftUnavailable) lines.Add("VIRGIL|microsoft-update|UNAVAILABLE|Windows Update seul.");
             foreach (var tokenName in request.UpdateIdentity.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                if (!(tokenName == "microsoft-update" && MicrosoftUnavailable))
-                lines.Add("VIRGIL|" + tokenName + "|" + ((tokenName == "defender" && FailDefender) || (tokenName == "software" && FailSoftware) ? "FAILED" : "OK") + "|" +
-                    (tokenName == "defender" ? "Résultat Defender." : tokenName == "software" ? "Windows logiciel installé." : "Résultat " + tokenName + "."));
+            {
+                if (tokenName == "microsoft-update" && MicrosoftUnavailable) continue;
+                if (prepare)
+                    lines.Add($"VIRGIL|{tokenName}|{(tokenName == "defender" && FailDefender ? "FAILED" : "OK")}|Résultat {(tokenName == "defender" ? "Defender" : tokenName)}.");
+                else
+                {
+                    Assert.True(WindowsUpdateTarget.Valid(tokenName));
+                    var id = tokenName[(tokenName.IndexOf(':') + 1)..];
+                    var failure = FailSoftware && id == SoftwareId;
+                    lines.Add("VIRGIL|update-item|RESULT|" + JsonSerializer.Serialize(new DriverUpdateOutcome(id, "Offre",
+                        failure ? "en erreur" : "mis à jour", failure ? "Échec Windows logiciel." : "Windows logiciel installé.")));
+                }
+            }
             var failed = prepare && (FailRestore || FailDefender);
             var result = new ElevatedInterventionResult { ActionId = request.ActionId, Nonce = request.Nonce, StartedAt = DateTimeOffset.UtcNow, FinishedAt = DateTimeOffset.UtcNow, Status = failed ? InterventionStatus.Failed : InterventionStatus.Completed, SummaryOutput = FailRestore ? "Point de restauration non vérifié." : string.Join("\n", lines) };
             await File.WriteAllTextAsync(request.ResultPath, JsonSerializer.Serialize(result));

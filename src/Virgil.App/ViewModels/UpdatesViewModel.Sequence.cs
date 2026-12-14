@@ -407,7 +407,7 @@ public partial class UpdatesViewModel
         var notStarted = outcome?.Message.StartsWith("Non lancée", StringComparison.Ordinal) == true;
         if (outcome is null || notStarted || (outcome.WasSkipped && !UpdateSequenceService.IsSafetyBlocked(outcome)))
         {
-            var reason = outcome is null ? "Aucun résultat confirmé. Non lancée." : outcome.WasSkipped
+            var reason = outcome is null ? "Aucun résultat confirmé. Non lancée." : outcome.WasSkipped && !notStarted
                 ? "Non lancée : étape sautée." : DisplayApplicationText(step, outcome.Message);
             return (remains ? "reste à installer" : informationOnly ? "reste à vérifier" : "Non lancée", identity + reason
                 + (remains ? "\nContrôle final : cette application reste à installer."
@@ -429,7 +429,7 @@ public partial class UpdatesViewModel
         if (informationOnly) return ("reste à vérifier", identity + "Étape exécutée ; contrôle final : cette application reste à vérifier, mise à jour non prouvée.");
         if (outcome.RebootRequired) return ("redémarrage nécessaire", identity + "Étape exécutée ; redémarrage nécessaire pour cette application.");
         return outcome.VerifiedStatus is "mis à jour" or "à jour" ? (outcome.VerifiedStatus, ownDetail)
-            : ("à vérifier", ownDetail + "\nLa disparition de l’offre ne prouve pas l’installation.");
+            : ("à vérifier", ownDetail + "\nLa disparition de l’offre ne suffit pas à confirmer l’installation.");
     }
 
     private void RefreshCardsFromFinalScan(UpdateScanReport scan)

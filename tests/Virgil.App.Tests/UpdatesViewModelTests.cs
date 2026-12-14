@@ -491,11 +491,11 @@ public sealed class UpdatesViewModelTests
     {
         public int Upgrades { get; private set; }
         public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken)
-        { if (request.Arguments[0] == "upgrade") Upgrades++; return Task.FromResult(new ProcessRunResult(0, "v1.8.0", "")); }
+        { if (request.Arguments[0] == "upgrade") Upgrades++; return Task.FromResult(new ProcessRunResult(0, request.Arguments[0] == "list" ? $"Name Id Version\n----------------\nApp  a  {Upgrades + 1}" : "v1.8.0", "")); }
         public Task<ProcessLaunchResult> LaunchAsync(ProcessLaunchRequest request, CancellationToken cancellationToken) => throw new InvalidOperationException();
     }
 
-    private static UpdateItem Item(string id, UpdateRiskLevel risk = UpdateRiskLevel.ValidationRequired) => new() { Id = id, Name = id, InstalledVersion = "1", AvailableVersion = "2", RiskLevel = risk, RiskReason = "Motif", CommandPreview = new() { ExecutablePath = "winget", Arguments = new[] { "upgrade", "app test" } } };
+    private static UpdateItem Item(string id, UpdateRiskLevel risk = UpdateRiskLevel.ValidationRequired) => new() { Id = id, Name = id, SourceName = "winget", InstalledVersion = "1", AvailableVersion = "2", RiskLevel = risk, RiskReason = "Motif", CommandPreview = new() { ExecutablePath = "winget", Arguments = new[] { "upgrade", "--id", id, "--exact", "--source", "winget" } } };
     private static UpdateScanReport Report(params UpdateItem[] items) => new() { Items = items, OverallStatus = "Prêt", Winget = new() { IsAvailable = true, Message = "WinGet disponible" }, WindowsUpdate = new() { Status = "A jour", PendingRebootDetected = true } };
     private sealed class Fixture
     {

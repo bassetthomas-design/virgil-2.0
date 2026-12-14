@@ -19,9 +19,9 @@ public sealed class ResourceUpdateConfirmedPlanTests
     };
     private static UpdateItem Item() => new()
     {
-        Id = "Example.App", Name = "Example", Source = UpdateSource.Winget,
+        Id = "Example.App", Name = "Example", Source = UpdateSource.Winget, SourceName = "winget",
         InstalledVersion = "1", AvailableVersion = "2", CommandPreview = new()
-        { ExecutablePath = "winget", Arguments = ["upgrade", "--id", "Example.App", "--exact"] }
+        { ExecutablePath = "winget", Arguments = ["upgrade", "--id", "Example.App", "--exact", "--source", "winget"] }
     };
     private static ConfirmedPlan Issue(ConfirmationService authority, ActionPreview preview) =>
         authority.Issue(preview, new ConfirmationConsent(RiskConfirmationPolicy.RequiredLevel(preview.RiskLevel), null));
@@ -144,7 +144,7 @@ public sealed class ResourceUpdateConfirmedPlanTests
             "other-item" => item with { Id = "Other.App" },
             "available-version" => item with { AvailableVersion = "3" },
             "installed-version" => item with { InstalledVersion = "0" },
-            "command" => item with { CommandPreview = new() { ExecutablePath = "other" } },
+            "command" => item with { CommandPreview = new() { ExecutablePath = "other", Arguments = item.CommandPreview!.Arguments } },
             _ => item
         };
         if (scenario == "reused")
@@ -279,7 +279,13 @@ public sealed class ResourceUpdateConfirmedPlanTests
         public List<ProcessRunRequest> UpgradeRequests { get; } = new();
         public string Version { get; init; } = "v1.8.0";
         public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken)
-        { Calls++; if (request.Arguments[0] == "upgrade") { Upgrades++; UpgradeRequests.Add(request); } return Task.FromResult(new ProcessRunResult(0, Version, "")); }
+        {
+            Calls++;
+            if (request.Arguments[0] == "upgrade") { Upgrades++; UpgradeRequests.Add(request); }
+            var output = request.Arguments[0] == "list"
+                ? $"Name Id          Version\n------------------------\nApp  Example.App {Upgrades + 1}" : Version;
+            return Task.FromResult(new ProcessRunResult(0, output, ""));
+        }
         public Task<ProcessLaunchResult> LaunchAsync(ProcessLaunchRequest request, CancellationToken cancellationToken) => throw new InvalidOperationException();
     }
     private sealed class RejectGate : IConfirmedPlanGate

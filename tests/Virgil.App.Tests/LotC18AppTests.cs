@@ -64,7 +64,7 @@ public sealed class LotC18AppTests
     }
 
     [Fact]
-    public async Task Bulk_pass_reports_each_phase()
+    public async Task Targeted_upgrade_reports_each_phase_without_bulk_install()
     {
         var backend = new BulkBackend();
         var confirmation = new ConfirmationService(TimeProvider.System);
@@ -75,13 +75,11 @@ public sealed class LotC18AppTests
         var plan = confirmation.Issue(sequence.CreatePreview(selection), new(ConfirmationLevel.Reinforced, null));
         var progress = new Capture();
         await sequence.ExecuteAsync(selection, plan, progress, default);
-        Assert.Equal(2, backend.Installs);
-        var phases = progress.Values.Where(value => value.StepId == UpdateSequenceService.WingetBulkId)
-            .Select(value => value.Status).ToArray();
-        Assert.Contains("Inventaire des applications…", phases);
-        Assert.Contains("Première passe des applications…", phases);
-        Assert.Contains("Seconde passe des applications…", phases);
-        Assert.Contains("Relecture des applications…", phases);
+        Assert.Equal(1, backend.Installs);
+        Assert.DoesNotContain(progress.Values, p => p.StepId == UpdateSequenceService.WingetBulkId);
+        Assert.Contains(progress.Values, p => p.StepId == app.Id && p.Status == "En cours");
+        Assert.Contains(progress.Values, p => p.StepId == app.Id && p.Status == "Terminée");
+        Assert.Contains(progress.Values, p => p.StepId == step.Id && p.Status.Contains("sans installation"));
     }
 
     [Fact]
@@ -150,7 +148,7 @@ public sealed class LotC18AppTests
     private sealed class QuietRunner : IProcessRunner
     {
         public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken token) =>
-            Task.FromResult(new ProcessRunResult(0, "VIRGIL_CURRENT", ""));
+            Task.FromResult(new ProcessRunResult(0, request.Arguments.Last().Contains("Win32_Process") ? "\"ok\"" : "VIRGIL_CURRENT", ""));
         public Task<ProcessLaunchResult> LaunchAsync(ProcessLaunchRequest request, CancellationToken token) =>
             throw new InvalidOperationException("Lancement inattendu.");
     }
@@ -175,7 +173,8 @@ public sealed class LotC18AppTests
 
         public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token)
         {
-            if (step.Id == UpdateSequenceService.WingetBulkId) Installs++;
+            Assert.Equal("Example.Package", step.Id);
+            Installs++;
             return Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Terminée"));
         }
     }

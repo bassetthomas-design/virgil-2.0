@@ -95,9 +95,16 @@ public sealed class LotMisesAJourSteamViewTests
                 var button = Assert.Single(scenario.Buttons, button => button.Text == "Ouvrir Steam");
                 Assert.True(button.IsEnabled);
                 Assert.True(button.HasAsyncCommand);
-                Assert.Empty(scenario.Fixture.Runner.Launches);
+                Assert.Equal(2, scenario.Fixture.Runner.Launches.Count);
+            Assert.All(scenario.Fixture.Runner.Launches, launch =>
+            {
+                Assert.Equal(@"C:\Steam\steam.exe", launch.FileName);
+                Assert.False(launch.UseShellExecute);
+                Assert.Equal("steam://open/downloads", Assert.Single(launch.Arguments));
+            });
                 Assert.Equal(2, scenario.Messages.Length);
-                Assert.All(scenario.Messages, message => Assert.Contains("Ouverture de Steam impossible", message));
+                Assert.Contains("Steam ouvert.", scenario.Messages[0]);
+            Assert.Contains("Ouverture de Steam impossible", scenario.Messages[1]);
             }
         }).WaitAsync(Deadline);
 

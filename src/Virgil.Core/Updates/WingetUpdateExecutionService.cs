@@ -90,7 +90,7 @@ public sealed class WingetUpdateExecutionService : IUpdateExecutionService
         var evidence = await WingetEvidence.RunAsync(_processRunner, _versionCheck ?? new(_processRunner),
             winget.ExecutablePath, item, capabilities, cancellationToken).ConfigureAwait(false);
         return BuildResult(item, evidence.Success ? UpdateItemStatus.Completed : UpdateItemStatus.Failed,
-            startedAt, stopwatch.Elapsed, evidence.Message, evidence.Message);
+            startedAt, stopwatch.Elapsed, evidence.Message, evidence.TechnicalDetails ?? evidence.Message);
     }
 
     public UpdateExecutionResult Skip(UpdateItem item)

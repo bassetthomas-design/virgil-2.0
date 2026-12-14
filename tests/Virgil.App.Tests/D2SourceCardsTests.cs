@@ -56,17 +56,16 @@ public sealed class D2SourceCardsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task Official_package_is_the_only_installable_offer_and_restore_failure_blocks_it(bool blocked) => ThemeContrastTests.OnSta(async () =>
+    public Task Unverified_driver_package_is_never_installable_even_with_restore(bool blocked) => ThemeContrastTests.OnSta(async () =>
     {
         var f = new Fixture(); f.Backend.BlockRestore = blocked;
         var preview = f.Vm.RunAllCommand.ExecuteAsync(null); f.Vm.SkipDecisionCommand.Execute(null); await preview;
         var card = Card(f.Vm, "Driver:WinGet:AMD.AMDSoftwareCloudEdition");
-        Assert.True(Read<bool>(card, "CanUpdate"));
+        Assert.False(Read<bool>(card, "CanUpdate"));
         Assert.Equal("AMD Software: Cloud Edition", Read<string>(card, "Title"));
-        var pending = Command(f.Vm).ExecuteAsync(Read<UpdateSequenceStep>(card, "Step"));
-        f.Vm.ExecuteDecisionCommand.Execute(null); await pending;
-        Assert.Equal(blocked ? Array.Empty<string>() : new[] { "WinGet:AMD.AMDSoftwareCloudEdition" }, f.Backend.Installed);
-        Assert.Equal(blocked ? "bloquée" : "mis à jour", Read<string>(card, "Status"));
+        await Command(f.Vm).ExecuteAsync(Read<UpdateSequenceStep>(card, "Step")).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(f.Backend.Installed);
+        Assert.Equal(DriverCardSummary.Unsupported, Read<string>(card, "Status"));
     });
 
     [Fact]
@@ -89,7 +88,7 @@ public sealed class D2SourceCardsTests
             Assert.Equal(UpdateComponent.Winget, step.Component);
             Assert.Contains(step.Id, new[] { "a", "b" }); calls.Add(step.Id);
             if (step.Id == "a") scan.Remaining.Remove("a");
-            return new(step, step.Id == "a", false, step.Id == "a" ? "Installation réussie." : "Installation impossible.");
+            return new(step, step.Id == "a", false, step.Id == "a" ? "Installation réussie." : "Installation impossible.") { VerifiedStatus = step.Id == "a" ? "mis à jour" : null };
         };
         await f.Vm.ScanUpdatesCommand.ExecuteAsync(null);
         var preview = f.Vm.RunAllCommand.ExecuteAsync(null); f.Vm.SkipDecisionCommand.Execute(null); await preview;
@@ -256,7 +255,9 @@ public sealed class D2SourceCardsTests
             UpdateSequenceStep[] selection = [new("winget-final", "Applications", UpdateComponent.WingetFinal)];
             var result = await service.ExecuteAsync(selection, confirmation.Authority.Issue(service.CreatePreview(selection),
                 new(Virgil.Contracts.Actions.ConfirmationLevel.Reinforced, null)), null, default);
-            Assert.Equal(expected, Assert.Single(result.Steps, c => c.Step.Application?.Id == "Firmware.Package").Message);
+            Assert.DoesNotContain(result.Steps, c => c.Step.Application?.Id == "Firmware.Package");
+            Assert.Empty(backend.Events);
+            Assert.Equal(expected, Assert.Single(service.SingleItems, c => c.Step.Id == "BIOS").Message);
         }
         else
         {
@@ -382,9 +383,9 @@ public sealed class D2SourceCardsTests
         var pending = Command(f.Vm).ExecuteAsync(Read<UpdateSequenceStep>(card, "Step"));
         if (session) f.Vm.ExecuteDecisionCommand.Execute(null);
         await pending;
-        Assert.Equal(session ? new[] { "close:steam.exe", "-silent" } : [], f.Backend.Events);
-        Assert.Equal(session ? "à jour selon Steam" : "non pris en charge automatiquement", Read<string>(card, "Status"));
-        Assert.Equal(session ? "Steam ouvert en silencieux ; jeux contrôlés en lecture seule."
+        Assert.Empty(f.Backend.Events);
+        Assert.Equal(session ? "en erreur" : "non pris en charge automatiquement", Read<string>(card, "Status"));
+        Assert.Equal(session ? "Steam : aucun jeu vérifiable, jeu actif ou inventaire incomplet. Continuez dans Steam."
             : LauncherCardSummary.NoSession, Read<string>(card, "Detail"));
         if (session) await Capture(f.Vm, "11-steam-controle-final");
     });

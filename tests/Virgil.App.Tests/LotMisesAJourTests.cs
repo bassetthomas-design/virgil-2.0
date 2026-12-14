@@ -22,7 +22,7 @@ namespace Virgil.Tests;
 public sealed class LotMisesAJourTests
 {
     private const string ManagedId = "9NBLGGH4NNS1";
-    private const string StoreReason = "Les droits de ce compte ne permettent pas cette recherche.";
+    private const string StoreReason = "Inventaire MSIX indisponible. Bibliothèque et dépendances non vérifiables ici : ouvrez Microsoft Store → Téléchargements. Seuls les ID msstore vérifiés passent par WinGet.";
     private static readonly StorePackage Matched = new("product-a", "family-a", "Photos", "1.0");
     private static readonly StorePackage Orphan = new("orphan", "family-orphan", "", "");
     private static readonly UpdateItem Managed = new() { Id = ManagedId, Source = UpdateSource.MicrosoftStore };
@@ -32,11 +32,14 @@ public sealed class LotMisesAJourTests
     public async Task Store_unmatched_and_unreadable_manifest_keep_matched_updates_and_mark_partial()
     {
         var runner = new FakeRunner { Store = new(true, "", [Matched, Orphan]) };
-        var service = new StoreUpdateService(new StoreWindowsClient(runner));
+        var service = new StoreUpdateService(new InMemoryStore(() => runner.Store));
         var steps = await service.ScanAsync([], TestContextToken).WaitAsync(Deadline);
+        var client = new StoreWindowsClient(runner);
+        Assert.False((await client.SearchAsync(default)).Supported);
         var script = Assert.Single(runner.Runs).Arguments.Last();
         Assert.DoesNotContain("throw 'Version installée introuvable'", script);
-        Assert.Matches(@"try\s*\{\s*\$manifest=Get-AppxPackageManifest", script);
+        Assert.Contains("Get-AppxPackage -ErrorAction Stop", script);
+        Assert.DoesNotContain("SearchForAllUpdatesAsync", script);
         Assert.Equal(new[] { "product-a" }, steps.Select(step => step.Id));
         Assert.Equal("vérification partielle", Partial(service).VerifiedStatus);
 
@@ -95,9 +98,9 @@ public sealed class LotMisesAJourTests
 
         Assert.Equal("2 mises à jour détectées via WinGet.", vm.WingetStatus);
         Assert.Equal("1 mise à jour Windows Update détectée (ouverture manuelle ou « Tout mettre à jour »).", vm.WindowsUpdateStatus);
-        Assert.Equal(new[] { "Store:product-a", "Store:store-partial" }, vm.SourceCards.Select(card => card.Key));
+        Assert.Equal(new[] { "Store:store-partial" }, vm.SourceCards.Where(card => card.Step?.Component == UpdateComponent.Store).Select(card => card.Key));
         Assert.Equal("vérification partielle", Assert.Single(vm.SourceCards, card => card.Key == "Store:store-partial").Status);
-        Assert.Contains("Microsoft Store : vérification partielle — 1 vérification partielle, 1 non pris en charge automatiquement",
+        Assert.Contains("Microsoft Store : vérification partielle — 1 vérification partielle",
             vm.SingleSourceSummary.Split('\n'));
 
         runner.WingetUnavailable = true;
@@ -105,7 +108,7 @@ public sealed class LotMisesAJourTests
         await vm.ScanUpdatesCommand.ExecuteAsync(null).WaitAsync(Deadline);
         Assert.StartsWith("WinGet indisponible :", vm.WingetStatus);
         Assert.Equal("Recherche Windows Update incomplète ; ouvrez Windows Update pour vérifier.", vm.WindowsUpdateStatus);
-        Assert.Contains(vm.SourceCards, card => card.Key == "Store:product-a");
+        Assert.Contains(vm.SourceCards, card => card.Key == "Store:store-partial");
         Assert.Empty(runner.Launches);
     }
 
@@ -170,12 +173,12 @@ public sealed class LotMisesAJourTests
         Assert.Equal("À jour selon WinGet.", vm.WingetStatus);
         Assert.Equal("À jour selon Windows Update.", vm.WindowsUpdateStatus);
         Assert.DoesNotContain("Microsoft Store : à jour", vm.SingleSourceSummary.Split('\n'));
-        var card = Assert.Single(vm.SourceCards);
-        Assert.Equal("Store:store-current", card.Key);
+        var card = Assert.Single(vm.SourceCards, c => c.Step?.Component == UpdateComponent.Store);
+        Assert.Equal("Store:store-partial", card.Key);
         Assert.Equal(StoreUpdateService.PartialStatus, card.Status);
         var property = typeof(UpdateTextCardViewModel).GetProperty("HasStoreAction");
         Assert.NotNull(property);
-        Assert.False(Assert.IsType<bool>(property.GetValue(card)));
+        Assert.True(Assert.IsType<bool>(property.GetValue(card)));
         Assert.Empty(runner.Launches);
     }
 
@@ -249,10 +252,10 @@ public sealed class LotMisesAJourTests
             throw new InvalidOperationException("Aucune exécution attendue.");
     }
 
-    private sealed class InMemoryStore : IStoreUpdateClient
+    private sealed class InMemoryStore(Func<StoreSearch>? search = null) : IStoreUpdateClient
     {
         public Task<StoreSearch> SearchAsync(CancellationToken token) =>
-            Task.FromResult(new StoreSearch(true, "", [new(ManagedId, "family-managed", "Courrier", "1.0")]));
+            Task.FromResult(search?.Invoke() ?? new StoreSearch(true, "", [new(ManagedId, "family-managed", "Courrier", "1.0")]));
 
         public Task<IReadOnlyDictionary<string, string>> ReadVersionsAsync(CancellationToken token) =>
             throw new InvalidOperationException("Aucune installation attendue.");
@@ -284,8 +287,8 @@ public sealed class LotMisesAJourTests
                 "-NoProfile" when argument.Contains("Get-WinGetPackage", StringComparison.Ordinal) =>
                     new(0, IncludeApp ? """[{"Id":"App.One","Name":"App One","InstalledVersion":"1.0","Source":"winget"}]""" : "[]", ""),
                 "-NoProfile" when IsWua(request) => Wua,
-                "-NoProfile" when argument.Contains("SearchForAllUpdatesAsync", StringComparison.Ordinal) =>
-                    new(0, JsonSerializer.Serialize(Store), ""),
+                "-NoProfile" when argument.Contains("Get-AppxPackage", StringComparison.Ordinal) =>
+                    new(0, JsonSerializer.Serialize(Store.Packages.Where(p => p.Version.Length > 0).ToDictionary(p => p.FamilyName, p => p.Version)), ""),
                 _ => throw new InvalidOperationException($"Commande inattendue : {request.FileName} {argument}")
             };
             return Task.FromResult(result);
@@ -293,6 +296,7 @@ public sealed class LotMisesAJourTests
 
         private string WingetTable()
         {
+            if (!IncludeApp) return "No applicable upgrade found.";
             var rows = new List<string>
             {
                 "Name       Id            Version Available Source",

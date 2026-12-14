@@ -20,7 +20,7 @@ public sealed class D1InformationOnlyTests
     {
         Capture? capture = null;
         var f = new UpdatesSequenceViewModelTests.Fixture(scan: new InformationScan(scenario), wrap: service => capture = new Capture(service));
-        f.Backend.Handler = (step, _) => Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Installation réussie pour app-a."));
+        f.Backend.Handler = (step, _) => Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Installation réussie pour app-a.") { VerifiedStatus = step.Id == "app-a" ? "mis à jour" : null });
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Winget;
         Assert.False(Assert.Single(f.Vm.SequenceChoices, choice => choice.Step.Component == UpdateComponent.WingetFinal).IsSelected);

@@ -12,8 +12,10 @@ public sealed class MicrosoftMaintenanceTests
 {
     private const string Session = "f813d575-a123-4788-b34a-d547c15c5663";
     private const string Mu = "7971f918-a847-4430-9279-4a52d1efe18d";
-    private const string StoreCommand = "Get-CimInstance -Namespace root\\cimv2\\mdm\\dmmap -ClassName MDM_EnterpriseModernAppManagement_AppManagement01 -ErrorAction Stop | Invoke-CimMethod -MethodName UpdateScanMethod -ErrorAction Stop";
-    private static ElevatedInterventionRequest Request(InterventionId id = InterventionId.InstallMicrosoftUpdates, string tokens = "software,drivers,store,windows-feature-upgrade", int? sequence = 12)
+    private const string Software = "software:" + Session + ":1";
+    private const string Driver = "driver:22222222-2222-2222-2222-222222222222:1";
+    private const string Feature = "feature:33333333-3333-3333-3333-333333333333:1";
+    private static ElevatedInterventionRequest Request(InterventionId id = InterventionId.InstallMicrosoftUpdates, string tokens = Software + "," + Driver + "," + Feature, int? sequence = 12)
         => new() { ActionId = id, UpdateIdentity = tokens, RestoreSessionId = Session, RestorePointSequenceNumber = sequence };
     private static string Points(bool session = true, int sequence = 12, int age = 1) => JsonSerializer.Serialize(new[] { new { SequenceNumber = sequence, Description = session ? "Virgil mises à jour " + Session : "Sauvegarde existante", CreationTime = Now.AddHours(-age) } });
 
@@ -55,13 +57,14 @@ public sealed class MicrosoftMaintenanceTests
     { public PendingRebootStatus Read() => new(true, source.Length == 0 ? [] : [source]); }
 
     [Fact]
-    public async Task Install_microsoft_updates_runs_software_drivers_store_then_feature_upgrade()
+    public async Task Install_microsoft_updates_runs_frozen_software_drivers_then_feature_upgrade()
     {
-        var events = new List<string>(); var agent = new Agent(events); var commands = new Commands(events);
+        var events = new List<string>(); var agent = new Agent(events) { Counts = new([1, 1]), FeaturePresent = true }; var commands = new Commands(events);
         var result = await RunAsync(Request(), commands, agent);
         Assert.True(result.Success);
-        Assert.Equal(new[] { "Software", "Driver", "Store", "Feature" }, events);
-        Assert.Contains("VIRGIL|", result.Message);
+        Assert.Equal(new[] { "Software", "Driver", "Feature" }, events);
+        Assert.Contains("VIRGIL|update-item|RESULT|", result.Message);
+        Assert.Equal(new[] { Session + ":1", Driver[7..], Feature[8..] }, agent.Installed.Select(item => item.Identity));
     }
 
     [Fact]
@@ -77,18 +80,19 @@ public sealed class MicrosoftMaintenanceTests
         agent.Registered = false; agent.RejectRegistration = true;
         var prepare = await RunAsync(request, commands, agent);
         Assert.Contains("Microsoft Update indisponible : Windows Update seul", prepare.Message);
-        await RunAsync(Request(tokens: "software"), commands, agent);
+        await RunAsync(Request(tokens: Software), commands, agent);
         Assert.All(agent.Searches, s => { Assert.Equal(0, s.Selection); Assert.Null(s.Service); });
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Windows_update_passes_repeat_until_nothing_installed_max_three(bool always)
+    public async Task Frozen_pass_does_not_repeat_or_install_new_offers(bool always)
     {
         var events = new List<string>(); var agent = new Agent(events) { Counts = always ? new Queue<int>([1,1,1,1,1,1,1]) : new Queue<int>([2,0,1,0,0,0]) };
-        await RunAsync(Request(tokens: "software,drivers"), new Commands(events), agent);
-        Assert.Equal(new[] { "Software", "Driver", "Software", "Driver", "Software", "Driver" }, events);
+        await RunAsync(Request(tokens: Software + "," + Driver), new Commands(events), agent);
+        Assert.Equal(new[] { "Software", "Driver" }, events);
+        Assert.Equal(always ? new[] { Session + ":1", Driver[7..] } : [Session + ":1"], agent.Installed.Select(item => item.Identity));
         Assert.All(agent.Searches, s => { Assert.Equal(3, s.Selection); Assert.Equal(Mu, s.Service); Assert.Contains("IsInstalled=0 and IsHidden=0", s.Criteria); });
     }
 
@@ -96,21 +100,21 @@ public sealed class MicrosoftMaintenanceTests
     public async Task Drivers_unchecked_means_no_driver_search()
     {
         var agent = new Agent([]);
-        await RunAsync(Request(tokens: "software"), new Commands([]), agent);
+        await RunAsync(Request(tokens: Software), new Commands([]), agent);
         Assert.Single(agent.Searches);
         Assert.DoesNotContain(agent.Searches, s => s.Criteria.Contains("Driver", StringComparison.Ordinal));
         Assert.DoesNotContain(agent.Events, e => e == "Feature");
     }
 
     [Fact]
-    public async Task Store_scan_runs_the_fixed_cim_command()
+    public async Task Legacy_store_and_unscoped_feature_request_is_refused()
     {
         var events = new List<string>(); var commands = new Commands(events) { StoreExitCode = 1 }; var agent = new Agent(events);
         var result = await RunAsync(Request(tokens: "store,windows-feature-upgrade"), commands, agent);
-        Assert.Equal(StoreCommand, Assert.Single(commands.Calls, c => c.Arguments.Last().Contains("Get-CimInstance", StringComparison.Ordinal)).Arguments.Last());
-        Assert.Contains("Scan Store non disponible sur ce PC", result.Message);
-        Assert.Contains("VIRGIL|store|UNAVAILABLE|", result.Message);
-        Assert.Equal(new[] { "Store", "Feature" }, events);
+        Assert.False(result.Success);
+        Assert.Empty(commands.Calls);
+        Assert.Empty(agent.Searches);
+        Assert.Empty(events);
     }
 
     [Theory]
@@ -119,8 +123,8 @@ public sealed class MicrosoftMaintenanceTests
     public async Task Feature_upgrade_runs_last_and_reports_nothing_to_install_when_absent(bool present)
     {
         var events = new List<string>(); var agent = new Agent(events) { FeaturePresent = present };
-        var result = await RunAsync(Request(), new Commands(events), agent);
-        Assert.True(result.Success);
+        var result = await RunAsync(Request(tokens: Feature), new Commands(events), agent);
+        Assert.Equal(present, result.Success);
         Assert.Equal("Feature", events.Last());
         if (present) { Assert.Single(agent.Installed); Assert.True(agent.Installed[0].IsFeatureUpgrade); Assert.True(result.Reboot); }
         else Assert.Contains("Rien à installer", result.Message);
@@ -203,7 +207,7 @@ public sealed class MicrosoftMaintenanceTests
         using var cancel = new CancellationTokenSource(); var agent = new Agent([]) { Counts = new([1]), BlockInstall = true };
         var task = RunAsync(Request(), new Commands(agent.Events), agent, cancel.Token);
         await agent.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)); cancel.Cancel(); Assert.False(task.IsCompleted);
-        agent.Finish.SetResult(new(1, true, true));
+        agent.Finish.SetResult(new(1, true, true) { Items = [new(Session + ":1", true, 2, 0)] });
         var result = await task;
         Assert.True(result.Reboot); Assert.Contains("terminée après annulation", result.Message);
         Assert.Equal(new[] { "Software" }, agent.Events); Assert.Single(agent.Searches);
@@ -223,22 +227,25 @@ public sealed class MicrosoftMaintenanceTests
     public async Task Quality_pass_excludes_feature_items_and_installs_only_downloaded_updates()
     {
         var agent = new Agent([]) { MixedSearch = true, PartialDownload = true };
-        var result = await RunAsync(Request(tokens: "software"), new Commands([]), agent);
+        var result = await RunAsync(Request(tokens: Software + ",software:" + Session + ":2"), new Commands([]), agent);
         Assert.False(result.Success);
         Assert.NotEmpty(agent.Installed);
         Assert.All(agent.Installed, u => { Assert.False(u.IsFeatureUpgrade); Assert.True(u.IsDownloaded); });
-        Assert.True(agent.Searches.Count <= 3);
+        Assert.Single(agent.Searches);
+        Assert.Single(agent.Installed);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task UsoClient_fallback_is_limited_to_search_failure(bool searchFailure)
+    public async Task No_unscoped_UsoClient_fallback_after_failure(bool searchFailure)
     {
         var agent = new Agent([]) { FailSearch = searchFailure, FailDownload = !searchFailure, Counts = new([1]) };
         var commands = new Commands([]);
-        Assert.False((await RunAsync(Request(tokens: "software"), commands, agent)).Success);
-        Assert.Equal(searchFailure ? 1 : 0, commands.Calls.Count(c => c.FileName == "UsoClient.exe"));
+        Assert.False((await RunAsync(Request(tokens: Software), commands, agent)).Success);
+        Assert.DoesNotContain(commands.Calls, c => c.FileName == "UsoClient.exe");
+        Assert.Empty(agent.Installed);
+        Assert.Equal(searchFailure ? 0 : 1, agent.Searches.Count);
     }
 
     [Theory]
@@ -246,8 +253,8 @@ public sealed class MicrosoftMaintenanceTests
     [InlineData(InterventionId.InstallWindowsUpdates, 0, "Aucune mise à jour nécessaire.")]
     [InlineData(InterventionId.InstallDriverUpdate, 1, "Installation terminée.")]
     [InlineData(InterventionId.InstallDriverUpdate, 0, "Aucune mise à jour nécessaire.")]
-    [InlineData(InterventionId.UpdateDefenderSignatures, 0, "Signatures Defender à jour.")]
-    public async Task Legacy_actions_keep_original_readable_summary_without_protocol_lines(InterventionId id, int count, string expected)
+    [InlineData(InterventionId.UpdateDefenderSignatures, 0, "Commande de signatures exécutée ; version à vérifier.")]
+    public async Task Legacy_actions_keep_readable_summary_without_unverified_success_or_protocol_lines(InterventionId id, int count, string expected)
     {
         var agent = new Agent([]) { Counts = new([count]) };
         var result = await RunAsync(Request(id, id == InterventionId.InstallDriverUpdate ? Session : "", null), new Commands([]), agent);
@@ -273,8 +280,9 @@ public sealed class MicrosoftMaintenanceTests
             return Task.FromResult(new ElevatedCommandResult(0, "", ""));
         }
     }
-    private sealed class Item(bool feature = false) : IWindowsUpdateItem
+    private sealed class Item(string identity, bool feature = false) : IWindowsUpdateItem
     {
+        public string Identity => identity;
         public bool IsFeatureUpgrade => feature;
         public bool EulaAccepted { get; private set; }
         public bool IsDownloaded { get; set; }
@@ -303,11 +311,11 @@ public sealed class MicrosoftMaintenanceTests
         {
             if (FailSearch) throw new COMException();
             Searches.Add((criteria, serverSelection, serviceId));
-            if (MixedSearch) return Task.FromResult<IReadOnlyList<IWindowsUpdateItem>>([new Item(), new Item(), new Item(true)]);
+            if (MixedSearch) return Task.FromResult<IReadOnlyList<IWindowsUpdateItem>>([new Item(Session + ":1"), new Item(Session + ":2"), new Item(Feature[8..], true)]);
             var feature = criteria.Contains("3689bdc8", StringComparison.Ordinal);
             events.Add(feature ? "Feature" : criteria.Contains("Driver", StringComparison.Ordinal) ? "Driver" : "Software");
             var count = feature ? (FeaturePresent ? 1 : 0) : Counts.Count > 0 ? Counts.Dequeue() : 0;
-            return Task.FromResult<IReadOnlyList<IWindowsUpdateItem>>(Enumerable.Range(0, count).Select(_ => new Item(feature)).ToArray());
+            return Task.FromResult<IReadOnlyList<IWindowsUpdateItem>>(Enumerable.Range(0, count).Select(i => new Item(feature ? Feature[8..] : criteria.Contains("Driver", StringComparison.Ordinal) ? Driver[7..] : Session + ":" + (i + 1), feature)).ToArray());
         }
         public Task DownloadAsync(IReadOnlyList<IWindowsUpdateItem> updates)
         {
@@ -316,6 +324,6 @@ public sealed class MicrosoftMaintenanceTests
             return Task.CompletedTask;
         }
         public Task<WindowsUpdateInstallResult> InstallAsync(IReadOnlyList<IWindowsUpdateItem> updates)
-        { Assert.All(updates, u => Assert.True(u.IsDownloaded)); Installed.AddRange(updates); Started.TrySetResult(); return BlockInstall ? Finish.Task : Task.FromResult(new WindowsUpdateInstallResult(updates.Count, updates.Any(u => u.IsFeatureUpgrade), true)); }
+        { Assert.All(updates, u => Assert.True(u.IsDownloaded)); Installed.AddRange(updates); Started.TrySetResult(); return BlockInstall ? Finish.Task : Task.FromResult(new WindowsUpdateInstallResult(updates.Count, updates.Any(u => u.IsFeatureUpgrade), true) { Items = [new(Assert.Single(updates).Identity, true, 2, 0)] }); }
     }
 }

@@ -338,7 +338,7 @@ public sealed class LotC17CoreTests
     private sealed class TestRunner : Virgil.Core.Processes.IProcessRunner
     {
         public Task<Virgil.Core.Processes.ProcessRunResult> RunAsync(Virgil.Core.Processes.ProcessRunRequest request, CancellationToken token) =>
-            Task.FromResult(new Virgil.Core.Processes.ProcessRunResult(0, "VIRGIL_CURRENT", ""));
+            Task.FromResult(new Virgil.Core.Processes.ProcessRunResult(0, request.Arguments.Last().Contains("Win32_Process") ? "\"ok\"" : "VIRGIL_CURRENT", ""));
 
         public Task<Virgil.Core.Processes.ProcessLaunchResult> LaunchAsync(Virgil.Core.Processes.ProcessLaunchRequest request, CancellationToken token) =>
             throw new InvalidOperationException("Lancement inattendu.");

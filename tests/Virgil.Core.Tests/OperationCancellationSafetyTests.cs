@@ -104,10 +104,15 @@ public sealed class OperationCancellationSafetyTests
         var backend = new WingetBackend(executor, authority);
         var service = new UpdateSequenceService(backend, authority);
         var selection = Enumerable.Range(1, 3).Select(i => new UpdateSequenceStep("app" + i, "App " + i, UpdateComponent.Winget,
-            new UpdateItem { Id = "app" + i, Name = "App " + i, AvailableVersion = "2.0" })).Concat(new[] { new UpdateSequenceStep("software", "Windows Update", UpdateComponent.Windows), new UpdateSequenceStep("winget-final", "Passe finale", UpdateComponent.WingetFinal) }).ToArray();
+            new UpdateItem
+            {
+                Id = "app" + i, Name = "App " + i, SourceName = "winget", InstalledVersion = "1.0", AvailableVersion = "2.0",
+                CommandPreview = new() { Arguments = ["upgrade", "--id", "app" + i, "--exact", "--source", "winget"] }
+            })).Concat(new[] { new UpdateSequenceStep("software", "Windows Update", UpdateComponent.Windows),
+                new UpdateSequenceStep("winget-final", "Passe finale", UpdateComponent.WingetFinal) }).ToArray();
         var plan = authority.Issue(service.CreatePreview(selection), new(ConfirmationLevel.Reinforced, null));
         var task = service.ExecuteAsync(selection, plan, null, cancellation.Token);
-        await runner.Started.Task;
+        await runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cancellation.Cancel();
         Assert.False(runner.InstallToken.CanBeCanceled);
         Assert.False(task.IsCompleted);
@@ -147,7 +152,13 @@ public sealed class OperationCancellationSafetyTests
             var launcher = new HelperLauncher();
             var backend = new WindowsUpdateSequenceBackend(null!, store, launcher, () => "helper.exe");
             using var cancellation = new CancellationTokenSource();
-            var task = backend.ExecuteAsync(new("windows", "Windows", UpdateComponent.Windows), cancellation.Token);
+            var task = backend.ExecuteAsync(new("WU:11111111-1111-1111-1111-111111111111:1", "Windows", UpdateComponent.Windows), cancellation.Token);
+            // Conserver l’erreur du protocole si la préparation échoue avant le lancement.
+            if (await Task.WhenAny(task, launcher.Started.Task).WaitAsync(TimeSpan.FromSeconds(5)) == task)
+            {
+                await task;
+                Assert.Fail("La séquence s’est terminée avant le démarrage de l’assistant simulé.");
+            }
             var request = await launcher.Started.Task;
             cancellation.Cancel();
             await files.CancelWritten.Task.WaitAsync(TimeSpan.FromSeconds(1));
@@ -199,6 +210,8 @@ public sealed class OperationCancellationSafetyTests
         public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken token)
         {
             if (request.Arguments[0] == "--version") return Task.FromResult(new ProcessRunResult(0, "v1.8.0", ""));
+            if (request.Arguments[0] == "list") return Task.FromResult(new ProcessRunResult(0, "Name Id   Version\n-----------------\nApp  app1 1.0", ""));
+            Assert.Equal("upgrade", request.Arguments[0]);
             InstallCalls++; InstallToken = token; Started.SetResult(); return Finish.Task;
         }
         public Task<ProcessLaunchResult> LaunchAsync(ProcessLaunchRequest request, CancellationToken token) => throw new InvalidOperationException();

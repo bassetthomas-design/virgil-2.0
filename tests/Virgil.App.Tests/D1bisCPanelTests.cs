@@ -20,7 +20,7 @@ public sealed class D1bisCPanelTests
     private const string Unsupported = "non pris en charge automatiquement";
     private const string FirstTitle = "NVIDIA - Display - 32.0.15.7216";
     private const string SecondTitle = "Intel - System - 10.1.1.38";
-    private const string WuTitle = "Windows Update : pilotes (jusqu'à 3 passes)";
+    private const string WuTitle = "Windows Update : pilotes (aperçu)";
     private const string BiosTitle = "BIOS : information seulement, jamais installé par Virgil — 1.2.3";
 
     [Fact]
@@ -43,8 +43,8 @@ public sealed class D1bisCPanelTests
             Assert.True(Assert.Single(f.Vm.SequenceChoices, choice => choice.Step.Component == UpdateComponent.PendingReboot).IsSelected);
             Assert.Equal(WuTitle, wu.Title);
             var package = Assert.Single(f.Vm.SequenceChoices, c => c.Step.Id == "WinGet:" + PackageId);
-            Assert.True(package.CanSelect);
-            Assert.True(package.IsSelected);
+            Assert.False(package.CanSelect);
+            Assert.False(package.IsSelected);
             Assert.Equal(PackageName, package.Title);
             var bios = Assert.Single(f.Vm.SequenceChoices, c => c.Step.Id == "BIOS");
             Assert.False(bios.CanSelect);
@@ -54,8 +54,8 @@ public sealed class D1bisCPanelTests
             var provider = Assert.Single(f.Vm.SequenceChoices, c => c.Step.Id == "drivers-unoffered");
             Assert.False(provider.CanSelect);
             Assert.False(provider.IsSelected);
-            Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", provider.Title);
-            Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(f.Vm.ValidationCommand.Split('\n'), line => line.StartsWith("1 pilote sans mise à jour proposée", StringComparison.Ordinal)));
+            Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", provider.Title);
+            Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", Assert.Single(f.Vm.ValidationCommand.Split('\n'), line => line.StartsWith("Fournisseurs détectés :", StringComparison.Ordinal)));
             Assert.Contains("point de restauration", f.Vm.ValidationDetails, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Aucun redémarrage automatique", f.Vm.ValidationSafety);
             var view = new UpdatesView(f.Vm);
@@ -131,27 +131,27 @@ public sealed class D1bisCPanelTests
             Assert.Equal(scenario == "cancelled" ? "non lancée" : "reste à installer", second.Status);
             var package = Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:WinGet:" + PackageId);
             Assert.Equal(PackageName, package.Title);
-            Assert.Equal(scenario == "cancelled" ? "non lancée" : "mis à jour", package.Status);
+            Assert.Equal(Unsupported, package.Status);
             Assert.Equal(Unsupported, Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers-unoffered").Status);
-            Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers-unoffered").Title);
+            Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers-unoffered").Title);
             Assert.DoesNotContain(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers");
             Assert.DoesNotContain("Tout est à jour", f.Vm.Operation.FinalSummary);
             Assert.DoesNotContain("Pilotes : à jour", source);
             if (scenario == "partial")
             {
-                Assert.Equal(new[] { PackageId }, f.Backend.InstalledPackages);
-                Assert.Contains("2 mis à jour", source);
+                Assert.Empty(f.Backend.InstalledPackages);
+                Assert.Contains("1 mis à jour", source);
                 Assert.Contains("1 reste à installer", source);
                 Assert.Contains(Unsupported, source);
-                Assert.Equal("Pilotes : reste à installer — 2 mis à jour, 1 reste à installer, 2 non pris en charge automatiquement", source);
+                Assert.Equal("Pilotes : reste à installer — 1 mis à jour, 1 reste à installer, 4 non pris en charge automatiquement", source);
             }
             else
             {
                 Assert.Empty(f.Backend.InstalledPackages);
                 Assert.Equal(new[] { "first" }, f.Backend.DriverCalls);
                 Assert.Contains("1 mis à jour", source);
-                Assert.Contains("2 non lancées", source);
-                Assert.Equal("Pilotes : non lancée — 1 mis à jour, 2 non lancées, 2 non pris en charge automatiquement", source);
+                Assert.Contains("1 non lancée", source);
+                Assert.Equal("Pilotes : non lancée — 1 mis à jour, 1 non lancée, 4 non pris en charge automatiquement", source);
             }
         }
         Assert.All(f.Vm.Operation.Steps.Where(c => c.Key.StartsWith("Driver:", StringComparison.Ordinal)), card =>
@@ -230,7 +230,7 @@ public sealed class D1bisCPanelTests
                 var bios = Assert.Single(vm.SequenceChoices, choice => choice.Step.Id == "BIOS");
                 AssertInformationRow(host, bios, BiosTitle);
                 foreach (var provider in vm.SequenceChoices.Where(choice => choice.Step.Id == "drivers-unoffered"))
-                    AssertInformationRow(host, provider, "1 pilote sans mise à jour proposée : rien à faire");
+                    AssertInformationRow(host, provider, "Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.");
                 Assert.All(vm.SequenceChoices.Where(choice => choice.Step.Component == UpdateComponent.Driver && choice.Step.IsInformational), choice =>
                 {
                     Assert.False(choice.CanSelect); Assert.False(choice.IsSelected);

@@ -21,7 +21,7 @@ public sealed class D1WingetIdentityTests
             if (cancelThird && step.Id == "app-b") f.Vm.CancelActiveOperation();
             return Task.FromResult(new UpdateSequenceStepResult(step, step.Id == "app-a", false,
                 step.Id == "app-a" ? "Installation réussie pour app-a." : guardRefusal
-                    ? "Installation refusée par une garde de sécurité pour app-b." : "Échec d'installation pour app-b."));
+                    ? "Installation refusée par une garde de sécurité pour app-b." : "Échec d'installation pour app-b.") { VerifiedStatus = step.Id == "app-a" ? "mis à jour" : null });
         };
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Winget;
@@ -78,7 +78,7 @@ public sealed class D1WingetIdentityTests
             executed.Add(step.Id);
             if (step.Id == (failSecond ? "app-b" : "app-a")) f.Vm.CancelActiveOperation();
             return Task.FromResult(new UpdateSequenceStepResult(step, step.Id == "app-a", false,
-                step.Id == "app-a" ? "Installation réussie pour app-a." : "Échec brut d'installation pour app-b."));
+                step.Id == "app-a" ? "Installation réussie pour app-a." : "Échec brut d'installation pour app-b.") { VerifiedStatus = step.Id == "app-a" ? "mis à jour" : null });
         };
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Winget;
@@ -87,7 +87,7 @@ public sealed class D1WingetIdentityTests
         Assert.Equal(failSecond ? new[] { "app-a", "app-b" } : ["app-a"], executed);
         foreach (var text in new[] { f.Vm.Operation.FinalSummary, f.History.Report!.SimpleView })
         {
-            var source = Assert.Single(text.Split('\n'), line => line.StartsWith("Applications", StringComparison.Ordinal));
+            var source = Assert.Single(text.Split('\n'), line => line.StartsWith("Applications :", StringComparison.Ordinal));
             Assert.Contains(": " + status + " — ", source);
             Assert.DoesNotContain("non lancée", source, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("app-b", source);
