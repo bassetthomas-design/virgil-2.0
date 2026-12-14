@@ -55,7 +55,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
     {
         var snapshot = selection.Select(CleanupMaintenanceSnapshot.Copy).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
-        if (snapshot.Length == 0 || snapshot.Any(p => p.Definition.Id == CleanupZoneId.WindowsOld || !p.Definition.IsExecutable ||
+        if (snapshot.Length == 0 || snapshot.Any(p => !p.Definition.IsExecutable ||
             p.Definition.Classification is not (CleanupClassification.Cleanable or CleanupClassification.AdvancedCleanable) ||
             _now() - p.GeneratedAt > PreviewValidity || p.GeneratedAt > _now().AddMinutes(1)))
             return CleanupSelectionResult.Refused("Sélection absente, non exécutable ou expirée.");
@@ -125,7 +125,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
         if (cancellationToken.IsCancellationRequested)
             return CancelZone(preview);
 
-        if (preview.Definition.Id == CleanupZoneId.WindowsOld || !preview.Definition.IsExecutable ||
+        if (!preview.Definition.IsExecutable ||
             preview.Definition.Classification is not (CleanupClassification.Cleanable or CleanupClassification.AdvancedCleanable))
         {
             stopwatch.Stop();
@@ -194,6 +194,16 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
                     ["Nettoyage Windows indisponible : service système non configuré."]);
 
             var system = await _systemCleanup.RunAsync(preview.Definition.Id, cancellationToken).ConfigureAwait(false);
+            if (system.DeletedFiles is int files)
+            {
+                var bytes = system.DeletedBytes ?? 0;
+                var counted = $"{CleanupDeletionSummary.Files(files)} ({ScanRules.FormatBytes(bytes)} libérés).";
+                if (system.FreeBytesBefore is long initial && system.FreeBytesAfter is long final)
+                    counted += $" Espace libre avant : {ScanRules.FormatBytes(initial)}, après : {ScanRules.FormatBytes(final)}.";
+                return new(preview.Definition, system.Status, files, bytes, 0, system.Errors.Count, stopwatch.Elapsed, system.Errors)
+                    { SpaceSummary = counted };
+            }
+
             long freed = 0;
             var summary = "Espace libéré non mesuré : espace libre du disque système indisponible.";
             if (system.FreeBytesBefore is long before && system.FreeBytesAfter is long after)
@@ -202,7 +212,7 @@ public sealed class CleanupExecutionService : ICleanupExecutionService
                 summary = $"Espace libéré : {ScanRules.FormatBytes(freed)} (espace libre avant : {ScanRules.FormatBytes(before)}, après : {ScanRules.FormatBytes(after)}).";
             }
             return new(preview.Definition, system.Status, 0, freed, 0, system.Errors.Count, stopwatch.Elapsed, system.Errors)
-                { SpaceSummary = summary };
+                { SpaceSummary = summary, FileCountUnavailable = true };
         }
 
         var items = new List<CleanupItemOutcome>();

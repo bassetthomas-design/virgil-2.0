@@ -16,6 +16,7 @@ public sealed class LotC17AppTests
         var fixture = await Prepare();
         var pending = fixture.Run();
         Assert.True(fixture.Vm.RequiresCriticalConfirmation);
+        Assert.Equal(Notice, fixture.Vm.CriticalConfirmationNotice);
         var zone = Assert.Single(Assert.Single(fixture.Vm.Review!.Categories).Children);
         zone.IsExpanded = true;
         var folder = Assert.Single(zone.Children);
@@ -69,7 +70,7 @@ public sealed class LotC17AppTests
         Assert.Empty(review.Descendants(wpf + "TextBox"));
         var panel = Assert.Single(review.Descendants(wpf + "StackPanel"), node => (string?)node.Attribute("Grid.Row") == "3");
         Assert.Equal("{Binding RequiresCriticalConfirmation, Converter={StaticResource BooleanToVisibilityConverter}}", (string?)panel.Attribute("Visibility"));
-        Assert.Equal(Notice, (string?)Assert.Single(panel.Elements(wpf + "TextBlock")).Attribute("Text"));
+        Assert.Equal("{Binding CriticalConfirmationNotice}", (string?)Assert.Single(panel.Elements(wpf + "TextBlock")).Attribute("Text"));
         XElement Button(string id) => Assert.Single(review.Descendants(wpf + "Button"), node =>
             (string?)node.Attribute("AutomationProperties.AutomationId") == id);
         Assert.Equal("OUI", (string?)Button("CleanupReviewYesButton").Attribute("Content"));

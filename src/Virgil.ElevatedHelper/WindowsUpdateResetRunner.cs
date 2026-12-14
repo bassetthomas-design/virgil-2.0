@@ -148,7 +148,7 @@ internal sealed class WindowsUpdateResetRunner(
         return [new(Path.Combine(windows, "SoftwareDistribution"), suffix), new(Path.Combine(system, "catroot2"), suffix)];
     }
 
-    private static void RequireIdle(string name, WindowsUpdateServiceState state)
+    internal static void RequireIdle(string name, WindowsUpdateServiceState state)
     {
         if (state != WindowsUpdateServiceState.Stopped)
             throw new InvalidOperationException($"le service {name} est {Describe(state)}, une installation est probablement en cours. Réessayez plus tard");

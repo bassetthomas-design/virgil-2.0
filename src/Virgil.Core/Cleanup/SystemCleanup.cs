@@ -8,10 +8,10 @@ public interface ISystemCleanupService
 }
 
 public sealed record SystemCleanupResult(CleanupStepStatus Status, long? FreeBytesBefore, long? FreeBytesAfter,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors, int? DeletedFiles = null, long? DeletedBytes = null);
 
 public static class SystemCleanupZones
 {
     public static bool Handles(CleanupZoneId id) =>
-        id is CleanupZoneId.WindowsUpdateCache or CleanupZoneId.DeliveryOptimizationCache or CleanupZoneId.WindowsComponentStore;
+        id is CleanupZoneId.WindowsUpdateCache or CleanupZoneId.DeliveryOptimizationCache or CleanupZoneId.WindowsComponentStore or CleanupZoneId.WindowsOld;
 }

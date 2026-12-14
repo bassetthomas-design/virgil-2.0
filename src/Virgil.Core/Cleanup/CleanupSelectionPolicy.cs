@@ -37,12 +37,12 @@ public static class CleanupSelectionPolicy
         });
 
     public static bool CanSelect(CleanupZonePreview preview) =>
-        DefaultDecisions.ContainsKey(preview.Definition.Id) && preview.Definition.Id != CleanupZoneId.WindowsOld &&
+        DefaultDecisions.ContainsKey(preview.Definition.Id) &&
         preview.Definition.IsExecutable && preview.HasEligibleCandidates &&
         preview.Definition.Classification is CleanupClassification.Cleanable or CleanupClassification.AdvancedCleanable;
 
     public static bool CanGroupSelect(CleanupZonePreview preview) =>
-        CanSelect(preview) && CleanupItemNature.For(preview) != CleanupNature.Personal;
+        CanSelect(preview) && preview.Definition.Id != CleanupZoneId.WindowsOld && CleanupItemNature.For(preview) != CleanupNature.Personal;
 
     public static bool IsIncludedInSelectAll(CleanupZonePreview preview) =>
         CanGroupSelect(preview) || (preview.Definition.Id == CleanupZoneId.RecycleBin && CanSelect(preview));
@@ -59,6 +59,8 @@ public static class CleanupSelectionPolicy
         if (!preview.Definition.IsExecutable) return "Zone en information seulement : aucune suppression possible.";
         if (preview.Definition.Classification is not (CleanupClassification.Cleanable or CleanupClassification.AdvancedCleanable))
             return "Zone en lecture seule : à revoir manuellement.";
+        if (SystemCleanupZones.Handles(preview.Definition.Id) && preview.EligibleFileCount == 0 && preview.Errors.Count == 0)
+            return "Rien à nettoyer pour l'instant : cache absent ou sans fichier.";
         return "Aucun fichier éligible.";
     }
 

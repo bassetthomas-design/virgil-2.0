@@ -15,18 +15,38 @@ internal sealed class SystemCleanupHost : ISystemCleanupHost
         return Directory.GetFileSystemEntries(directory);
     }
 
-    public void DeleteEntry(string path)
+    public bool IsRebootPending() => _host.IsRebootPending();
+
+    public (int Files, long Bytes) DeleteEntry(string path)
     {
         EnsureOrdinaryDirectory(Path.GetDirectoryName(path)!);
         var attributes = File.GetAttributes(path);
         if (attributes.HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("Point de réanalyse détecté.");
         if (attributes.HasFlag(FileAttributes.Directory))
+        {
+            var files = 0;
+            long bytes = 0;
+            var options = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                IgnoreInaccessible = true
+            };
+            foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", options))
+            {
+                files++;
+                bytes += file.Length;
+            }
             Directory.Delete(path, recursive: true);
+            return (files, bytes);
+        }
         else
         {
+            var length = new FileInfo(path).Length;
             File.SetAttributes(path, FileAttributes.Normal);
             File.Delete(path);
+            return (1, length);
         }
     }
 

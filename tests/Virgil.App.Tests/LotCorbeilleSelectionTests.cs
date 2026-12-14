@@ -118,7 +118,7 @@ public sealed class LotCorbeilleSelectionTests
             "RecycleBin=Corbeille vide : rien à supprimer.",
             "TechnicalLogs=Zone en information seulement : aucune suppression possible.",
             "UserTemporaryFiles=",
-            "WindowsOld=Windows.old : information seulement, suppression non proposée."
+            "WindowsOld="
         }, Rows(f).Select(r => r.Preview.Definition.Id + "=" + property.GetValue(r)).Order(StringComparer.Ordinal).ToArray());
         f.Previews.Items = [Cache, Recycle(0, 0, ["Estimation de la corbeille indisponible."])];
         await f.Analyze().WaitAsync(TimeSpan.FromSeconds(10));

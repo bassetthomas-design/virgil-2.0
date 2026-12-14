@@ -32,7 +32,8 @@ public enum InterventionId
     ResetWindowsUpdate,
     CleanWindowsUpdateCache,
     CleanDeliveryOptimizationCache,
-    CleanComponentStore
+    CleanComponentStore,
+    CleanWindowsOld
 }
 
 public enum InterventionCategory

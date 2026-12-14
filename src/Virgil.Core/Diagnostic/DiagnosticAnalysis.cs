@@ -134,7 +134,7 @@ public static class DiagnosticAnalyzer
             issues.Add(new("windows.errors", "Windows a quelques réclamations", description, 2, 10, "errors",
                 !distributedComOnly && updatesDetected ? DiagnosticSuggestion.Updates : DiagnosticSuggestion.None,
                 Recommendation: !distributedComOnly && !updatesDetected
-                    ? "Aucune mise à jour à installer n'est détectée : aucune action proposée par Virgil." : null));
+                    ? "Aucune mise à jour d'application détectée au dernier scan approfondi (Windows Update et pilotes non comptés) : aucune action proposée par Virgil." : null));
         }
         if (!signals.Devices.IsAvailable) Missing("Pilotes", signals.Devices.Reason, signals.Devices.IsReadFailure);
         else foreach (var device in signals.Devices.Value)
@@ -145,7 +145,7 @@ public static class DiagnosticAnalyzer
                 device.Name + " : périphérique en échec", description, 3, 10, "devices",
                 updatesDetected ? DiagnosticSuggestion.Updates : DiagnosticSuggestion.None,
                 Recommendation: updatesDetected ? null
-                    : "Aucune mise à jour à installer n'est détectée : vérifiez ce périphérique dans le Gestionnaire de périphériques de Windows."));
+                    : "Aucune mise à jour d'application détectée au dernier scan approfondi (Windows Update et pilotes non comptés) : vérifiez ce périphérique dans le Gestionnaire de périphériques de Windows."));
         }
         if (!signals.Processes.IsAvailable) Missing("Processus", signals.Processes.Reason, signals.Processes.IsReadFailure);
         else foreach (var p in snapshot.Processes.Where(IsKnownLauncher))

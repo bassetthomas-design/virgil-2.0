@@ -14,7 +14,22 @@ public sealed partial class CleanupSelectionRow : ObservableObject
     public CleanupZonePreview Preview { get; }
     public string Title => Preview.Definition.SoftwareName is null ? Preview.Definition.DisplayName
         : Preview.Definition.IsPersonalFolder ? Preview.Candidates.FirstOrDefault()?.FullPath ?? Preview.Definition.RootPath : Preview.Definition.SoftwareName;
-    public string Summary => $"{CleanupViewModel.FormatBytes(Preview.EligibleBytes)} · {Preview.EligibleFileCount} fichiers" + (Preview.Definition.NeedsReview ? " · À vérifier" : "");
+    public string Summary => SummaryText() + (Preview.Definition.NeedsReview ? " · À vérifier" : "");
+
+    private string SummaryText()
+    {
+        if (SystemCleanupZones.Handles(Preview.Definition.Id))
+        {
+            if (Preview.EligibleFileCount == 0)
+                return Preview.Errors.Count > 0 ? "Non disponible : " + Preview.Errors[0]
+                    : "Rien à nettoyer pour l'instant (cache absent ou sans fichier)";
+            if (Preview.Definition.Id == CleanupZoneId.WindowsComponentStore)
+                return "Taille connue seulement après le nettoyage par Windows";
+            if (Preview.Errors.Count > 0)
+                return $"Au moins {CleanupViewModel.FormatBytes(Preview.EligibleBytes)} · taille partielle (droits administrateur requis pour tout lire)";
+        }
+        return $"{CleanupViewModel.FormatBytes(Preview.EligibleBytes)} · {Preview.EligibleFileCount} fichiers";
+    }
     public string NatureAndRisk => $"{CleanupItemNature.Label(CleanupItemNature.For(Preview))} · risque {CleanupViewModel.RiskLabel(Preview.Definition.RiskLevel)}";
     public string Details =>
         (Preview.Definition.IsPersonalFolder ? "Dossier personnel — sélection ligne par ligne, confirmation critique, suppression définitive.\n" : "") +
@@ -35,7 +50,7 @@ public sealed class CleanupGroupItem : ObservableObject
 {
     public CleanupGroupItem(CleanupGroup group, IEnumerable<CleanupZonePreview> previews)
         : this(group, previews.Where(p => p.EligibleBytes > 0 || p.Definition.Id == CleanupZoneId.RecycleBin ||
-            (SystemCleanupZones.Handles(p.Definition.Id) && p.HasEligibleCandidates)).OrderByDescending(p => p.EligibleBytes).Select(p => new CleanupSelectionRow(p)).ToArray()) { }
+            (SystemCleanupZones.Handles(p.Definition.Id) && (p.Definition.Id != CleanupZoneId.WindowsOld || p.Errors.Count > 0))).OrderByDescending(p => p.EligibleBytes).Select(p => new CleanupSelectionRow(p)).ToArray()) { }
     public CleanupGroupItem(CleanupGroup group, IReadOnlyList<CleanupSelectionRow> rows)
     {
         Group = group;

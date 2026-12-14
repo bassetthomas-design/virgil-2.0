@@ -21,7 +21,7 @@ public static class ReportMapper
             .AppendLine($"Nettoyage avancé : {ScanRules.FormatBytes(report.Cleanup.AdvancedPotentialBytes)}")
             .AppendLine($"Éléments personnels à revoir : {report.Cleanup.ReviewItemCount} ({ScanRules.FormatBytes(report.Cleanup.ReviewItemBytes)})")
             .AppendLine("Protection personnelle : aucune suppression depuis l'analyse approfondie.")
-            .AppendLine($"Mises à jour disponibles : {report.Updates.ApplicationUpdates}")
+            .AppendLine($"Mises à jour d'applications disponibles : {report.Updates.ApplicationUpdates}")
             .AppendLine($"Interventions recommandées : {report.Interventions.RecommendedActions}")
             .AppendLine($"Processus lourds : {report.Resources.HeavyProcessCount}")
             .AppendLine($"Applications détectées : {report.Applications.DetectedCount}")
@@ -98,7 +98,7 @@ public static class ReportMapper
         return Base(
             ReportKind.Cleanup,
             "Rapport nettoyage",
-            $"{CleanupDeletionSummary.Files(CleanupDeletionSummary.FileCount(report))} ({ScanRules.FormatBytes(CleanupDeletionSummary.FileBytes(report))} libérés). Corbeille : {ScanRules.FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés.",
+            $"{CleanupDeletionSummary.Totals(report)}. Corbeille : {ScanRules.FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés.",
             severity == ReportSeverity.Success ? "Terminé" : "Terminé avec avertissements",
             severity,
             "Nettoyage",

@@ -8,7 +8,8 @@ internal interface ISystemCleanupHost
     void RequestStart(string name);
     FileAttributes? ReadAttributes(string path);
     IReadOnlyList<string> EnumerateEntries(string directory);
-    void DeleteEntry(string path);
+    bool IsRebootPending();
+    (int Files, long Bytes) DeleteEntry(string path);
 }
 
 internal sealed class SystemCleanupRunner(ISystemCleanupHost host, TimeProvider timeProvider, string systemDirectory)
@@ -21,7 +22,8 @@ internal sealed class SystemCleanupRunner(ISystemCleanupHost host, TimeProvider 
         var root = Path.Combine(Path.GetDirectoryName(systemDirectory)!, "SoftwareDistribution", "Download");
         var lines = new List<string>();
         var restartErrors = new List<string>();
-        var deleted = 0;
+        var deletedFiles = 0;
+        long deletedBytes = 0;
         var remaining = 0;
         var failedEntries = 0;
         var code = 0;
@@ -40,6 +42,16 @@ internal sealed class SystemCleanupRunner(ISystemCleanupHost host, TimeProvider 
             {
                 Error("Dossier refusé : point de réanalyse détecté.");
                 return Finish(1);
+            }
+            try
+            {
+                WindowsUpdateResetRunner.RequireIdle("TrustedInstaller", host.ReadServiceState("TrustedInstaller"));
+                if (host.IsRebootPending()) throw new InvalidOperationException("redémarrez d’abord le PC");
+            }
+            catch (Exception ex)
+            {
+                Error($"Nettoyage du cache Windows Update non lancé : {ex.Message.TrimEnd('.')}. Aucun fichier supprimé.");
+                return Finish(3);
             }
             if (cancellationToken.IsCancellationRequested)
             {
@@ -91,8 +103,9 @@ internal sealed class SystemCleanupRunner(ISystemCleanupHost host, TimeProvider 
                             EntryError($"Élément ignoré (point de réanalyse) : {name}");
                         else
                         {
-                            host.DeleteEntry(entry);
-                            deleted++;
+                            var (files, bytes) = host.DeleteEntry(entry);
+                            deletedFiles += files;
+                            deletedBytes += bytes;
                         }
                     }
                     catch (Exception ex)
@@ -140,7 +153,7 @@ internal sealed class SystemCleanupRunner(ISystemCleanupHost host, TimeProvider 
 
         ElevatedCommandResult Finish(int exitCode)
         {
-            lines.Add($"VIRGIL|cleanup|DONE|{deleted}|{remaining}");
+            lines.Add($"VIRGIL|cleanup|DONE|{deletedFiles}|{remaining}|{deletedBytes}");
             return new(exitCode, string.Join("\n", lines), "", Cancelled: exitCode == -1);
         }
     }

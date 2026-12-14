@@ -13,7 +13,7 @@ namespace Virgil.Tests;
 
 public sealed class LotC20AppTests
 {
-    private const string NoUpdate = "Aucune mise à jour à installer n'est détectée : aucune action proposée par Virgil.";
+    private const string NoUpdate = "Aucune mise à jour d'application détectée au dernier scan approfondi (Windows Update et pilotes non comptés) : aucune action proposée par Virgil.";
     private static readonly StartupItem Example =
         new("Exemple", "Compte actuel · Registre Run", "exemple.exe", "Activé", "Éditeur", "Non vérifiée", "Non mesuré");
 

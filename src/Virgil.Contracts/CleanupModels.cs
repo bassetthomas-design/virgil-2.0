@@ -200,6 +200,8 @@ public sealed record CleanupStepResult(
     /// <summary>Renseigné uniquement pour un refus avant effet, jamais pour une erreur d'exécution.</summary>
     public string? RefusalReason { get; init; }
     public string? SpaceSummary { get; init; }
+    /// <summary>Vrai quand l'outil Windows ne communique pas de nombre de fichiers.</summary>
+    public bool FileCountUnavailable { get; init; }
 }
 
 public sealed record CleanupSessionReport(

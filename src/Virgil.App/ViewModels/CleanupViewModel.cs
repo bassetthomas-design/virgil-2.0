@@ -117,6 +117,35 @@ public partial class CleanupViewModel : ObservableObject
     [ObservableProperty] private string validationNotTouched = string.Empty;
     [ObservableProperty] private string validationNatureSummary = string.Empty;
     [ObservableProperty] private string validationWarning = string.Empty;
+    [ObservableProperty] private string criticalConfirmationNotice = string.Empty;
+
+    public const string PersonalNotice = "Dossier personnel inclus : ces fichiers seront supprimés définitivement. Vérifiez l'arbre puis répondez OUI.";
+    public const string WindowsOldNotice = "Windows.old inclus : l'ancienne installation de Windows sera supprimée définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Tout ce qui reste dans Windows.old, y compris les anciens fichiers personnels de Windows.old\\Users, sera perdu : récupérez-les avant. Répondez OUI seulement si vous en êtes sûr.";
+    public const string PersonalAndWindowsOldNotice = "Dossier personnel et Windows.old inclus : ces fichiers seront supprimés définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Tout ce qui reste dans Windows.old, y compris les anciens fichiers personnels de Windows.old\\Users, sera perdu : récupérez-les avant. Vérifiez l'arbre puis répondez OUI.";
+    private const string ComponentStoreWarning = "Anciennes mises à jour Windows : l'outil DISM peut durer de longues minutes, parfois plus d'une heure, et ne s'interrompt pas. N'éteignez pas et ne redémarrez pas le PC avant la fin.";
+    private const string WindowsOldWarning = "Windows.old : suppression définitive de l'ancienne installation. Vous ne pourrez plus revenir à la version précédente de Windows. Tout ce qui reste dans Windows.old, y compris les anciens fichiers personnels de Windows.old\\Users, sera perdu : récupérez-les avant. Confirmez par OUI.";
+
+    public static string CriticalNoticeFor(IReadOnlyList<CleanupZonePreview> zones)
+    {
+        var personal = zones.Any(p => p.Definition.Id != CleanupZoneId.RecycleBin &&
+            (p.Definition.IsPersonalFolder || p.Candidates.Any(c => c.IsPersonalFolder)));
+        var old = zones.Any(p => p.Definition.Id == CleanupZoneId.WindowsOld);
+        return old ? personal ? PersonalAndWindowsOldNotice : WindowsOldNotice : PersonalNotice;
+    }
+
+    private static string BuildSelectionWarning(IReadOnlyList<CleanupZonePreview> selected, bool critical)
+    {
+        var warning = selected.Any(p => p.Definition.Id == CleanupZoneId.RecycleBin)
+            ? "Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION »." : "Fichiers : suppression définitive, aucune restauration possible.";
+        if (selected.Any(p => p.Definition.Id == CleanupZoneId.WindowsComponentStore))
+            warning += "\n" + ComponentStoreWarning;
+        if (selected.Any(p => p.Definition.Id == CleanupZoneId.WindowsOld))
+            warning += "\n" + WindowsOldWarning;
+        if (critical && selected.Any(p => p.Definition.IsPersonalFolder || p.Candidates.Any(c => c.IsEligible && c.IsPersonalFolder)))
+            warning += "\nDossier personnel : suppression définitive, confirmez par OUI après vérification.";
+        return warning;
+    }
+
     [ObservableProperty] private string executeZoneLabel = "EXÉCUTER";
     [ObservableProperty] private bool isReportOpen;
     [ObservableProperty] private string reportText = string.Empty;
@@ -220,6 +249,7 @@ public partial class CleanupViewModel : ObservableObject
             if (action is null) { StatusText = "Aucun élément expiré à effacer."; return; }
             var preview = await action.PreviewAsync(_operationCancellation!.Token);
             RequiresCriticalConfirmation = false;
+            CriticalConfirmationNotice = string.Empty;
             ValidationNatureSummary = string.Empty;
             ValidationTitle = expiredOnly ? "Effacer les éléments expirés" : preview.Title;
             ValidationReason = "Éléments sélectionnés dans la quarantaine";
@@ -392,10 +422,9 @@ public partial class CleanupViewModel : ObservableObject
             ValidationEffect = string.Join("\n", preview.Effects);
             ValidationNatureSummary = preview.Parameters["NatureSummary"];
             ValidationNotTouched = "Clés de registre en lecture seule. Fichiers hors sélection conservés. Les dossiers de restes vidés peuvent être supprimés.";
-            ValidationWarning = selected.Any(p => p.Definition.Id == CleanupZoneId.RecycleBin)
-                ? "Corbeille : vidage irréversible via l'API Windows dès « CONFIRMER LA SÉLECTION »." : "Fichiers : suppression définitive, aucune restauration possible.";
             RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
-            if (RequiresCriticalConfirmation) ValidationWarning += "\nDossier personnel : suppression définitive, confirmez par OUI après vérification.";
+            CriticalConfirmationNotice = RequiresCriticalConfirmation ? CriticalNoticeFor(selected) : string.Empty;
+            ValidationWarning = BuildSelectionWarning(selected, RequiresCriticalConfirmation);
             ExecuteZoneLabel = "CONFIRMER LA SÉLECTION";
             ValidationCoreState = VirgilCoreState.SensitiveAction;
             RequestVirgilState(VirgilCoreState.SensitiveAction, "VALIDATION");
@@ -423,6 +452,8 @@ public partial class CleanupViewModel : ObservableObject
                     action = _module.Select(selected, CreateProgress());
                     preview = await action.PreviewAsync(_operationCancellation.Token);
                     RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
+                    CriticalConfirmationNotice = RequiresCriticalConfirmation ? CriticalNoticeFor(selected) : string.Empty;
+                    ValidationWarning = BuildSelectionWarning(selected, RequiresCriticalConfirmation);
                 }
             }
             if (choice == CleanupZoneDecision.Execute)
@@ -488,7 +519,9 @@ public partial class CleanupViewModel : ObservableObject
             CompleteSessionState(_lastReport);
             foreach (var result in _lastReport.Results)
                 Operation.SetStep(result.Zone.Id.ToString(), result.Zone.DisplayName, CleanupResultStatus(result.Status),
-                    $"{CleanupDeletionSummary.Files(result.DeletedFiles)} ; {result.SkippedFiles + result.ErrorFiles} non traités.");
+                    SystemCleanupZones.Handles(result.Zone.Id)
+                        ? result.SpaceSummary ?? "Espace libéré non mesuré : espace libre du disque système indisponible."
+                        : $"{CleanupDeletionSummary.Files(result.DeletedFiles)} ; {result.SkippedFiles + result.ErrorFiles} non traités.");
             foreach (var zone in selected.Where(zone => !_lastReport.Results.Any(result => result.Zone.Id == zone.Definition.Id)))
                 Operation.SetStep(zone.Definition.Id.ToString(), zone.Definition.DisplayName, "Non lancée", "Aucun résultat confirmé pour cette zone.");
             StatusText = (IsCancellationReport(_lastReport) ? "Nettoyage interrompu." : (HasBlockingFailure(_lastReport) || _lastReport.Results.Any(result => result.Zone.Id == CleanupZoneId.RecycleBin && result.Status == CleanupStepStatus.Failed)) ? "Nettoyage terminé avec erreurs." : NoDeletionMessage(_lastReport) ?? "Nettoyage terminé.")
@@ -687,8 +720,10 @@ public partial class CleanupViewModel : ObservableObject
     private void OnReviewSelectionChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(CleanupReviewViewModel.HasSelection) || Review is null) return;
-        var preview = CleanupSelectionAction.CreatePreview(Review.BuildSelection());
+        var selected = Review.BuildSelection();
+        var preview = CleanupSelectionAction.CreatePreview(selected);
         RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
+        CriticalConfirmationNotice = RequiresCriticalConfirmation ? CriticalNoticeFor(selected) : string.Empty;
         OnPropertyChanged(nameof(CanAcceptReview));
     }
 
@@ -896,12 +931,14 @@ public partial class CleanupViewModel : ObservableObject
 
         VirgilMessageRequested?.Invoke(result.Zone.Id == CleanupZoneId.RecycleBin
             ? $"Corbeille : {FormatBytes(result.DeletedBytes)} libérés."
-            : $"{CleanupDeletionSummary.Zone(result)}.\n{result.ErrorFiles} fichiers non traités.");
+            : SystemCleanupZones.Handles(result.Zone.Id)
+                ? (result.SpaceSummary ?? "Espace libéré non mesuré : espace libre du disque système indisponible.") + $"\n{result.ErrorFiles} fichiers non traités."
+                : $"{CleanupDeletionSummary.Zone(result)}.\n{result.ErrorFiles} fichiers non traités.");
     }
 
     private void CompleteSessionState(CleanupSessionReport report)
     {
-        StatusText = $"Rapport prêt : {CleanupDeletionSummary.Files(CleanupDeletionSummary.FileCount(report))} ({FormatBytes(CleanupDeletionSummary.FileBytes(report))} libérés), corbeille : {FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés.";
+        StatusText = $"Rapport prêt : {CleanupDeletionSummary.Totals(report)}, corbeille : {FormatBytes(CleanupDeletionSummary.RecycleBytes(report))} libérés.";
 
         if (IsCancellationReport(report))
         {
@@ -980,6 +1017,9 @@ public partial class CleanupViewModel : ObservableObject
         builder.AppendLine($"Zones passées : {report.SkippedZones}");
         builder.AppendLine($"Annulation : {(IsCancellationReport(report) ? "oui" : "non")}");
         builder.AppendLine($"Fichiers supprimés définitivement : {CleanupDeletionSummary.FileCount(report)} ({FormatBytes(CleanupDeletionSummary.FileBytes(report))})");
+        var uncounted = CleanupDeletionSummary.UncountedBytes(report);
+        if (uncounted > 0)
+            builder.AppendLine($"Nettoyage par les outils Windows : {FormatBytes(uncounted)} libérés (nombre de fichiers non communiqué)");
         foreach (var step in report.Results.Where(r => r.Zone.Id != CleanupZoneId.RecycleBin &&
             (r.DeletedFiles > 0 || SystemCleanupZones.Handles(r.Zone.Id))))
             builder.AppendLine(SystemCleanupZones.Handles(step.Zone.Id)
