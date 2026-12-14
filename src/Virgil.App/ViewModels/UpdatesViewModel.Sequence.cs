@@ -567,6 +567,7 @@ public partial class UpdateSequenceChoiceViewModel : ObservableObject
     {
         UpdateComponent.Winget => "Winget." + Step.Id,
         UpdateComponent.Windows => "WindowsSoftware",
+        UpdateComponent.Driver when Step.Id.StartsWith("WU:", StringComparison.Ordinal) => "Drivers." + Step.Id,
         UpdateComponent.Driver => "Drivers",
         _ => Step.Component.ToString()
     });
