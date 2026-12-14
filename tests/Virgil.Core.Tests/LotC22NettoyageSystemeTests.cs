@@ -69,7 +69,7 @@ public sealed class LotC22NettoyageSystemeTests
         Assert.Equal(new[] { "arrêt:wuauserv", "arrêt:bits", "suppression:a.bin", "suppression:b.bin",
             "suppression:c", "démarrage:bits", "démarrage:wuauserv" }, host.Operations);
         Assert.Equal(0, result.ExitCode);
-        Assert.EndsWith("VIRGIL|cleanup|DONE|3|0", result.StandardOutput);
+        Assert.EndsWith("VIRGIL|cleanup|DONE|4|0|500", result.StandardOutput);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class LotC22NettoyageSystemeTests
         Assert.Equal(1, result.ExitCode);
         Assert.Contains("VIRGIL|cleanup|ERROR|Suppression impossible : b.bin (verrouillé)", result.StandardOutput);
         Assert.Equal(new[] { "suppression:c", "démarrage:bits", "démarrage:wuauserv" }, host.Operations.TakeLast(3));
-        Assert.EndsWith("VIRGIL|cleanup|DONE|2|1", result.StandardOutput);
+        Assert.EndsWith("VIRGIL|cleanup|DONE|3|1|400", result.StandardOutput);
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class LotC22NettoyageSystemeTests
         var noWork = await Run(absent);
         Assert.Equal(0, noWork.ExitCode);
         Assert.Contains("Dossier Download absent : rien à nettoyer.", noWork.StandardOutput);
-        Assert.EndsWith("VIRGIL|cleanup|DONE|0|0", noWork.StandardOutput);
+        Assert.EndsWith("VIRGIL|cleanup|DONE|0|0|0", noWork.StandardOutput);
         Assert.Empty(absent.Operations);
         var link = new Host { Root = FileAttributes.Directory | FileAttributes.ReparsePoint };
         Assert.Equal(1, (await Run(link)).ExitCode);
@@ -148,7 +148,7 @@ public sealed class LotC22NettoyageSystemeTests
         var output = (await Run(locked)).StandardOutput;
         Assert.Equal(20, output.Split('\n').Count(line => line.StartsWith("VIRGIL|cleanup|ERROR|Suppression impossible", StringComparison.Ordinal)));
         Assert.Contains("VIRGIL|cleanup|ERROR|… et 5 autre(s) élément(s) non supprimé(s).", output);
-        Assert.EndsWith("VIRGIL|cleanup|DONE|0|25", output);
+        Assert.EndsWith("VIRGIL|cleanup|DONE|0|25|0", output);
     }
 
     [Fact]
@@ -346,7 +346,9 @@ public sealed class LotC22NettoyageSystemeTests
     {
         public List<string> Operations { get; } = [];
         public Dictionary<string, WindowsUpdateServiceState> States { get; } = new()
-        { ["wuauserv"] = WindowsUpdateServiceState.Running, ["bits"] = WindowsUpdateServiceState.Running };
+        { ["TrustedInstaller"] = WindowsUpdateServiceState.Stopped, ["wuauserv"] = WindowsUpdateServiceState.Running, ["bits"] = WindowsUpdateServiceState.Running };
+        public bool RebootPending { get; init; }
+        public bool IsRebootPending() => RebootPending;
         public FileAttributes? Root { get; init; } = FileAttributes.Directory;
         public string[] Entries { get; init; } = ["a.bin", "b.bin", "c"];
         public Func<string, bool> Stop { get; init; } = _ => true;
@@ -360,7 +362,7 @@ public sealed class LotC22NettoyageSystemeTests
         public FileAttributes? ReadAttributes(string path) => Path.GetFileName(path) switch
         { "Download" => Root, "lien" => FileAttributes.ReparsePoint, "c" => FileAttributes.Directory, _ => FileAttributes.Normal };
         public IReadOnlyList<string> EnumerateEntries(string directory) => Entries.Select(name => Path.Combine(directory, name)).ToArray();
-        public void DeleteEntry(string path) { var name = Path.GetFileName(path); Operations.Add("suppression:" + name); Delete?.Invoke(name); }
+        public (int Files, long Bytes) DeleteEntry(string path) { var name = Path.GetFileName(path); Operations.Add("suppression:" + name); Delete?.Invoke(name); return name == "c" ? (2, 300) : (1, 100); }
     }
 
     private sealed class FakeTimeProvider : TimeProvider

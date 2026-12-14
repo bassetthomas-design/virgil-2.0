@@ -85,20 +85,17 @@ public sealed class LotC23NettoyageTests
             var host = new SystemCleanupHost();
             var file = Path.Combine(directory.FullName, "a.bin");
             File.WriteAllBytes(file, new byte[3]);
-            Assert.Equal((1, 3L), Delete(host, file));
+            Assert.Equal((1, 3L), host.DeleteEntry(file));
             Assert.False(File.Exists(file));
             var folder = directory.CreateSubdirectory("c");
             var nested = folder.CreateSubdirectory("nested");
             foreach (var size in new[] { 4, 5 })
                 File.WriteAllBytes(Path.Combine(nested.FullName, $"{size}.bin"), new byte[size]);
-            Assert.Equal((2, 9L), Delete(host, folder.FullName));
+            Assert.Equal((2, 9L), host.DeleteEntry(folder.FullName));
             Assert.False(Directory.Exists(folder.FullName));
         }
         finally { root.Delete(true); }
     }
-
-    private static object? Delete(SystemCleanupHost host, string file) =>
-        typeof(SystemCleanupHost).GetMethod("DeleteEntry")!.Invoke(host, [file]);
 
     [Theory]
     [InlineData(Wu, "4|0|500", 4, 500L)]
@@ -333,7 +330,7 @@ public sealed class LotC23NettoyageTests
         public FileAttributes? ReadAttributes(string path) => Path.GetFileName(path) switch
         { "Download" => Root, "lien" => FileAttributes.ReparsePoint, "c" => FileAttributes.Directory, _ => FileAttributes.Normal };
         public IReadOnlyList<string> EnumerateEntries(string directory) => Entries.Select(name => Path.Combine(directory, name)).ToArray();
-        public void DeleteEntry(string path) { var name = Path.GetFileName(path); Operations.Add("suppression:" + name); Delete?.Invoke(name); }
+        public (int Files, long Bytes) DeleteEntry(string path) { var name = Path.GetFileName(path); Operations.Add("suppression:" + name); Delete?.Invoke(name); return name == "c" ? (2, 300) : (1, 100); }
     }
 
     private sealed class FakeTimeProvider : TimeProvider

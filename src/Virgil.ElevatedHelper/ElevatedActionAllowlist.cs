@@ -49,6 +49,7 @@ public sealed class ElevatedActionAllowlist
             InterventionId.CleanWindowsUpdateCache => Spec(actionId, reboot: false, Command("virgil-wu-download-cleanup")),
             InterventionId.CleanDeliveryOptimizationCache => Spec(actionId, reboot: false,
                 Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Delete-DeliveryOptimizationCache", "-Force")),
+            InterventionId.CleanWindowsOld => Spec(actionId, reboot: false, Command("cleanmgr.exe", "/autoclean")),
             InterventionId.CleanComponentStore => Spec(actionId, reboot: false,
                 Command("dism.exe", "/Online", "/Cleanup-Image", "/StartComponentCleanup")),
             InterventionId.ResetStoreCache => Spec(actionId, reboot: false, Command("wsreset.exe")),

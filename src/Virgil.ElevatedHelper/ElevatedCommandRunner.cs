@@ -17,6 +17,7 @@ public sealed class ElevatedCommandRunner : IElevatedCommandRunner
     public static TimeSpan TimeoutFor(string executable) => executable.ToLowerInvariant() switch
     {
         "sfc.exe" => TimeSpan.FromMinutes(45),
+        "cleanmgr.exe" => TimeSpan.FromMinutes(60),
         "dism.exe" => TimeSpan.FromMinutes(60),
         _ => TimeSpan.FromMinutes(5)
     };
