@@ -13,9 +13,9 @@ public static class DriverOfficialPackageCatalog
     public static bool IsDriverPackage(UpdateItem item) => item.Id is AmdCloud or IntelAssistant
         || item.Source == UpdateSource.Driver || new[] { "driver", "chipset" }.Any(term => (item.Name + " " + item.Id).Contains(term, StringComparison.OrdinalIgnoreCase));
     public static bool IsFirmware(UpdateItem item) => new UpdateRiskClassifier().Classify(item).Level == UpdateRiskLevel.CriticalInformationOnly;
-    public static bool CanInstall(DriverPackageOffer offer) => offer.Item.Id == AmdCloud && offer.InstallsDriversSilently
-        && !offer.Item.IsIdTruncated && offer.Item.Source == UpdateSource.Winget && !IsFirmware(offer.Item)
-        && offer.Item.RiskLevel != UpdateRiskLevel.CriticalInformationOnly;
+    // Le manifeste WinGet seul ne prouve ni le matériel, ni l’OS, ni le signataire du pilote.
+    public static bool CanInstall(DriverPackageOffer offer) => false;
+
     public static string Provider(string text) => text.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ? "NVIDIA"
         : text.Contains("AMD", StringComparison.OrdinalIgnoreCase) || text.Contains("Advanced Micro Devices", StringComparison.OrdinalIgnoreCase) ? "AMD"
         : text.Contains("Intel", StringComparison.OrdinalIgnoreCase) ? "Intel" : text.Trim();

@@ -10,8 +10,8 @@ public sealed class D1bisBSteamCardReviewTests
 {
     [Theory]
     [InlineData("partial", "reste à installer")]
-    [InlineData("updated", "mis à jour")]
-    [InlineData("current", "à jour selon Steam")]
+    [InlineData("updated", "à vérifier")]
+    [InlineData("current", "à vérifier")]
     [InlineData("error", "en erreur")]
     public Task Steam_card_reflects_its_games_after_successful_restart(string scenario, string expected) => ThemeContrastTests.OnSta(async () =>
     {
@@ -32,8 +32,8 @@ public sealed class D1bisBSteamCardReviewTests
         var games = vm.Operation.Steps.Where(card => card.Key.StartsWith("SteamGame:", StringComparison.Ordinal)).ToArray();
         Assert.Equal(3, games.Length);
         Assert.Equal(expected, steam.Status);
-        Assert.DoesNotContain("à vérifier", steam.Status);
-        Assert.Equal("à jour selon Steam", Assert.Single(games, game => game.Key == "SteamGame:30").Status);
+        Assert.Contains("Continuez dans Steam", steam.Detail);
+        Assert.Equal("à vérifier", Assert.Single(games, game => game.Key == "SteamGame:30").Status);
         if (scenario == "partial")
         {
             Assert.Equal("mis à jour", Assert.Single(games, game => game.Key == "SteamGame:10").Status);
@@ -42,9 +42,9 @@ public sealed class D1bisBSteamCardReviewTests
         else if (scenario == "updated")
         {
             Assert.Contains(games, game => game.Status == "mis à jour");
-            Assert.All(games, game => Assert.Contains(game.Status, new[] { "mis à jour", "à jour selon Steam" }));
+            Assert.All(games, game => Assert.Contains(game.Status, new[] { "mis à jour", "à vérifier" }));
         }
-        else if (scenario == "current") Assert.All(games, game => Assert.Equal("à jour selon Steam", game.Status));
+        else if (scenario == "current") Assert.All(games, game => Assert.Equal("à vérifier", game.Status));
         else
         {
             Assert.Contains(games, game => game.Status == "en erreur");

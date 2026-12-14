@@ -36,7 +36,7 @@ public sealed class LotFSteamTests
         }
         vm.ExecuteDecisionCommand.Execute(null); await pending;
         foreach (var (id, status, detail) in new[] { ("10", "mis à jour", ""), ("20", "reste à installer", "Steam continue en arrière-plan."),
-            ("30", "à jour selon Steam", ""), ("40", "en erreur", "Lecture du jeu impossible.") })
+            ("30", "à vérifier", "Continuez dans Steam → Téléchargements ; état en ligne non vérifié."), ("40", "en erreur", "Lecture du jeu impossible.") })
         {
             var card = Assert.Single(vm.SingleCards, c => c.Step?.Id == "SteamGame:" + id);
             Assert.Equal(status, card.Status); Assert.Equal(detail, card.Detail);

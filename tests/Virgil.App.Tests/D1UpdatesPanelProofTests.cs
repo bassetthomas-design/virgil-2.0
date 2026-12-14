@@ -47,7 +47,7 @@ public sealed class D1UpdatesPanelProofTests
         {
             if (step.Id == "app-b") f.Vm.CancelActiveOperation();
             return Task.FromResult(new UpdateSequenceStepResult(step, step.Id == "app-a", false,
-                step.Id == "app-a" ? "Installation réussie pour app-a." : "Échec d'installation pour app-b."));
+                step.Id == "app-a" ? "Installation réussie pour app-a." : "Échec d'installation pour app-b.") { VerifiedStatus = step.Id == "app-a" ? "mis à jour" : null });
         };
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Winget;
@@ -59,7 +59,7 @@ public sealed class D1UpdatesPanelProofTests
         Assert.NotEqual(100, f.Vm.Operation.Percent);
         foreach (var summary in new[] { f.Vm.Operation.FinalSummary, f.History.Report!.SimpleView })
         {
-            var source = Assert.Single(summary.Split('\n'), line => line.StartsWith("Applications", StringComparison.Ordinal));
+            var source = Assert.Single(summary.Split('\n'), line => line.StartsWith("Applications :", StringComparison.Ordinal));
             Assert.Contains(": reste à installer ; 1 échec — ", source);
             Assert.DoesNotContain("non lancée", source, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("app-b", source);

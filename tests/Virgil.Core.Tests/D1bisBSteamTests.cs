@@ -18,14 +18,14 @@ public sealed class D1bisBSteamTests
         var result = await f.Execute(steps);
         Assert.Equal("mis à jour", Own(result, "SteamGame:10").VerifiedStatus);
         Assert.Equal("reste à installer", Own(result, "SteamGame:20").VerifiedStatus);
-        Assert.Equal("à jour selon Steam", Own(result, "SteamGame:30").VerifiedStatus);
+        Assert.Equal("à vérifier", Own(result, "SteamGame:30").VerifiedStatus);
         Assert.Equal("non pris en charge automatiquement", Own(result, "Epic Games").VerifiedStatus);
         var source = Assert.Single(result.Verifications, s => s.Component == UpdateComponent.Launcher);
         Assert.Contains("1 mis à jour", source.Detail);
         Assert.Contains("1 reste à installer", source.Detail);
         Assert.Contains("1 lanceur non pris en charge", source.Detail);
         Assert.False(source.IsCurrent);
-        Assert.Equal(new[] { "final", "-silent" }, f.Backend.Events);
+        Assert.Equal(new[] { "-silent" }, f.Backend.Events);
         Assert.Single(f.Backend.Launches);
     }
 
@@ -39,7 +39,7 @@ public sealed class D1bisBSteamTests
         var result = await f.Execute(steps);
         var steam = Own(result, "Steam");
         Assert.Equal("non pris en charge automatiquement", steam.VerifiedStatus);
-        Assert.Contains("Steam n’était pas connecté", steam.Message);
+        Assert.Equal(LauncherCardSummary.NoSession, steam.Message);
         Assert.Empty(f.Backend.Launches);
     }
 
@@ -66,7 +66,7 @@ public sealed class D1bisBSteamTests
         Assert.Single(f.Backend.Closed);
         var remaining = Own(result, "SteamGame:20");
         Assert.Equal("reste à installer", remaining.VerifiedStatus);
-        Assert.Contains("Steam continue en arrière-plan", remaining.Message);
+        Assert.Contains("Continuez dans Steam", remaining.Message);
         Assert.Contains("reste à installer", Assert.Single(result.Verifications, s => s.Component == UpdateComponent.Launcher).Detail);
     }
 
@@ -161,7 +161,7 @@ public sealed class D1bisBSteamTests
         f.Backend.BuildChanges = changes;
         var result = await f.Execute(await f.Scan());
         Assert.Equal(expected, Own(result, "SteamGame:10").VerifiedStatus);
-        Assert.Equal("à jour selon Steam", Own(result, "SteamGame:30").VerifiedStatus);
+        Assert.Equal("à vérifier", Own(result, "SteamGame:30").VerifiedStatus);
     }
 
     [Fact]
@@ -259,8 +259,14 @@ public sealed class D1bisBSteamTests
         private bool _closed;
         private int _reads;
         public Task<IReadOnlyList<string>> DetectLaunchersAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<string>>(["Steam", "Epic Games"]);
-        public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token)
-        { Events.Add("final"); OnFinal?.Invoke(); return Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Applications contrôlées.")); }
+        private int _checks;
+        public Task<string?> BlockReasonAsync(CancellationToken token)
+        {
+            if (++_checks == 4) OnFinal?.Invoke();
+            return Task.FromResult<string?>(null);
+        }
+        public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token) =>
+            throw new InvalidOperationException("Pas d’installation pendant le contrôle final.");
         public Task<LauncherSnapshot> ReadAsync(string name, CancellationToken token) => Task.FromResult(new LauncherSnapshot(true,
             GameRunning ? [new(1, 0, "C:/Steam/steam.exe"), new(2, 1, "C:/Games/Game.exe")]
             : name == "Steam" && !_closed && !ExitedIndependently ? [new(1, 0, "C:/Steam/steam.exe")] : [], ["C:/Games"]));

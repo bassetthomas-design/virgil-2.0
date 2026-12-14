@@ -166,11 +166,11 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
             var before = SessionFiles.SnapshotReports();
             var previewElapsed = Stopwatch.StartNew();
             await ui.Click("RunSelectedButton");
-            var drivers = await WaitForDriverPreviewAsync(previewElapsed);
-            Assert.Equal(FlaUI.Core.Definitions.ToggleState.On, drivers.Patterns.Toggle.Pattern.ToggleState.Value);
+            await AssertUpdatePreviewAsync(previewElapsed);
             SaveWindow("14-plan-mises-a-jour.png");
             await ui.Click("SkipUpdateButton");
-            await UntilAsync(() => !Visible("SkipUpdateButton"), TimeSpan.FromSeconds(10), "Aperçu toujours ouvert.");
+            await UntilAsync(() => !Visible("SkipUpdateButton") && Find("RunSelectedButton")?.IsEnabled == true,
+                TimeSpan.FromSeconds(10), "L’annulation n’a pas rendu la main à l’écran Mises à jour.");
             Assert.Equal(before, SessionFiles.SnapshotReports());
             AssertHealthy();
         }
@@ -347,10 +347,9 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
         Assert.Equal(expected, actual);
     }
 
-    private async Task<AutomationElement> WaitForDriverPreviewAsync(Stopwatch elapsed)
+    private async Task AssertUpdatePreviewAsync(Stopwatch elapsed)
     {
-        const string driverId = "UpdatePlanStep.Drivers";
-        const string driverName = "Windows Update : pilotes (jusqu'à 3 passes)";
+        const string driverIdPrefix = "UpdatePlanStep.Drivers.WU:";
         const string title = "TOUT METTRE À JOUR";
         string observed = "aucune observation";
         try
@@ -360,7 +359,7 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
             {
                 var skip = Find("SkipUpdateButton");
                 var heading = Find("ValidationTitleText");
-                if (skip is not null && IsVisible(skip) && heading is not null && IsVisible(heading) && heading.Name == title)
+                if (skip is { IsEnabled: true } && IsVisible(skip) && heading is not null && IsVisible(heading) && heading.Name == title)
                     break;
                 observed = $"annulation : {Describe(skip)}, titre : {Describe(heading)}";
                 if (opening.Elapsed >= TimeSpan.FromSeconds(120))
@@ -368,37 +367,19 @@ public sealed class UiSession : IAsyncLifetime, IDisposable
                 await Task.Delay(100);
             }
 
-            var walker = automation!.TreeWalkerFactory.GetRawViewWalker();
-            var visibility = Stopwatch.StartNew();
-            do
+            Assert.True(Visible("ExecuteUpdateButton"));
+            // Le catalogue du runner peut être vide. Les offres déterministes et leur
+            // sélection sont exercées par D1bisCPanelTests sur la vraie vue WPF.
+            var rows = window!.FindAllDescendants()
+                .Where(row => row.Properties.AutomationId.ValueOrDefault?.StartsWith("UpdatePlanStep.", StringComparison.Ordinal) == true)
+                .ToArray();
+            Assert.DoesNotContain(rows, row => row.Name?.StartsWith("Windows Update : pilotes (", StringComparison.Ordinal) == true);
+            foreach (var offer in rows.Where(row => row.Name?.Contains(" • Pilote facultatif : ", StringComparison.Ordinal) == true))
             {
-                var rows = window!.FindAllDescendants(cf => cf.ByAutomationId(driverId));
-                // L’identifiant est partagé par le BIOS et les paquets de pilotes du fabricant.
-                var candidates = rows.Where(row => row.Name == driverName && row.IsEnabled
-                    && row.Patterns.Toggle.IsSupported).ToArray();
-                observed = $"{candidates.Length} case(s) correspondante(s) ; {string.Join(" | ", rows.Select(Describe))}";
-                if (candidates.Length == 1)
-                {
-                    var drivers = candidates[0];
-                    if (IsVisible(drivers)) return drivers;
-                    for (var parent = walker.GetParent(drivers); parent is not null; parent = walker.GetParent(parent))
-                    {
-                        if (!parent.Patterns.Scroll.TryGetPattern(out var scroll) ||
-                            !scroll.VerticallyScrollable.ValueOrDefault) continue;
-
-                        // Le motif UIA Scroll révèle la ligne sans cliquer ni modifier la sélection.
-                        var percent = scroll.VerticalScrollPercent.ValueOrDefault;
-                        observed += $" ; défilement vertical : {percent:F1} %";
-                        if (percent < 100)
-                            scroll.Scroll(ScrollAmount.NoAmount, ScrollAmount.SmallIncrement);
-                        break;
-                    }
-                }
-                await Task.Delay(100);
-            } while (visibility.Elapsed < TimeSpan.FromSeconds(10));
-
-            Assert.Fail($"Case unique et visible « {driverName} » attendue sous 10 s, activée et avec le motif Toggle. Observé : {observed}.");
-            throw new InvalidOperationException("Attente de la case pilotes échouée.");
+                Assert.StartsWith(driverIdPrefix, offer.Properties.AutomationId.ValueOrDefault);
+                Assert.True(offer.IsEnabled && offer.Patterns.Toggle.IsSupported, Describe(offer));
+                Assert.Equal(ToggleState.Off, offer.Patterns.Toggle.Pattern.ToggleState.Value);
+            }
         }
         catch (Exception)
         {

@@ -30,8 +30,9 @@ public sealed class L6PlusSequenceTests
     public void Winget_upgrade_arguments_match_script_flags(string version, bool pinned)
     {
         var args = WingetUpdateExecutionService.BuildUpgradeArguments("Safe.Package", WingetAvailabilityService.GetCapabilities(version));
-        foreach (var flag in new[] { "--force", "--include-unknown", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity" }) Assert.Contains(flag, args);
-        Assert.Equal(pinned, args.Contains("--include-pinned"));
+        foreach (var flag in new[] { "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity" }) Assert.Contains(flag, args);
+        Assert.Equal(pinned, WingetAvailabilityService.GetCapabilities(version).SupportsIncludePinned);
+        Assert.DoesNotContain(args, flag => flag is "--include-pinned" or "--force" or "--include-unknown");
         Assert.DoesNotContain("--all", args);
         Assert.DoesNotContain("--ignore-security-hash", args);
     }

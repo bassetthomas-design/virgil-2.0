@@ -61,7 +61,7 @@ public sealed class LongOperationArchitectureTests
             // Étape non interruptible : lire le résultat final après .cancel avant de nettoyer le protocole.
             { ("src/Virgil.Core/Interventions/ElevatedHelperClient.cs", "var result = await _requestStore.ReadResultAsync(requestFile, CancellationToken.None).ConfigureAwait(false);"), 1 },
             // Étape non interruptible : ne jamais tuer une installation en cours.
-            { ("src/Virgil.Core/Updates/WingetUpdateExecutionService.cs", "CancellationToken.None)"), 1 },
+            { ("src/Virgil.Core/Updates/WingetEvidence.cs", "var run = await runner.RunAsync(new(executable, args, TimeSpan.FromMinutes(20)), CancellationToken.None).ConfigureAwait(false);"), 1 },
         };
         var root = TestRepositoryRoot.FindRepositoryRoot();
         var found = new Dictionary<(string File, string Line), int>();

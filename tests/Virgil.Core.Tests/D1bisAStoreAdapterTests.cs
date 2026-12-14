@@ -10,16 +10,15 @@ public sealed class D1bisAStoreAdapterTests
     [Fact]
     public async Task Store_search_disables_installation_and_forced_restart_before_confirmation()
     {
-        var runner = new Runner { Output = "{\"Supported\":false,\"Reason\":\"Droits insuffisants.\",\"Packages\":[]}" };
+        var runner = new Runner { Output = "{\"family\":\"1.2\"}" };
         var search = await new StoreWindowsClient(runner).SearchAsync(CancellationToken.None);
         Assert.False(search.Supported);
-        Assert.Equal("Droits insuffisants.", search.Reason);
+        Assert.Contains("1 familles MSIX", search.Reason);
         var request = Assert.Single(runner.Requests);
         Assert.Equal("powershell.exe", request.FileName);
         var script = request.Arguments.Last();
-        Assert.Contains("SearchForAllUpdatesAsync", script);
-        Assert.Contains("AutomaticallyDownloadAndInstallUpdateIfFound=$false", script);
-        Assert.Contains("AllowForcedAppRestart=$false", script);
+        Assert.Contains("Get-AppxPackage", script);
+        Assert.DoesNotContain("InstallControl", script);
         Assert.DoesNotContain("UpdateAppByPackageFamilyNameAsync", script);
         Assert.DoesNotContain("Start-Process", script);
         Assert.DoesNotContain("ms-windows-store:", script);
@@ -31,22 +30,18 @@ public sealed class D1bisAStoreAdapterTests
         var runner = new Runner();
         var result = await new StoreWindowsClient(runner).StartAsync(new("product", "family'; injected", "Application", "1.0"), CancellationToken.None);
         Assert.False(result.Accepted);
-        Assert.Contains("bloquée", result.Reason);
+        Assert.True(result.WasUnsupported);
         Assert.Empty(runner.Requests);
     }
 
     [Fact]
-    public async Task Store_installation_uses_official_family_API_without_opening_Store()
+    public async Task Store_does_not_invoke_restricted_API()
     {
         var runner = new Runner { Output = "{\"Accepted\":true,\"Reason\":\"\",\"WasUnsupported\":false}" };
         var result = await new StoreWindowsClient(runner).StartAsync(new("product", "Family_123", "Application", "1.0"), CancellationToken.None);
-        Assert.True(result.Accepted);
-        var script = Assert.Single(runner.Requests).Arguments.Last();
-        Assert.Contains("UpdateAppByPackageFamilyNameAsync($family)", script);
-        Assert.Contains("$item.GetCurrentStatus()", script);
-        Assert.Contains("LaunchAfterInstall=$false", script);
-        Assert.DoesNotContain("Start-Process", script);
-        Assert.DoesNotContain("ms-windows-store:", script);
+        Assert.False(result.Accepted);
+        Assert.True(result.WasUnsupported);
+        Assert.Empty(runner.Requests);
     }
 
     [Fact]

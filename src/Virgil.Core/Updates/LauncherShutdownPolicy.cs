@@ -27,9 +27,9 @@ public sealed class LauncherShutdownPolicy(ILauncherShutdownBackend backend, Tim
             { closedOrAlreadyClosed = false; lines.Add(name + " : fermeture refusée, hors catalogue."); continue; }
             var state = await backend.ReadAsync(name, token).ConfigureAwait(false);
             var launchers = state.Processes.Where(p => ProcessName(p).Equals(executable, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (!state.IsComplete) { closedOrAlreadyClosed = false; lines.Add(name + " : mis à jour au prochain lancement."); continue; }
+            if (!state.IsComplete) { closedOrAlreadyClosed = false; lines.Add(name + " : jeu actif ou état incertain ; vérifiez dans le lanceur."); continue; }
             if (launchers.Length == 0) { lines.Add(name + " : déjà fermé."); continue; }
-            if (GameOrUnknown(name, state, launchers)) { closedOrAlreadyClosed = false; lines.Add(name + " : mis à jour au prochain lancement."); continue; }
+            if (GameOrUnknown(name, state, launchers)) { closedOrAlreadyClosed = false; lines.Add(name + " : jeu actif ou état incertain ; vérifiez dans le lanceur."); continue; }
             token.ThrowIfCancellationRequested();
             try { await backend.CloseAsync(executable, false, token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -45,14 +45,13 @@ public sealed class LauncherShutdownPolicy(ILauncherShutdownBackend backend, Tim
             } while (launchers.Length > 0);
             state = await backend.ReadAsync(name, token).ConfigureAwait(false);
             launchers = state.Processes.Where(p => ProcessName(p).Equals(executable, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (!state.IsComplete) { closedOrAlreadyClosed = false; lines.Add(name + " : mis à jour au prochain lancement."); continue; }
+            if (!state.IsComplete) { closedOrAlreadyClosed = false; lines.Add(name + " : jeu actif ou état incertain ; vérifiez dans le lanceur."); continue; }
             if (launchers.Length > 0)
             {
-                if (GameOrUnknown(name, state, launchers)) { closedOrAlreadyClosed = false; lines.Add(name + " : mis à jour au prochain lancement."); continue; }
+                if (GameOrUnknown(name, state, launchers)) { closedOrAlreadyClosed = false; lines.Add(name + " : jeu actif ou état incertain ; vérifiez dans le lanceur."); continue; }
                 token.ThrowIfCancellationRequested();
-                await backend.CloseAsync(executable, true, token).ConfigureAwait(false);
-                anyClosed = true;
-                lines.Add(name + " : fermé de force ; relancez-le quand vous voulez.");
+                closedOrAlreadyClosed = false;
+                lines.Add(name + " : fermeture non confirmée. Quittez le lanceur manuellement.");
             }
             else { anyClosed = true; lines.Add(name + " : fermé ; relancez-le quand vous voulez."); }
         }

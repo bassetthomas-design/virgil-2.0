@@ -25,6 +25,6 @@ public sealed class OutsideWingetInventory(IOutsideWingetReader reader)
         return snapshot.Installed.Where(a => !a.SystemComponent && !string.IsNullOrWhiteSpace(a.Name) && !managed.Contains(a.Name.Trim()) && LauncherCatalog.Detect([a.Name]).Count == 0)
             .DistinctBy(a => a.Name.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select((a, index) => new UpdateItem { Id = "outside-" + index, Name = a.Name.Trim(), InstalledVersion = a.Version,
-                Status = UpdateItemStatus.InformationOnly, Message = "pas de source de mise à jour connue" }).ToArray();
+                Status = UpdateItemStatus.InformationOnly, Message = "pas de source de mise à jour connue : vérifiez la fonction de mise à jour ou le site officiel de l’éditeur" }).ToArray();
     }
 }

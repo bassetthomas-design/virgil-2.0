@@ -8,6 +8,7 @@ namespace Virgil.Core.Updates;
 public enum UpdateComponent { Windows, Defender, Driver, Winget, Launcher, Restore, MicrosoftUpdate, Store, WindowsFeatureUpgrade, WingetFinal, PendingReboot, OutsideWinget }
 public sealed record UpdateSequenceStep(string Id, string Title, UpdateComponent Component, UpdateItem? Application = null)
 {
+    public bool RequiresOptIn { get; init; }
     public bool IsSingleItem { get; init; }
     public SteamSession? SteamSession { get; init; }
     public bool InformationOnly { get; init; }
@@ -42,6 +43,9 @@ public sealed record UpdateSequenceResult(bool WasRefused, bool WasCancelled, bo
 }
 public interface IUpdateSequenceBackend
 {
+    Task<string?> BlockReasonAsync(CancellationToken token) => Task.FromResult<string?>(null);
+    Task<IReadOnlyList<UpdateSequenceStep>?> WindowsPlanAsync(CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<UpdateSequenceStep>?>(null);
     // Dernier résultat déjà obtenu : cette propriété ne lance aucune lecture.
     IReadOnlyList<DriverUpdateOutcome> KnownDriverUpdates => [];
     Task<UpdateSourceVerification> VerifyAsync(UpdateComponent component, CancellationToken token) =>
@@ -66,6 +70,7 @@ public interface IUpdateSequenceBackend
 }
 public interface IUpdateSequenceService
 {
+    Task<bool> OpenSteamDownloadsAsync(CancellationToken token) => Task.FromResult(false);
     IReadOnlyList<UpdateSequenceStepResult> SingleItems => [];
     Task<IReadOnlyList<UpdateSequenceStepResult>> ScanStoreAsync(IReadOnlyList<UpdateItem> apps, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<UpdateSequenceStepResult>>([]);
@@ -78,6 +83,9 @@ public interface IUpdateSequenceService
 }
 public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfirmedPlanGate gate, IPendingRebootProbe? rebootProbe = null, LauncherShutdownPolicy? launcherShutdown = null, TimeProvider? clock = null) : IUpdateSequenceService
 {
+    public Task<bool> OpenSteamDownloadsAsync(CancellationToken token) =>
+        backend is ISteamUpdateBackend steam ? steam.SteamClient.OpenDownloadsAsync(token) : Task.FromResult(false);
+
     public const string WingetBulkId = "winget-all";
     private const string UnofferedDriversId = "drivers-unoffered";
     public const string BiosInformationMessage = "Virgil n'installe jamais le BIOS ni le firmware ; passez par l'outil officiel du fabricant de l'ordinateur si une mise à jour est proposée.";
@@ -104,18 +112,23 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch { session = new(false, null); }
             }
-            steps.Add(new(name, name, UpdateComponent.Launcher) { SteamSession = session });
+            steps.Add(new(name, name, UpdateComponent.Launcher)
+            {
+                SteamSession = session,
+                RequiresOptIn = name != "Steam" && apps.Any(a => a.Status == UpdateItemStatus.Available
+                    && LauncherCatalog.Detect([a.Name]).Contains(name))
+            });
         }
         _driverInformation = []; _driverOffers = []; _driverProviders = [];
         steps.AddRange(apps.Where(a => a.Status == UpdateItemStatus.Available && !DriverOfficialPackageCatalog.IsFirmware(a)
             && !(backend is IDriverSequenceBackend && DriverOfficialPackageCatalog.IsDriverPackage(a)))
             .Select(a => new UpdateSequenceStep(a.Id, a.Name, UpdateComponent.Winget, a)));
         steps.AddRange([
-            new("software", "Windows Update : logiciels (jusqu'à 3 passes)", UpdateComponent.Windows),
-            new("drivers", "Windows Update : pilotes (jusqu'à 3 passes)", UpdateComponent.Driver),
+            new("software", "Windows Update : logiciels (aperçu)", UpdateComponent.Windows),
+            new("drivers", "Windows Update : pilotes (aperçu)", UpdateComponent.Driver),
             new("store", "Rechercher les mises à jour du Microsoft Store", UpdateComponent.Store),
             new("windows-feature-upgrade", "Nouvelle version de Windows (si disponible)", UpdateComponent.WindowsFeatureUpgrade),
-            new("winget-final", "Passe finale : applications disponibles", UpdateComponent.WingetFinal),
+            new("winget-final", "Contrôle final des applications (lecture seule)", UpdateComponent.WingetFinal),
             new("pending-reboot", "Vérifier le redémarrage en attente", UpdateComponent.PendingReboot)
         ]);
         if (backend is IDriverSequenceBackend driverBackend)
@@ -132,6 +145,18 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 BiosInformationMessage);
             _driverProviders = inventory.Drivers.Select(driver => driver.Provider)
                 .Where(provider => !string.IsNullOrWhiteSpace(provider)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            foreach (var device in inventory.Drivers.DistinctBy(d => (d.PublishedName, d.Provider, d.Version)))
+            {
+                var route = DriverOfficialPackageCatalog.Provider(device.Provider) switch
+                {
+                    "NVIDIA" => "NVIDIA App • https://www.nvidia.com/en-us/software/nvidia-app/",
+                    "Intel" => "Intel Driver & Support Assistant • https://www.intel.com/content/www/us/en/support/detect.html",
+                    "Realtek" or "MSI" when inventory.Drivers.Any(d => d.Provider == "MSI") => "MSI • https://www.msi.com/support",
+                    _ => "outil officiel du fabricant du PC"
+                };
+                Info("device:" + information.Count, $"{device.PublishedName} {device.Version} • {device.Provider} — {route}",
+                    "Inventaire local, pas de comparaison en ligne. Vérifiez le modèle et Windows avant toute installation.");
+            }
             if (_driverProviders.Count > 0) information.Add(UnofferedDrivers(_driverProviders));
             if (inventory.Errors.Count > 0) Info("inventory", "Matériel : lecture incomplète", "Inventaire du matériel incomplet ; les fournisseurs ne sont pas tous connus.");
             var packages = new List<UpdateSequenceStep>();
@@ -151,6 +176,14 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             steps.RemoveAll(step => step.Component == UpdateComponent.Store);
             var storeSteps = await storeBackend.StoreUpdates.ScanAsync(apps, cancellationToken).ConfigureAwait(false);
             steps.InsertRange(steps.FindIndex(step => step.Component == UpdateComponent.WindowsFeatureUpgrade), storeSteps);
+        }
+        foreach (var item in apps.Where(a => a.Status == UpdateItemStatus.InformationOnly && !DriverOfficialPackageCatalog.IsDriverPackage(a)))
+            steps.Add(new(item.Id, $"{item.Name} • {item.Id} — {item.Message} Vérifier auprès de l’éditeur.", UpdateComponent.Winget, item) { InformationOnly = true });
+        var windows = await backend.WindowsPlanAsync(cancellationToken).ConfigureAwait(false);
+        if (windows != null)
+        {
+            steps.RemoveAll(s => s.Component is UpdateComponent.Windows or UpdateComponent.WindowsFeatureUpgrade || s.Id == "drivers");
+            steps.InsertRange(steps.FindIndex(s => s.Id == "winget-final"), windows);
         }
         _unsupported = backend is IOutsideWingetBackend outside
             ? await outside.OutsideWinget.ScanAsync(cancellationToken).ConfigureAwait(false) : [];
@@ -173,7 +206,7 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             cards.RemoveAll(c => c.Step.Component == information.Step.Component && c.Step.Id == information.Step.Id);
             cards.Add(information);
         }
-        cards.AddRange(backend.KnownDriverUpdates.Select(DriverCard));
+        if (windows == null) cards.AddRange(backend.KnownDriverUpdates.Select(DriverCard));
         if (backend is IStoreUpdateBackend { StoreUpdates.Partial: { } storePartial }) cards.Add(storePartial);
         SingleItems = cards;
         return steps;
@@ -256,19 +289,19 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
     }
     private static UpdateSequenceStepResult DriverCard(DriverUpdateOutcome item)
     {
-        var firmware = DriverOfficialPackageCatalog.IsFirmware(new() { Name = item.Title });
+        var firmware = item.Status == DriverCardSummary.Unsupported || DriverOfficialPackageCatalog.IsFirmware(new() { Name = item.Title });
         return new(new("WU:" + item.Identity, item.Title, UpdateComponent.Driver) { InformationOnly = firmware }, false, false,
             firmware ? BiosInformationMessage : item.Message) { VerifiedStatus = firmware ? DriverCardSummary.Unsupported : item.Status };
     }
     private static UpdateSequenceStepResult UnofferedDrivers(IReadOnlyList<string> providers)
     {
-        var label = $"{providers.Count} " + (providers.Count == 1 ? "pilote" : "pilotes") + " sans mise à jour proposée : rien à faire";
+        var label = $"Fournisseurs détectés : {string.Join(", ", providers)}. Versions hors Windows Update à vérifier chez le fabricant.";
         return new(new(UnofferedDriversId, label, UpdateComponent.Driver) { InformationOnly = true }, false, false, label)
         {
             VerifiedStatus = DriverCardSummary.Unsupported,
             WasSkipped = true,
             TechnicalDetails = string.Join("\n", providers.Select(provider => provider
-                + " — Ce pilote n'est proposé ni par Windows Update ni par une source officielle connue ; passez par l'outil du fabricant si besoin."))
+                + " — Pour les offres hors Windows Update, passez par l'outil du fabricant si besoin."))
         };
     }
 
@@ -286,10 +319,12 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             return UpdateActionPreviewFactory.CreateSingle(selected[0]);
         return new(
         "updates.sequence", "Tout mettre à jour", RiskLevel.Sensitive,
-        selected.Select(s => s.Component == UpdateComponent.Launcher && s.Id != "launchers" ? LauncherCardSummary.Confirmation(s) : s.Title)
+        selected.Select(s => s.Component == UpdateComponent.Launcher && s.Id != "launchers" ? LauncherCardSummary.Confirmation(s) : s.Component == UpdateComponent.Winget && s.Application is { } app
+                ? $"{s.Title} • {app.SourceName}/{app.Id} ({app.Scope}) : {app.InstalledVersion} → {app.AvailableVersion}" : s.Title)
             .Concat(_driverInformation.Select(DriverInformationLabel)).ToArray(),
         new Dictionary<string, string> { ["Steps"] = JsonSerializer.Serialize(selected) },
         new[] { "Installer les composants cochés dans l’ordre présenté.", "Un redémarrage peut être nécessaire ; il restera manuel.", "Les pilotes et Windows exigent un point de restauration vérifié." }
+            .Concat(LauncherCardSummary.Effects(selected))
             .Concat(selected.Where(s => s.Component == UpdateComponent.Driver).Select(s => s.Title))
             .Concat(_driverInformation.Select(DriverInformationLabel)).ToArray(),
         selected.Any(s => IsElevated(s.Component)), true, Reversibility.Partial, ["Point de restauration"]);
@@ -327,6 +362,18 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
         var snapshot = selected.Where(s => !s.IsInformational).Select(s => s with { Application = s.Application is null ? null : s.Application with { } }).ToArray();
         var validation = gate.TryConsume(plan, CreatePreview(snapshot));
         if (!validation.IsAccepted) return new(true, false, false, [], validation.Message);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (snapshot.Length == 0 || snapshot.DistinctBy(s => (s.Component, s.Id.ToUpperInvariant())).Count() != snapshot.Length)
+            return new(true, false, false, [], "Sélection vide ou ambiguë. Refaites l’analyse.");
+        try
+        {
+            if (rebootProbe?.Read().Sources is { Count: > 0 } reasons)
+                return new(true, false, true, [], "Redémarrage nécessaire : oui, signalé par " + string.Join(", ", reasons)
+                    + ". Redémarrez manuellement puis relancez l’analyse.");
+        }
+        catch { return new(true, false, false, [], "Lecture du redémarrage impossible : installation différée."); }
+        if (await backend.BlockReasonAsync(cancellationToken).ConfigureAwait(false) is { } blocked)
+            return new(true, false, blocked.StartsWith("Redémarrage", StringComparison.Ordinal), [], blocked);
         var single = snapshot.Any(s => s.IsSingleItem);
         if (single && (snapshot.Length != 1 || !IsSingleTarget(snapshot[0])))
             return new(true, false, false, [], "Élément non pris en charge automatiquement.");
@@ -344,6 +391,9 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
         {
             try
             {
+                var live = await steamBackend.SteamClient.ReadSessionAsync(cancellationToken).ConfigureAwait(false);
+                if (!live.IsOpen || !string.Equals(live.ExecutablePath, steamStep.SteamSession?.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                    steamGuardError = "Session ou chemin Steam modifié depuis l’aperçu. Vérifiez dans Steam.";
                 var check = await steamBackend.SteamClient.CheckExecutableAsync(steamStep.SteamSession?.ExecutablePath, cancellationToken).ConfigureAwait(false);
                 if (!check.IsValid) steamGuardError = check.Reason;
             }
@@ -351,7 +401,12 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             catch { steamGuardError = "Steam : relance bloquée, vérification du fichier impossible."; }
             if (steamGuardError is null && !cancellationToken.IsCancellationRequested)
             {
-                try { steamGames = await steamBackend.SteamClient.ReadGamesAsync(cancellationToken).ConfigureAwait(false); }
+                try
+                {
+                    steamGames = await steamBackend.SteamClient.ReadGamesAsync(cancellationToken).ConfigureAwait(false);
+                    if (steamGames.Count == 0 || steamGames.Any(g => g.Error != null || (g.StateFlags & 64) != 0))
+                        steamReadError = "Steam : aucun jeu vérifiable, jeu actif ou inventaire incomplet. Continuez dans Steam.";
+                }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
                 catch { steamReadError = "Steam : lecture des jeux impossible. Aucune relance automatique."; }
             }
@@ -386,22 +441,21 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                     result.RestorePointVerified == false);
             }
         }
-        var bulkBackend = !single && !microsoftBlocked && snapshot.Any(s => s.Component == UpdateComponent.Winget)
-            && snapshot.Any(s => s.Component == UpdateComponent.WingetFinal && s.Id == "winget-final")
-            ? backend as IDriverFinalPassBackend : null;
-        HashSet<string>? remainingApplications = null;
-        var bulkPending = bulkBackend is not null;
-        var executionOrder = bulkPending ? snapshot.OrderBy(s => s.Component != UpdateComponent.Launcher) : snapshot.AsEnumerable();
-        foreach (var step in executionOrder)
+        foreach (var step in snapshot)
         {
             if (handled.Contains((step.Component, step.Id))) continue;
             if (cancellationToken.IsCancellationRequested) break;
-            if (bulkPending && step.Component != UpdateComponent.Launcher)
+            string? reasonToStop;
+            try { reasonToStop = await backend.BlockReasonAsync(cancellationToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
+            if (results.Any(r => r.RebootRequired) || reasonToStop != null)
             {
-                bulkPending = false;
-                remainingApplications = await ExecuteBulkApplicationsAsync(bulkBackend!, results, progress, snapshot.Length, cancellationToken)
-                    .ConfigureAwait(false);
-                if (cancellationToken.IsCancellationRequested) break;
+                steamMayRestart = false;
+                // Une étape différée par le redémarrage de l’étape précédente n’a pas échoué.
+                results.Add(reasonToStop is null
+                    ? new(step, false, false, "Non lancée : redémarrage requis.") { WasSkipped = true, VerifiedStatus = "non lancée" }
+                    : new(step, false, false, reasonToStop) { SafetyBlocked = true });
+                continue;
             }
             if (microsoftBlocked && RequiresRestorePoint(step, backend))
             {
@@ -415,46 +469,35 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             progress?.Report(new(results.Count + 1, snapshot.Length, step.Title, "En cours") { StepId = step.Id, Component = step.Component });
             try
             {
-                var applicationLauncher = single && step.Component == UpdateComponent.Winget && step.Application is not null
-                    ? LauncherCatalog.Detect([step.Application.Name]).FirstOrDefault() : null;
-                if (applicationLauncher is not null)
+                if (LauncherCardSummary.ClientUpdate(step, snapshot) is { } client)
                 {
-                    var shutdown = launcherShutdown is null ? null : await launcherShutdown.ExecuteAsync([applicationLauncher], cancellationToken).ConfigureAwait(false);
-                    if (shutdown?.ClosedOrAlreadyClosed != true)
+                    // Steam est fermé une seule fois, par son étape dédiée et après ses contrôles.
+                    if (client.Policy == LauncherCardSummary.ClientPolicy.Skip ||
+                        client.Policy == LauncherCardSummary.ClientPolicy.AfterSteam &&
+                        (!steamMayRestart || launcherShutdown is null || !await launcherShutdown.CanRestartSteamAsync(cancellationToken).ConfigureAwait(false)))
                     {
-                        results.Add(new(step, false, false, "Non lancée : un jeu tourne ou la fermeture du lanceur n'est pas vérifiée.") { WasSkipped = true, VerifiedStatus = "non lancée" });
-                        handled.Add((step.Component, step.Id)); continue;
+                        results.Add(new(step, false, false, client.Effect) { WasSkipped = true, VerifiedStatus = "non lancée" });
+                        continue;
                     }
-                }
-                if (step.Component == UpdateComponent.WingetFinal && backend is IDriverFinalPassBackend finalBackend)
-                {
-                    var inventory = await finalBackend.ReadFinalApplicationsAsync(cancellationToken).ConfigureAwait(false);
-                    if (inventory.IsComplete && !inventory.Items.Any(app => DriverOfficialPackageCatalog.IsFirmware(app) || DriverOfficialPackageCatalog.IsDriverPackage(app)))
-                        results.Add(await backend.ExecuteAsync(step, cancellationToken).ConfigureAwait(false));
-                    else
+                    if (client.Policy == LauncherCardSummary.ClientPolicy.CloseIfSafe)
                     {
-                        var children = new List<UpdateSequenceStepResult>();
-                        foreach (var app in inventory.Items)
+                        var shutdown = launcherShutdown is null ? null : await launcherShutdown.ExecuteAsync([client.Launcher], cancellationToken).ConfigureAwait(false);
+                        if (shutdown?.ClosedOrAlreadyClosed != true)
                         {
-                            if (DriverOfficialPackageCatalog.IsFirmware(app) || DriverOfficialPackageCatalog.IsDriverPackage(app))
-                                children.Add(new(new("WinGet:" + app.Id, app.Name, UpdateComponent.Driver, app) { InformationOnly = true }, false, false,
-                                    DriverOfficialPackageCatalog.IsFirmware(app)
-                                        ? BiosInformationMessage
-                                        : "Ce pilote exige une source officielle silencieuse et un point de restauration vérifié ; il n'est pas lancé dans la passe des logiciels.")
-                                    { VerifiedStatus = DriverCardSummary.Unsupported, WasSkipped = true });
-                            else
-                            {
-                                var child = new UpdateSequenceStep(app.Id, app.Name, UpdateComponent.Winget, app);
-                                children.Add(cancellationToken.IsCancellationRequested
-                                    ? new(child, false, false, "Non lancée : annulation demandée.") { WasSkipped = true }
-                                    : await backend.ExecuteAsync(child, cancellationToken).ConfigureAwait(false));
-                            }
+                            results.Add(new(step, false, false, "Non lancée : un jeu tourne ou la fermeture du lanceur n'est pas vérifiée.") { WasSkipped = true, VerifiedStatus = "non lancée" });
+                            continue;
                         }
-                        results.AddRange(children);
-                        results.Add(new(step, children.Any(r => r.Succeeded) && children.All(r => r.Step.IsInformational || r.Succeeded),
-                            children.Any(r => r.RebootRequired), inventory.Detail)
-                            { VerifiedStatus = "à vérifier", WasUnavailable = children.Count == 0 && !inventory.IsComplete });
                     }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var app = step.Application!;
+                    var target = step.Component == UpdateComponent.Winget ? step : new(app.Id, app.Name, UpdateComponent.Winget, app);
+                    var outcome = await backend.ExecuteAsync(target, cancellationToken).ConfigureAwait(false);
+                    results.Add(outcome with { Step = step });
+                    handled.Add((step.Component, step.Id));
+                }
+                else if (step.Component == UpdateComponent.WingetFinal)
+                {
+                    results.Add(new(step, true, false, "Relecture des applications dans le bilan, sans installation."));
                     handled.Add((step.Component, step.Id));
                 }
                 else if (step.Component == UpdateComponent.Driver && step.Id.StartsWith("WinGet:", StringComparison.Ordinal))
@@ -467,41 +510,39 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 }
                 else if (step.Component == UpdateComponent.Launcher)
                 {
-                    if (single && step.Id == "Steam" && (steamGuardError is not null || steamReadError is not null))
+                    if (step.Id == "Steam" && (steamGuardError is not null || steamReadError is not null))
                     { handled.Add((step.Component, step.Id)); continue; }
-                    if (single && step.Id == "Steam" && step.SteamSession?.IsOpen != true)
+                    if (step.Id == "Steam" && step.SteamSession?.IsOpen != true)
                     {
                         results.Add(new(step, false, false, LauncherCardSummary.NoSession) { VerifiedStatus = LauncherCardSummary.Unsupported, WasSkipped = true });
                         handled.Add((step.Component, step.Id)); continue;
                     }
-                    var names = step.Id == "launchers" ? step.Title.Replace("Virgil fermera : ", "", StringComparison.Ordinal).Split(", ") : new[] { step.Id };
-                    var shutdown = launcherShutdown is null ? new LauncherShutdownResult(false, "mis à jour au prochain lancement") : await launcherShutdown.ExecuteAsync(names, cancellationToken).ConfigureAwait(false);
-                    if (step.Id == "Steam") steamMayRestart = shutdown.ClosedOrAlreadyClosed;
+                    if (step.Id != "Steam")
+                    {
+                        results.Add(new(step, false, false, "Jeux à faire dans " + step.Title + ". Client traité séparément si reconnu.")
+                            { VerifiedStatus = LauncherCardSummary.Unsupported, WasSkipped = true });
+                        continue;
+                    }
+                    if (backend is not ISteamUpdateBackend || (step.Application != null
+                        && !LauncherCatalog.Detect([step.Application.Name]).Contains("Steam")))
+                    {
+                        results.Add(new(step, false, false, "Steam : identité ou session non vérifiable.") { SafetyBlocked = true });
+                        continue;
+                    }
+                    var shutdown = launcherShutdown is null ? new LauncherShutdownResult(false, "Vérifiez la file dans le lanceur.") : await launcherShutdown.ExecuteAsync(["Steam"], cancellationToken).ConfigureAwait(false);
+                    steamMayRestart = shutdown.ClosedOrAlreadyClosed;
                     if (single && step.Application is not null && shutdown.ClosedOrAlreadyClosed)
                     {
                         var package = await backend.ExecuteAsync(new(step.Application.Id, step.Application.Name, UpdateComponent.Winget, step.Application), cancellationToken).ConfigureAwait(false);
                         if (!package.Succeeded) { results.Add(package with { Step = step }); steamMayRestart = false; steamReadError = "Steam : la mise à jour a échoué. Aucune relance automatique."; handled.Add((step.Component, step.Id)); continue; }
-                        if (step.Id != "Steam")
-                        {
-                            results.Add(package with { Step = step, VerifiedStatus = "à vérifier" });
-                            handled.Add((step.Component, step.Id)); continue;
-                        }
                     }
                     if (single && step.Application is not null && !shutdown.ClosedOrAlreadyClosed)
                     {
                         results.Add(new(step, false, false, "Non lancée : un jeu tourne ou la fermeture du lanceur n'est pas vérifiée.") { WasSkipped = true, VerifiedStatus = "non lancée" });
                         handled.Add((step.Component, step.Id)); continue;
                     }
-                    if (step.Id == "launchers")
-                        results.Add(new(step, shutdown.AnyClosed, false, shutdown.Message) { WasSkipped = !shutdown.AnyClosed });
-                    else
-                    {
-                        var supported = step.Id == "Steam" && step.SteamSession?.IsOpen == true && backend is ISteamUpdateBackend;
-                        var detail = shutdown.Message + (single ? string.Empty : "\n" + (supported ? "Jeux : contrôle Steam après les applications."
-                            : step.Id == "Steam" ? "Jeux : non pris en charge automatiquement — " + LauncherCardSummary.NoSession : LauncherCardSummary.OtherGames));
-                        results.Add(new(step, supported && shutdown.AnyClosed, false, detail)
-                        { WasSkipped = !supported || !shutdown.AnyClosed, VerifiedStatus = supported ? "à vérifier" : LauncherCardSummary.Unsupported });
-                    }
+                    results.Add(new(step, shutdown.AnyClosed, false, shutdown.Message)
+                        { WasSkipped = !shutdown.AnyClosed, VerifiedStatus = "à vérifier" });
                     handled.Add((step.Component, step.Id));
                 }
                 else if (step.Component == UpdateComponent.Store && backend is IStoreUpdateBackend storeBackend)
@@ -520,12 +561,6 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                         { StepId = step.Id, Component = step.Component };
                     results.AddRange(await backend.ExecuteGroupAsync(group, GroupProgress(progress, current), cancellationToken)
                         .ConfigureAwait(false));
-                }
-                else if (step.Component == UpdateComponent.Winget && step.Application is { } app
-                    && remainingApplications is not null && !remainingApplications.Contains(app.Id))
-                {
-                    results.Add(new(step, true, false, "Application à jour après la passe d'ensemble.") { VerifiedStatus = "à jour" });
-                    handled.Add((step.Component, step.Id));
                 }
                 else
                 {
@@ -547,6 +582,8 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
             results.RemoveAll(r => r.Step.Component == UpdateComponent.Launcher && r.Step.Id == "Steam");
             try
             {
+                if (!cancellationToken.IsCancellationRequested && await backend.BlockReasonAsync(cancellationToken).ConfigureAwait(false) is { } guard)
+                    steamGuardError = guard;
                 if (steamGuardError is not null)
                     results.Add(new(steamStep, false, false, steamGuardError) { VerifiedStatus = "bloquée", SafetyBlocked = true });
                 else if (steamReadError is not null)
@@ -554,7 +591,7 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 else
                     results.AddRange(await new SteamUpdateService(steamSource).ExecuteAsync(steamStep, steamGames,
                         () => steamMayRestart && launcherShutdown is not null ? launcherShutdown.CanRestartSteamAsync(cancellationToken) : Task.FromResult(false),
-                        results.Any(r => r.Step.Component == UpdateComponent.WingetFinal && r.Step.Id != WingetBulkId && r.Succeeded && !r.WasSkipped),
+                        steamMayRestart && !results.Any(r => r.RebootRequired),
                         () => progress?.Report(new(results.Count, snapshot.Length, steamStep.Title, LauncherCardSummary.Waiting)
                             { StepId = steamStep.Id, Component = steamStep.Component }), cancellationToken, single && steamMayRestart).ConfigureAwait(false));
             }
@@ -587,21 +624,27 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
                 ? storeBackend.StoreUpdates.VerifyAsync(verificationTimeout.Token)
                 : backend.VerifyAsync(component, verificationTimeout.Token)).WaitAsync(verificationTimeout.Token).ConfigureAwait(false); }
             catch { check = new(component, "indisponible", "Contrôle final indisponible ou délai dépassé."); }
-            var outcomes = results.Where(r => r.Step.Component == component).ToArray();
-            if (single && component == UpdateComponent.Driver && check.Status == "indisponible")
-                for (var i = 0; i < results.Count; i++)
-                    if (results[i].Step.Component == component && !results[i].Step.IsInformational && results[i].Succeeded)
-                        results[i] = results[i] with { VerifiedStatus = "indisponible", Message = "Installation exécutée ; contrôle final de ce pilote indisponible." };
-            if (component == UpdateComponent.Driver && outcomes.Any(r => r.VerifiedStatus is not null))
+            if (component is UpdateComponent.Driver or UpdateComponent.Windows or UpdateComponent.WindowsFeatureUpgrade)
             {
                 for (var i = 0; i < results.Count; i++)
-                    if (results[i].Step.Id.StartsWith("WU:", StringComparison.Ordinal) && DriverCardSummary.Status(results[i]) is "mis à jour" or "à jour"
-                        && check.DriverItems.Any(item => "WU:" + item.Identity == results[i].Step.Id))
-                        results[i] = results[i] with { VerifiedStatus = "reste à installer", Message = "Ce pilote reste proposé après les installations." };
-                results.AddRange(check.DriverItems.Where(item => !results.Any(r => r.Step.Id == "WU:" + item.Identity))
-                    .Select(item => new UpdateSequenceStepResult(new("WU:" + item.Identity, item.Title, UpdateComponent.Driver), false, false,
-                        "Ce pilote reste proposé après les installations.") { VerifiedStatus = "reste à installer" }));
-                check = DriverCardSummary.Summarize(results.Where(r => r.Step.Component == component).ToArray());
+                {
+                    var row = results[i];
+                    if (row.Step.Component != component || !row.Succeeded || !row.Step.Id.StartsWith("WU:", StringComparison.Ordinal)) continue;
+                    if (check.Status == "indisponible")
+                        results[i] = row with { VerifiedStatus = "indisponible", Message = row.Message + " Contrôle final indisponible." };
+                    else if (check.DriverItems.Any(item => ("WU:" + item.Identity).Equals(row.Step.Id, StringComparison.OrdinalIgnoreCase)))
+                        results[i] = row with { VerifiedStatus = "reste à installer", Message = row.Message + " Offre toujours présente." };
+                }
+                foreach (var item in check.DriverItems.Where(item => !results.Any(r =>
+                    r.Step.Id.Equals("WU:" + item.Identity, StringComparison.OrdinalIgnoreCase))))
+                    results.Add(new(new("WU:" + item.Identity, item.Title, component) { InformationOnly = true },
+                        false, false, item.Message + " Nouvelle analyse nécessaire.") { VerifiedStatus = item.Status, WasSkipped = true });
+            }
+            var outcomes = results.Where(r => r.Step.Component == component).ToArray();
+            if (component == UpdateComponent.Driver && outcomes.Any(r => r.VerifiedStatus is not null))
+            {
+                if (check.Status is not ("indisponible" or "redémarrage nécessaire") && check.HasRemaining != true)
+                    check = DriverCardSummary.Summarize(outcomes);
             }
             else if (component == UpdateComponent.Store && backend is IStoreUpdateBackend)
                 check = SummarizeOutcomes(check, outcomes);
@@ -639,66 +682,6 @@ public sealed class UpdateSequenceService(IUpdateSequenceBackend backend, IConfi
     private sealed class GroupProgressReporter(IProgress<UpdateSequenceProgress> progress, UpdateSequenceProgress step) : IProgress<string>
     {
         public void Report(string value) => progress.Report(step with { Status = value });
-    }
-
-    private async Task<HashSet<string>?> ExecuteBulkApplicationsAsync(IDriverFinalPassBackend inventoryBackend,
-        List<UpdateSequenceStepResult> results, IProgress<UpdateSequenceProgress>? progress, int total, CancellationToken token)
-    {
-        var step = new UpdateSequenceStep(WingetBulkId, "Passe d'ensemble des applications", UpdateComponent.WingetFinal);
-        var index = results.Count;
-        Report("Inventaire des applications…");
-        var inventory = await ReadInventoryAsync().ConfigureAwait(false);
-        if (!CanRunBulk(inventory)) return null;
-
-        Report("Première passe des applications…");
-        try
-        {
-            results.Add(await backend.ExecuteAsync(step, token).ConfigureAwait(false));
-            inventory = await ReadInventoryAsync().ConfigureAwait(false);
-            if (CanRunBulk(inventory) && inventory!.Items.Count > 0)
-            {
-                Report("Seconde passe des applications…");
-                var second = await backend.ExecuteAsync(step, token).ConfigureAwait(false);
-                var first = results[index];
-                results[index] = second with
-                {
-                    Message = string.Join("\n", new[] { first.Message, second.Message }),
-                    RebootRequired = first.RebootRequired || second.RebootRequired
-                };
-            }
-            Report("Relecture des applications…");
-            inventory = await ReadInventoryAsync().ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch
-        {
-            var failure = new UpdateSequenceStepResult(step, false, false, "Passe d'ensemble des applications impossible.");
-            if (results.Count == index) results.Add(failure);
-            else results[index] = results[index] with { Succeeded = false, Message = results[index].Message + "\n" + failure.Message };
-            inventory = null;
-        }
-        if (results.Count > index)
-        {
-            if (token.IsCancellationRequested)
-                results[index] = results[index] with { Message = results[index].Message + " Étape terminée après annulation." };
-            Report(results[index].Message);
-        }
-        return inventory is { IsComplete: true } && !token.IsCancellationRequested
-            ? inventory.Items.Select(app => app.Id).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
-
-        static bool CanRunBulk(DriverFinalPassInventory? inventory) =>
-            inventory is { IsComplete: true } && !inventory.Items.Any(app =>
-                DriverOfficialPackageCatalog.IsFirmware(app) || DriverOfficialPackageCatalog.IsDriverPackage(app));
-
-        async Task<DriverFinalPassInventory?> ReadInventoryAsync()
-        {
-            if (token.IsCancellationRequested) return null;
-            try { return await inventoryBackend.ReadFinalApplicationsAsync(token).ConfigureAwait(false); }
-            catch { return null; }
-        }
-
-        void Report(string status) =>
-            progress?.Report(new(index + 1, total, step.Title, status) { StepId = step.Id, Component = step.Component });
     }
 
     public static bool IsSingleTarget(UpdateSequenceStep step)

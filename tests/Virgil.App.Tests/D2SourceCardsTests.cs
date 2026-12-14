@@ -56,17 +56,16 @@ public sealed class D2SourceCardsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task Official_package_is_the_only_installable_offer_and_restore_failure_blocks_it(bool blocked) => ThemeContrastTests.OnSta(async () =>
+    public Task Unverified_driver_package_is_never_installable_even_with_restore(bool blocked) => ThemeContrastTests.OnSta(async () =>
     {
         var f = new Fixture(); f.Backend.BlockRestore = blocked;
         var preview = f.Vm.RunAllCommand.ExecuteAsync(null); f.Vm.SkipDecisionCommand.Execute(null); await preview;
         var card = Card(f.Vm, "Driver:WinGet:AMD.AMDSoftwareCloudEdition");
-        Assert.True(Read<bool>(card, "CanUpdate"));
+        Assert.False(Read<bool>(card, "CanUpdate"));
         Assert.Equal("AMD Software: Cloud Edition", Read<string>(card, "Title"));
-        var pending = Command(f.Vm).ExecuteAsync(Read<UpdateSequenceStep>(card, "Step"));
-        f.Vm.ExecuteDecisionCommand.Execute(null); await pending;
-        Assert.Equal(blocked ? Array.Empty<string>() : new[] { "WinGet:AMD.AMDSoftwareCloudEdition" }, f.Backend.Installed);
-        Assert.Equal(blocked ? "bloquée" : "mis à jour", Read<string>(card, "Status"));
+        await Command(f.Vm).ExecuteAsync(Read<UpdateSequenceStep>(card, "Step")).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(f.Backend.Installed);
+        Assert.Equal(DriverCardSummary.Unsupported, Read<string>(card, "Status"));
     });
 
     [Fact]
@@ -89,7 +88,7 @@ public sealed class D2SourceCardsTests
             Assert.Equal(UpdateComponent.Winget, step.Component);
             Assert.Contains(step.Id, new[] { "a", "b" }); calls.Add(step.Id);
             if (step.Id == "a") scan.Remaining.Remove("a");
-            return new(step, step.Id == "a", false, step.Id == "a" ? "Installation réussie." : "Installation impossible.");
+            return new(step, step.Id == "a", false, step.Id == "a" ? "Installation réussie." : "Installation impossible.") { VerifiedStatus = step.Id == "a" ? "mis à jour" : null };
         };
         await f.Vm.ScanUpdatesCommand.ExecuteAsync(null);
         var preview = f.Vm.RunAllCommand.ExecuteAsync(null); f.Vm.SkipDecisionCommand.Execute(null); await preview;
@@ -256,13 +255,82 @@ public sealed class D2SourceCardsTests
             UpdateSequenceStep[] selection = [new("winget-final", "Applications", UpdateComponent.WingetFinal)];
             var result = await service.ExecuteAsync(selection, confirmation.Authority.Issue(service.CreatePreview(selection),
                 new(Virgil.Contracts.Actions.ConfirmationLevel.Reinforced, null)), null, default);
-            Assert.Equal(expected, Assert.Single(result.Steps, c => c.Step.Application?.Id == "Firmware.Package").Message);
+            Assert.DoesNotContain(result.Steps, c => c.Step.Application?.Id == "Firmware.Package");
+            Assert.Empty(backend.Events);
+            Assert.Equal(expected, Assert.Single(service.SingleItems, c => c.Step.Id == "BIOS").Message);
         }
         else
         {
             var cards = await service.ReadSingleItemsAsync(default);
             Assert.Equal(expected, Assert.Single(cards, c => c.Step.Id.StartsWith("WU:", StringComparison.Ordinal)).Message);
         }
+    }
+
+    [Theory, Trait("Category", "Safety")]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Epic_bulk_preview_requires_launcher_and_package(bool launcher, bool package)
+    {
+        var f = new ReviewFixture();
+        var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
+        Assert.False(f.Vm.SequenceChoices.Single(c => c.Step.Id == "Epic Games").IsSelected);
+        Assert.DoesNotContain("EpicGamesLauncher.exe", f.Vm.ValidationCommand);
+        foreach (var choice in f.Vm.SequenceChoices)
+            choice.IsSelected = choice.Step.Id is "Epic Games" or "Epic.Package";
+        const string effect = "Fermeture douce : Epic Games (EpicGamesLauncher.exe)";
+        Assert.Contains(effect, f.Vm.ValidationCommand);
+        f.Vm.SequenceChoices.Single(c => c.Step.Id == "Epic Games").IsSelected = launcher;
+        f.Vm.SequenceChoices.Single(c => c.Step.Id == "Epic.Package").IsSelected = package;
+        Assert.Equal(launcher && package, f.Vm.ValidationCommand.Contains(effect));
+        Assert.Empty(f.Backend.Events);
+        f.Vm.ExecuteDecisionCommand.Execute(null);
+        await pending;
+        Assert.Equal(launcher && package ? new[] { "close:EpicGamesLauncher.exe", "command:Epic.Package" } : [],
+            f.Backend.Events);
+    }
+
+    [Fact, Trait("Category", "Safety")]
+    public async Task Epic_cannot_be_added_to_the_displayed_plan_without_refreshing_consent()
+    {
+        var f = new ReviewFixture();
+        var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
+        foreach (var choice in f.Vm.SequenceChoices)
+            choice.IsSelected = choice.Step.Id == "Epic.Package";
+        Assert.DoesNotContain("EpicGamesLauncher.exe", f.Vm.ValidationCommand);
+        // Simuler le remplacement d'une ligne sans notification de changement de l'aperçu.
+        var launcher = f.Vm.SequenceChoices.Single(c => c.Step.Id == "Epic Games");
+        f.Vm.SequenceChoices[f.Vm.SequenceChoices.IndexOf(launcher)] =
+            new UpdateSequenceChoiceViewModel(launcher.Step, () => { }) { IsSelected = true };
+        f.Vm.ExecuteDecisionCommand.Execute(null);
+        await pending;
+        Assert.Empty(f.Backend.Events);
+    }
+
+    [Theory, Trait("Category", "Safety")]
+    [InlineData("Launcher:Epic Games", false, false)]
+    [InlineData("Winget:Epic.Package", false, false)]
+    [InlineData("Launcher:Epic Games", true, false)]
+    [InlineData("Winget:Epic.Package", true, false)]
+    [InlineData("Launcher:Epic Games", true, true)]
+    [InlineData("Winget:Epic.Package", true, true)]
+    public async Task Epic_single_requires_disclosed_closure_consent_and_no_game(string key, bool confirm, bool game)
+    {
+        var f = new ReviewFixture();
+        f.Backend.Game = game;
+        var scan = f.Vm.RunAllCommand.ExecuteAsync(null);
+        f.Vm.SkipDecisionCommand.Execute(null);
+        await scan;
+        var pending = Command(f.Vm).ExecuteAsync(Read<UpdateSequenceStep>(Card(f.Vm, key), "Step"));
+        Assert.True(f.Vm.IsValidationOpen);
+        Assert.Contains("EpicGamesLauncher.exe", f.Vm.ValidationCommand);
+        Assert.Contains("Epic.Package", f.Vm.ValidationCommand);
+        Assert.Empty(f.Backend.Events);
+        if (confirm) f.Vm.ExecuteDecisionCommand.Execute(null);
+        else f.Vm.SkipDecisionCommand.Execute(null);
+        await pending;
+        Assert.Equal(confirm && !game ? new[] { "close:EpicGamesLauncher.exe", "command:Epic.Package" } : [],
+            f.Backend.Events);
     }
 
     [Theory]
@@ -283,13 +351,15 @@ public sealed class D2SourceCardsTests
         Assert.Equal("Mettre à jour", Read<string>(card, "ButtonText"));
         var pending = Command(f.Vm).ExecuteAsync(Read<UpdateSequenceStep>(card, "Step"));
         Assert.Equal("Mettre à jour Epic Games", f.Vm.ValidationTitle);
+        Assert.Contains("EpicGamesLauncher.exe", f.Vm.ValidationCommand);
+        Assert.Empty(f.Backend.Events);
         f.Vm.ExecuteDecisionCommand.Execute(null); await pending;
         Assert.Equal(game ? Array.Empty<string>() : new[] { "close:EpicGamesLauncher.exe", "command:Epic.Package" }, f.Backend.Events);
         Assert.Equal(game ? 1 : 2, f.Scan.Calls);
         Assert.Equal(game ? "non lancée" : remaining ? "reste à installer" : "mis à jour", Read<string>(card, "Status"));
         Assert.Equal(game ? "Non lancée : un jeu tourne ou la fermeture du lanceur n'est pas vérifiée."
             : remaining ? nativeCard ? "Cet élément reste proposé au contrôle final." : "Étape exécutée ; contrôle final : cette application reste à installer."
-            : nativeCard ? "Cet élément n'est plus proposé au contrôle final." : "Cette application n'est plus proposée au contrôle final.", Read<string>(card, "Detail"));
+            : "Version vérifiée : 1.0 → 2.0.", Read<string>(card, "Detail"));
         var other = Card(f.Vm, nativeCard ? "Winget:Epic.Package" : "Launcher:Epic Games");
         Assert.Equal(game || remaining ? "reste à installer" : "mis à jour", Read<string>(other, "Status"));
         Assert.Equal(game && !nativeCard ? "Applications : non lancée — 1 non lancée" : game || remaining ? "Applications : reste à installer — 1 reste à installer" : "Applications : mis à jour — 1 mis à jour",
@@ -313,9 +383,9 @@ public sealed class D2SourceCardsTests
         var pending = Command(f.Vm).ExecuteAsync(Read<UpdateSequenceStep>(card, "Step"));
         if (session) f.Vm.ExecuteDecisionCommand.Execute(null);
         await pending;
-        Assert.Equal(session ? new[] { "close:steam.exe", "-silent" } : [], f.Backend.Events);
-        Assert.Equal(session ? "à jour selon Steam" : "non pris en charge automatiquement", Read<string>(card, "Status"));
-        Assert.Equal(session ? "Steam ouvert en silencieux ; jeux contrôlés en lecture seule."
+        Assert.Empty(f.Backend.Events);
+        Assert.Equal(session ? "en erreur" : "non pris en charge automatiquement", Read<string>(card, "Status"));
+        Assert.Equal(session ? "Steam : aucun jeu vérifiable, jeu actif ou inventaire incomplet. Continuez dans Steam."
             : LauncherCardSummary.NoSession, Read<string>(card, "Detail"));
         if (session) await Capture(f.Vm, "11-steam-controle-final");
     });
@@ -385,13 +455,19 @@ public sealed class D2SourceCardsTests
         {
             Assert.Equal(UpdateComponent.Winget, step.Component); Assert.Equal(Package.Id, step.Id);
             Assert.Contains("EpicGamesLauncher.exe", _closed); Events.Add("command:" + step.Id); Updated = true;
-            return Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Installation réussie."));
+            return Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Version vérifiée : 1.0 → 2.0.")
+                { VerifiedStatus = "mis à jour" });
         }
         public Task<LauncherSnapshot> ReadAsync(string name, CancellationToken token) => Task.FromResult(new LauncherSnapshot(true,
             _closed.Contains(LauncherCatalog.Executables[name]) ? [] : Game
                 ? [new(1, 0, "C:/Launcher/" + LauncherCatalog.Executables[name]), new(2, 1, "C:/Games/game.exe")]
                 : [new(1, 0, "C:/Launcher/" + LauncherCatalog.Executables[name])], ["C:/Games"]));
-        public Task CloseAsync(string executable, bool force, CancellationToken token) { _closed.Add(executable); Events.Add("close:" + executable); return Task.CompletedTask; }
+        public Task CloseAsync(string executable, bool force, CancellationToken token)
+        {
+            Events.Add((force ? "force:" : "close:") + executable);
+            _closed.Add(executable);
+            return Task.CompletedTask;
+        }
         public Task<SteamSession> ReadSessionAsync(CancellationToken token) => Task.FromResult(new SteamSession(Session, "C:/Launcher/steam.exe"));
         public Task<IReadOnlyList<SteamGameState>> ReadGamesAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<SteamGameState>>([]);
         public Task<SteamExecutableCheck> CheckExecutableAsync(string? path, CancellationToken token) => Task.FromResult(new SteamExecutableCheck(true, ""));

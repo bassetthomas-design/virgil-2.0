@@ -15,14 +15,14 @@ public sealed class LotHSequenceTests
         f.Backend.Handler = (step, _) =>
         {
             scan.Remaining.Remove(step.Id);
-            return Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Installation réussie pour a."));
+            return Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Installation réussie pour a.") { VerifiedStatus = "mis à jour" });
         };
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Winget;
         f.Vm.ExecuteDecisionCommand.Execute(null); await pending;
         var card = Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Winget:a");
         Assert.Equal("mis à jour", card.Status);
-        Assert.Equal("Installation réussie pour cette application.\nContrôle final : cette application n'est plus proposée.", card.Detail);
+        Assert.Equal("Installation réussie pour cette application.", card.Detail);
     });
     [Fact]
     public Task Single_source_counts_both_checked_launchers() => ThemeContrastTests.OnSta(async () =>

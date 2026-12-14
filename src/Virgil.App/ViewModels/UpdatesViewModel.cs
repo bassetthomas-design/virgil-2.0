@@ -187,7 +187,6 @@ public partial class UpdatesViewModel : ObservableObject
             _lastScanReport = report;
             _lastItems.Clear();
             _lastItems.AddRange(report.Items);
-            await PersistReportAsync(ReportMapper.FromUpdateScan(report));
 
             var knownDrivers = DriverSourceCards.ToArray();
             RenderScanReport(report);
@@ -219,9 +218,17 @@ public partial class UpdatesViewModel : ObservableObject
                 ApplyScannedSteamCards(steamCards);
             }
             UpdateCommandState();
+            var saved = ReportMapper.FromUpdateScan(report);
             var warning = report.Errors.Count > 0
                 || storeCards.Any(card => card.VerifiedStatus == StoreUpdateService.PartialStatus)
-                || steamCards.Any(card => card.VerifiedStatus == "indisponible");
+                || steamCards.Any(card => !card.Succeeded);
+            if (warning) _operationFinalState = OperationFinalState.NeedsReview;
+            await PersistReportAsync(saved with
+            {
+                SimpleView = saved.SimpleView + string.Concat(storeCards.Concat(steamCards).Select(c =>
+                    $"\n{c.Step.Title} : {c.VerifiedStatus} — {c.Message}")),
+                Severity = warning ? ReportSeverity.Warning : saved.Severity
+            });
             RequestVirgilState(warning ? VirgilCoreState.Warning : VirgilCoreState.Success, "PRÊT");
             AnnounceScan(report);
         }
@@ -710,8 +717,8 @@ public partial class UpdatesViewModel : ObservableObject
             return;
         }
 
-        VirgilMessageRequested?.Invoke(report.Items.Count == 0
-            ? "Scan terminé.\nAucune mise à jour applicative détectée."
+        VirgilMessageRequested?.Invoke(report.Errors.Count > 0 ? "Analyse incomplète : " + report.Errors[0] : report.Items.Count == 0
+            ? "Scan terminé.\nAucune offre WinGet détectée. Vérifiez les autres sources."
             : $"Scan terminé.\n{report.Items.Count} mises à jour à vérifier.");
     }
 

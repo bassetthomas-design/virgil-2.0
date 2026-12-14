@@ -31,15 +31,36 @@ public sealed class D1bisAPanelTests
         var vm = new UpdatesViewModel(new Scan(), new WingetUpdateExecutionService(new WingetAvailabilityService(runner), runner, confirmation.Authority),
             new WindowsUpdateStatusService(new EmptyPendingRebootProbe()), runner, history, confirmation, service);
         client.AfterA = scenario == "cancelled" ? vm.CancelActiveOperation : null;
-        var pending = vm.RunAllCommand.ExecuteAsync(null);
-        foreach (var choice in vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Store;
-        vm.ExecuteDecisionCommand.Execute(null);
-        await pending;
-        Assert.Equal(1, confirmation.Calls);
-        var source = Assert.Single(vm.Operation.FinalSummary.Split('\n'), line => line.StartsWith("Microsoft Store :", StringComparison.Ordinal));
+        var view = new Virgil.App.Views.UpdatesView(vm);
+        await Dispatcher.Yield(DispatcherPriority.DataBind);
+        var run = Assert.IsType<Button>(view.FindName("RunSelectedButton"));
+        var confirm = Assert.IsType<Button>(view.FindName("ExecuteUpdateButton"));
+        Assert.Same(vm.RunAllCommand, run.Command);
+        Assert.Same(vm.ExecuteDecisionCommand, confirm.Command);
+        Assert.True(run.IsEnabled);
+        var pending = Assert.IsAssignableFrom<CommunityToolkit.Mvvm.Input.IAsyncRelayCommand>(run.Command).ExecuteAsync(null);
+        foreach (var choice in vm.SequenceChoices) choice.IsSelected = choice.CanSelect && choice.Step.Component == UpdateComponent.Store;
         if (scenario == "unsupported")
         {
-            Assert.Contains("non pris en charge automatiquement", source);
+            var info = Assert.Single(vm.SequenceChoices, c => c.Step.Component == UpdateComponent.Store);
+            Assert.False(info.CanSelect);
+            Assert.Contains("droits", info.Step.Title);
+            var messages = new List<string>();
+            view.VirgilMessageRequested += messages.Add;
+            confirm.Command.Execute(null);
+            Assert.Contains("Sélectionnez au moins un composant.", messages);
+            Assert.True(vm.IsValidationOpen);
+            Assert.Equal(0, confirmation.Calls);
+            Assert.Empty(client.Started);
+            Assert.Single(vm.SequenceChoices, c => c.Step.Component == UpdateComponent.WingetFinal).IsSelected = true;
+        }
+        confirm.Command.Execute(null);
+        await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, confirmation.Calls);
+        var source = scenario == "unsupported" ? vm.Operation.FinalSummary : Assert.Single(vm.Operation.FinalSummary.Split('\n'), line => line.StartsWith("Microsoft Store :", StringComparison.Ordinal));
+        if (scenario == "unsupported")
+        {
+            Assert.Contains("information", source);
             Assert.Contains("droits", source);
             Assert.Empty(client.Started);
         }

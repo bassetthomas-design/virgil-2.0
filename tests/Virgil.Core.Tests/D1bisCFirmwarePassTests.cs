@@ -14,7 +14,7 @@ public sealed class D1bisCFirmwarePassTests
     private const string FirmwareName = "NVIDIA UEFI Firmware Updater (40xx series)";
 
     [Fact, Trait("Category", "Safety")]
-    public async Task A_readable_complete_software_table_keeps_the_existing_grouped_command()
+    public async Task A_readable_table_does_not_authorize_grouped_installation()
     {
         var runner = new Runner { IncludeFirmware = false };
         var availability = new WingetAvailabilityService(runner, ["winget.exe"]);
@@ -27,13 +27,12 @@ public sealed class D1bisCFirmwarePassTests
         UpdateSequenceStep[] selection = [new("winget-final", "Passe finale : applications disponibles", UpdateComponent.WingetFinal)];
         var result = await service.ExecuteAsync(selection, authority.Issue(service.CreatePreview(selection), new(ConfirmationLevel.Reinforced, null)), null, default);
         Assert.True(Assert.Single(result.Steps, r => r.Step.Component == UpdateComponent.WingetFinal).Succeeded);
-        Assert.Equal(WindowsUpdateSequenceBackend.BuildFinalArguments(WingetAvailabilityService.GetCapabilities("1.8.0")),
-            Assert.Single(runner.Requests, r => r.Arguments.Contains("--all")).Arguments);
+        Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains("--all"));
         Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains("--id"));
     }
 
     [Fact, Trait("Category", "Safety")]
-    public async Task Firmware_and_software_in_the_same_final_pass_update_only_the_software()
+    public async Task Final_check_installs_neither_unselected_software_nor_firmware()
     {
         var runner = new Runner();
         var authority = new ConfirmationService(TimeProvider.System);
@@ -46,18 +45,9 @@ public sealed class D1bisCFirmwarePassTests
         var result = await service.ExecuteAsync(selection, plan, null, default);
         Assert.False(result.WasRefused);
         Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains("--all"));
-        var installation = Assert.Single(runner.Requests, r => r.Arguments.Contains("--id"));
-        var expected = WingetUpdateExecutionService.BuildUpgradeArguments("VideoLAN.VLC", WingetAvailabilityService.GetCapabilities("1.8.0"), "winget")
-            .Concat(new[] { "--version", "3.0.21" });
-        Assert.Equal(expected, installation.Arguments);
-        Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains(FirmwareId));
-        Assert.Contains(result.Steps, r => r.Step.Application?.Id == "VideoLAN.VLC" && r.Succeeded);
-        var firmware = Assert.Single(result.Steps, r => r.Step.Title == FirmwareName);
-        Assert.True(firmware.Step.IsInformational);
-        Assert.Equal("non pris en charge automatiquement", firmware.VerifiedStatus);
-        Assert.Contains("Virgil n'installe jamais le BIOS", firmware.Message);
-        Assert.Contains("firmware", firmware.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.False(firmware.Succeeded);
+        Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains("--id"));
+        Assert.DoesNotContain(result.Steps, r => r.Step.Application != null);
+        Assert.True(DriverOfficialPackageCatalog.IsFirmware(new() { Id = FirmwareId, Name = FirmwareName }));
     }
 
     [Theory, Trait("Category", "Safety")]
@@ -86,7 +76,7 @@ public sealed class D1bisCFirmwarePassTests
         UpdateSequenceStep[] selection = [new("winget-final", "Passe finale : applications disponibles", UpdateComponent.WingetFinal)];
         var result = await service.ExecuteAsync(selection, authority.Issue(service.CreatePreview(selection), new(ConfirmationLevel.Reinforced, null)), null, default);
         Assert.DoesNotContain(runner.Requests, r => r.Arguments.Contains("--all") || r.Arguments.Contains("--id"));
-        Assert.Contains(result.Steps, r => r.Step.Id == "winget-final" && !r.Succeeded);
+        Assert.DoesNotContain(result.Steps, r => r.VerifiedStatus is "mis à jour" or "à jour");
     }
 
     private sealed class Runner : IProcessRunner
@@ -99,6 +89,7 @@ public sealed class D1bisCFirmwarePassTests
             Requests.Add(request);
             if (request.Arguments.Contains("--version") && request.Arguments.Count == 1)
                 return Task.FromResult(new ProcessRunResult(0, "v1.8.0", ""));
+            if (request.Arguments.Last().Contains("Win32_Process")) return Task.FromResult(new ProcessRunResult(0, "\"ok\"", ""));
             if (request.FileName == "powershell.exe") return Task.FromResult(new ProcessRunResult(0, "VIRGIL_MODULE_MISSING", ""));
             if (request.Arguments.FirstOrDefault() == "upgrade" && !request.Arguments.Contains("--all") && !request.Arguments.Contains("--id"))
             {

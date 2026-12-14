@@ -31,16 +31,16 @@ public sealed class D1bisCSequenceTests
         Assert.False(result.WasRefused);
         Assert.Equal("mis à jour", Card(result, "WU:first").VerifiedStatus);
         Assert.Equal("reste à installer", Card(result, "WU:second").VerifiedStatus);
-        Assert.Equal("mis à jour", Card(result, "WinGet:" + AmdId).VerifiedStatus);
+        Assert.Equal(Unsupported, Card(result, "WinGet:" + AmdId).VerifiedStatus);
         Assert.Equal(Unsupported, Card(result, "drivers-unoffered").VerifiedStatus);
-        Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Card(result, "drivers-unoffered").Step.Title);
+        Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", Card(result, "drivers-unoffered").Step.Title);
         var bios = Card(result, "BIOS");
         Assert.Equal(Unsupported, bios.VerifiedStatus);
         Assert.Contains("1.2.3", bios.Step.Title + bios.Message);
         Assert.Contains("Virgil n'installe jamais le BIOS", bios.Message);
         Assert.Equal(1, backend.InventoryReads);
         Assert.Equal(1, backend.BiosReads);
-        Assert.Equal(new[] { AmdId }, backend.InstalledPackages);
+        Assert.Empty(backend.InstalledPackages);
         var source = Assert.Single(result.Verifications, c => c.Component == UpdateComponent.Driver);
         Assert.False(source.IsCurrent);
         Assert.Equal("reste à installer", source.Status);
@@ -136,16 +136,16 @@ public sealed class D1bisCSequenceTests
         Assert.True(bios.IsInformational);
         var provider = Assert.Single(steps, s => s.Id == "drivers-unoffered");
         Assert.True(provider.IsInformational);
-        Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", provider.Title);
+        Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", provider.Title);
         Assert.Equal("BIOS : information seulement, jamais installé par Virgil — 1.2.3", bios.Title);
         var preview = service.CreatePreview(steps);
         Assert.Contains(preview.Effects, e => e.Contains("Windows Update : pilotes", StringComparison.Ordinal));
         Assert.Contains(preview.Effects, e => e.Contains(AmdName, StringComparison.Ordinal));
         Assert.Contains(preview.Effects, e => e.Contains("BIOS : information seulement, jamais installé par Virgil", StringComparison.Ordinal));
-        Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(preview.Effects, e => e.StartsWith("1 pilote sans mise à jour proposée", StringComparison.Ordinal)));
-        Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(preview.Targets, e => e.StartsWith("1 pilote sans mise à jour proposée", StringComparison.Ordinal)));
-        Assert.Equal("Windows Update : pilotes (jusqu'à 3 passes)", Assert.Single(preview.Effects, e => e.StartsWith("Windows Update : pilotes", StringComparison.Ordinal)));
-        Assert.Equal(AmdName, Assert.Single(preview.Effects, e => e.StartsWith(AmdName, StringComparison.Ordinal)));
+        Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", Assert.Single(preview.Effects, e => e.StartsWith("Fournisseurs détectés :", StringComparison.Ordinal)));
+        Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", Assert.Single(preview.Targets, e => e.StartsWith("Fournisseurs détectés :", StringComparison.Ordinal)));
+        Assert.Equal("Windows Update : pilotes (aperçu)", Assert.Single(preview.Effects, e => e.StartsWith("Windows Update : pilotes", StringComparison.Ordinal)));
+        Assert.Equal(AmdName + " — " + Unsupported, Assert.Single(preview.Effects, e => e.StartsWith(AmdName, StringComparison.Ordinal)));
         Assert.Equal(bios.Title, Assert.Single(preview.Effects, e => e.StartsWith("BIOS :", StringComparison.Ordinal)));
         Assert.DoesNotContain(preview.Effects.Concat(preview.Targets), e => e.Contains(Unsupported + " — " + Unsupported, StringComparison.Ordinal));
         Assert.DoesNotContain(preview.Effects, e => e.Contains("WinGet", StringComparison.OrdinalIgnoreCase));
@@ -155,7 +155,7 @@ public sealed class D1bisCSequenceTests
         Assert.DoesNotContain(backend.Executed, s => s.Application?.Id == FirmwareId);
         Assert.DoesNotContain(backend.InstalledPackages, id => id == FirmwareId);
         Assert.Equal(1, backend.PackageScans);
-        Assert.Equal(new[] { AmdId }, backend.InstalledPackages);
+        Assert.Empty(backend.InstalledPackages);
     }
 
     [Fact, Trait("Category", "Safety")]
@@ -182,7 +182,7 @@ public sealed class D1bisCSequenceTests
     }
 
     [Fact, Trait("Category", "Safety")]
-    public async Task Restore_failure_blocks_official_package_as_well_as_windows_update()
+    public async Task Restore_failure_blocks_windows_update_and_unverified_package_stays_informational()
     {
         var backend = new Backend { RestoreFails = true };
         var authority = new ConfirmationService(TimeProvider.System);
@@ -191,7 +191,8 @@ public sealed class D1bisCSequenceTests
         var result = await Run(service, authority, selected);
         Assert.Empty(backend.InstalledPackages);
         Assert.DoesNotContain(backend.Executed, s => s.Component == UpdateComponent.Driver);
-        Assert.Contains(result.Steps, r => r.Step.Id == "WinGet:" + AmdId && UpdateSequenceService.IsSafetyBlocked(r));
+        Assert.Contains(result.Steps, r => r.Step.Id == "drivers" && UpdateSequenceService.IsSafetyBlocked(r));
+        Assert.Contains(result.Steps, r => r.Step.Id == "WinGet:" + AmdId && r.Step.IsInformational && !r.Succeeded);
     }
 
     [Fact, Trait("Category", "Safety")]

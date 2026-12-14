@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Virgil.Infrastructure.Windows;
 
-// Même lecture que la voie logicielle, avec contrôle de toutes les lignes avant --all.
+// Même lecture que la voie logicielle, avec contrôle de toutes les lignes sans installation.
 public sealed class DriverFinalPassWindowsReader(IProcessRunner runner, WingetAvailabilityService availability)
 {
     public async Task<DriverFinalPassInventory> ReadAsync(CancellationToken token)
@@ -16,8 +16,10 @@ public sealed class DriverFinalPassWindowsReader(IProcessRunner runner, WingetAv
         var args = WingetUpdateScanService.BuildScanArguments(capabilities);
         var result = await runner.RunAsync(new(source.ExecutablePath, args, TimeSpan.FromSeconds(120)), token).ConfigureAwait(false);
         if (result.Cancelled) throw new OperationCanceledException(token);
-        if (result.ExitCode != 0 || result.TimedOut || result.LaunchError is not null)
+        if (WingetEvidence.Problem(result) != null)
             return new(false, [], "Lecture des logiciels incomplète. Aucune installation groupée lancée.");
+        if (WingetEvidence.ExplicitEmpty(result.StandardOutput))
+            return new(true, [], "Aucune offre WinGet détectée.");
         var parsed = WingetUpgradeParser.Parse(result.StandardOutput).Items;
         bool Valid(UpdateItem item) => !item.IsIdTruncated && WindowsUpdateSequenceBackend.IsSafePackageId(item.Id)
             && WindowsUpdateSequenceBackend.IsSafeVersion(item.AvailableVersion);

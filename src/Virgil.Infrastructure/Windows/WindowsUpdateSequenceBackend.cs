@@ -35,47 +35,52 @@ public sealed class WindowsUpdateSequenceBackend(
     private bool _prepared;
     private bool _sourceUpdated;
     private string _restoreSessionId = string.Empty;
+    private readonly UpdateProbes _probes = new(runner);
+    public Task<string?> BlockReasonAsync(CancellationToken token) => _probes.BlockReasonAsync(token);
+
+    public async Task<IReadOnlyList<UpdateSequenceStep>?> WindowsPlanAsync(CancellationToken token)
+    {
+        var catalog = await _probes.CatalogAsync(token).ConfigureAwait(false);
+        var steps = new List<UpdateSequenceStep>();
+        void Info(string id, string title) => steps.Add(new(id, title, UpdateComponent.Windows) { InformationOnly = true });
+        if (catalog is null) Info("wu-unavailable", "Windows Update : vérification indisponible. Aucune installation Windows.");
+        else
+        {
+            if (catalog.Reboot) Info("wu-reboot", "Windows Update : redémarrage requis.");
+            if (!catalog.Microsoft) Info("mu-missing", "Microsoft Update non inscrit : nouvelle analyse après inscription.");
+            if (catalog.Offers.Length == 0) Info("wu-empty", catalog.Service + " : aucune offre détectée (vérifié).");
+            steps.AddRange(catalog.Offers.OrderBy(o => o.Feature).Select(o => o.Step(catalog.Service)));
+        }
+        var defender = await _probes.DefenderAsync(token).ConfigureAwait(false);
+        Info("defender-versions", defender == null ? "Defender : versions indisponibles." :
+            $"Defender : signatures {defender.Signature}, moteur {defender.Engine}, plateforme {defender.Platform} (Windows Update).");
+        return steps;
+    }
+
     public async Task<UpdateSourceVerification> VerifyAsync(UpdateComponent component, CancellationToken token)
     {
         if (component == UpdateComponent.Store)
             return new(component, "à vérifier", "à terminer dans le Microsoft Store");
-        // Scripts fermés, en lecture seule, sans élévation ni commande d'installation.
-        var query = component switch
+        if (component == UpdateComponent.Defender)
         {
-            UpdateComponent.Defender => "$s=Get-MpComputerStatus -ErrorAction Stop; if ($null -eq $s.AntivirusSignatureLastUpdated -or $null -eq $s.AntivirusSignatureAge) { throw 'État absent' }; if ($s.AntivirusEnabled -and -not $s.DefenderSignaturesOutOfDate -and $s.AntivirusSignatureAge -eq 0) { 'VIRGIL_CURRENT' } else { 'VIRGIL_REMAINING' }",
-            UpdateComponent.MicrosoftUpdate => "$m=New-Object -ComObject Microsoft.Update.ServiceManager; if (@($m.Services | Where-Object { $_.ServiceID -eq '7971f918-a847-4430-9279-4a52d1efe18d' }).Count -gt 0) { 'VIRGIL_CURRENT' } else { 'VIRGIL_REMAINING' }",
-            UpdateComponent.Windows or UpdateComponent.WindowsFeatureUpgrade => "$s=New-Object -ComObject Microsoft.Update.Session; $q=$s.CreateUpdateSearcher(); $m=New-Object -ComObject Microsoft.Update.ServiceManager; if (@($m.Services | Where-Object { $_.ServiceID -eq '7971f918-a847-4430-9279-4a52d1efe18d' }).Count -gt 0) { $q.ServerSelection=3; $q.ServiceID='7971f918-a847-4430-9279-4a52d1efe18d' }; $r=$q.Search(\"IsInstalled=0 and IsHidden=0 and Type='Software'\"); if ($r.ResultCode -ne 2) { throw 'VIRGIL_WUA_001' }; if ($r.Updates.Count -eq 0) { 'VIRGIL_CURRENT' } else { 'VIRGIL_REMAINING' }",
-            UpdateComponent.Driver => "$s=New-Object -ComObject Microsoft.Update.Session; $q=$s.CreateUpdateSearcher(); $m=New-Object -ComObject Microsoft.Update.ServiceManager; if (@($m.Services | Where-Object { $_.ServiceID -eq '7971f918-a847-4430-9279-4a52d1efe18d' }).Count -gt 0) { $q.ServerSelection=3; $q.ServiceID='7971f918-a847-4430-9279-4a52d1efe18d' }; $r=$q.Search(\"IsInstalled=0 and IsHidden=0 and Type='Driver'\"); if ($r.ResultCode -ne 2) { throw 'VIRGIL_WUA_001' }; if ($r.Updates.Count -eq 0) { 'VIRGIL_CURRENT' } else { 'VIRGIL_REMAINING' }",
-            _ => null
-        };
-        if (query is null) return new(component, "indisponible", "Contrôle final non disponible.");
-        if (component == UpdateComponent.Driver)
-            query = query.Replace("if ($r.Updates.Count -eq 0) { 'VIRGIL_CURRENT' } else { 'VIRGIL_REMAINING' }",
-                "ConvertTo-Json -Compress -InputObject @($r.Updates | ForEach-Object { @{Identity=($_.Identity.UpdateID + ':' + $_.Identity.RevisionNumber);Title=$_.Title;Status='reste à installer';Message='Ce pilote reste proposé.'} })", StringComparison.Ordinal);
-        var result = await runner.RunAsync(new("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-            "$ErrorActionPreference='Stop'; " + query], TimeSpan.FromSeconds(40)), token).ConfigureAwait(false);
-        if (result.StandardError.Contains("VIRGIL_WUA_001", StringComparison.Ordinal)
-            || result.StandardOutput.Contains("VIRGIL_WUA_001", StringComparison.Ordinal))
-            return new(component, "indisponible", "Recherche finale incomplète ; état de la source non prouvé.");
-        if (result.ExitCode != 0 || result.TimedOut || result.Cancelled || result.LaunchError is not null)
-            return new(component, "indisponible", "Lecture de la source impossible ou délai dépassé.");
-        if (component == UpdateComponent.Driver && result.StandardOutput.TrimStart().StartsWith("[", StringComparison.Ordinal))
-        {
-            try
-            {
-                var items = JsonSerializer.Deserialize<DriverUpdateOutcome[]>(result.StandardOutput) ?? [];
-                _knownDriverUpdates = items.ToArray();
-                return new(component, items.Length > 0 ? "reste à installer" : "à jour", "Contrôle final des pilotes effectué.") { DriverItems = items };
-            }
-            catch (JsonException) { return new(component, "indisponible", "Contrôle final des pilotes illisible."); }
+            var state = await _probes.DefenderAsync(token).ConfigureAwait(false);
+            return new(component, state?.Current == true ? "à jour" : state == null ? "indisponible" : "à vérifier",
+                state?.Describe() ?? "État de Defender indisponible.");
         }
-        return result.StandardOutput.Trim() switch
-        {
-            "VIRGIL_CURRENT" => new(component, "à jour", "Contrôle final : aucun reste détecté pour cette source."),
-            "VIRGIL_REMAINING" => new(component, "reste à installer", "Contrôle final : reste détecté pour cette source."),
-            _ => new(component, "indisponible", "Contrôle final sans résultat exploitable.")
-        };
+        var catalog = await _probes.CatalogAsync(token).ConfigureAwait(false);
+        if (catalog == null) return new(component, "indisponible", "Recherche Windows Update incomplète ou indisponible.");
+        if (component == UpdateComponent.MicrosoftUpdate)
+            return new(component, catalog.Microsoft ? "à jour" : "à vérifier", catalog.Microsoft
+                ? "Inscription Microsoft Update vérifiée, pas la couverture de tous les produits." : "Windows Update seul.");
+        var items = catalog.Offers.Where(o => o.Step(catalog.Service).Component == component)
+            .Select(o => new DriverUpdateOutcome(o.Identity, o.Title, o.Firmware ? "non pris en charge automatiquement" : "reste à installer",
+                o.Step(catalog.Service).Title)).ToArray();
+        if (component == UpdateComponent.Driver) _knownDriverUpdates = items;
+        return new(component, catalog.Reboot ? "redémarrage nécessaire" : items.Length > 0 ? "reste à installer" : "à jour",
+            $"{catalog.Service} : {items.Length} offre(s) restante(s).")
+            { DriverItems = items, HasRemaining = items.Length > 0 };
     }
+
     public void BeginExecution(string restoreSessionId)
     {
         _restoreSessionId = restoreSessionId;
@@ -87,7 +92,9 @@ public sealed class WindowsUpdateSequenceBackend(
     public Task<IReadOnlyList<string>> DetectLaunchersAsync(CancellationToken cancellationToken) => Task.Run(async () =>
     {
         var inventory = await new Virgil.Core.Applications.ApplicationRegistryReader().ReadAsync(cancellationToken).ConfigureAwait(false);
-        return LauncherCatalog.Detect(inventory.Applications.Select(app => app.DisplayName));
+        var names = inventory.Applications.Select(app => app.DisplayName).ToList();
+        if (new SteamWindowsReadAccess().ReadExecutablePath() != null) names.Add("Steam");
+        return LauncherCatalog.Detect(names);
     }, cancellationToken);
 
     public static bool IsSafePackageId(string id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 256 &&
@@ -100,100 +107,35 @@ public sealed class WindowsUpdateSequenceBackend(
     {
         if (step.Component == UpdateComponent.Launcher)
             return new(step, false, false, "À faire dans le lanceur");
-        if (step.Component is UpdateComponent.Winget or UpdateComponent.WingetFinal)
+        if (step.Component == UpdateComponent.WingetFinal)
+            return new(step, true, false, "Contrôle final en lecture seule ; aucune installation supplémentaire.");
+        if (step.Component == UpdateComponent.Winget)
         {
             var app = step.Application;
-            if (step.Component == UpdateComponent.Winget && (app is null || string.IsNullOrWhiteSpace(app.Id) || app.IsIdTruncated || !IsSafePackageId(app.Id) || !IsSafeVersion(app.AvailableVersion)))
-                return new(step, false, false, "Identité ou version de l’application incomplète. Relancez l’analyse.");
+            if (app == null || app.Id != step.Id || !WingetEvidence.Supported(app) || !IsSafePackageId(app.Id)
+                || !IsSafeVersion(app.AvailableVersion) || app.Status != UpdateItemStatus.Available)
+                return new(step, false, false, "Cible WinGet non vérifiable ou non autorisée.") { SafetyBlocked = true };
             var detection = await (wingetAvailability ?? new WingetAvailabilityService(runner)).DetectAsync(cancellationToken).ConfigureAwait(false);
-            if (!detection.IsAvailable || string.IsNullOrWhiteSpace(detection.ExecutablePath)) return new(step, false, false, "Source des applications indisponible.");
-            cancellationToken.ThrowIfCancellationRequested();
-            var capabilities = WingetAvailabilityService.GetCapabilities(detection.Version);
-            var notes = new List<string>();
-            if (!_sourceUpdated || step.Component == UpdateComponent.WingetFinal && step.Id != UpdateSequenceService.WingetBulkId)
+            if (!detection.IsAvailable || string.IsNullOrWhiteSpace(detection.ExecutablePath))
+                return new(step, false, false, "Source des applications indisponible.");
+            if (!_sourceUpdated)
             {
                 var source = await runner.RunAsync(new(detection.ExecutablePath, ["source", "update"], TimeSpan.FromMinutes(2)), cancellationToken).ConfigureAwait(false);
-                notes.Add(source.ExitCode == 0 ? "Sources des applications actualisées." : "Actualisation des sources des applications impossible ; poursuite de la passe.");
+                if (WingetEvidence.Problem(source) is { } problem)
+                    return new(step, false, false, problem) { WasUnavailable = true };
                 _sourceUpdated = true;
             }
-            cancellationToken.ThrowIfCancellationRequested();
-            var args = step.Component == UpdateComponent.WingetFinal ? BuildFinalArguments(capabilities).ToList() : WingetUpdateExecutionService.BuildUpgradeArguments(app!.Id, capabilities, app.SourceName).ToList();
-            if (step.Component == UpdateComponent.Winget) args.AddRange(["--version", app!.AvailableVersion]);
-            if (step.Component == UpdateComponent.WingetFinal && !capabilities.SupportsIncludePinned) notes.Add("Version ancienne du gestionnaire d’applications : option --include-pinned retirée.");
-            var result = await runner.RunAsync(new(detection.ExecutablePath, args, TimeSpan.FromMinutes(20)), CancellationToken.None).ConfigureAwait(false);
-            var (message, alreadyCurrent) = WingetExitCodeMessages.Describe(result, app?.Id, app?.Name);
-            var completed = !result.TimedOut && !result.Cancelled && result.LaunchError is null;
-            var current = completed && step.Component == UpdateComponent.Winget && alreadyCurrent;
-            var success = completed && (result.ExitCode == 0 || current);
-            if (success && !current)
-            {
-                // La passe globale n’est associée à aucune application.
-                message = $"Application mise à jour{(app is null ? "" : $" : {app.Name}")}.";
-                if (step.Component == UpdateComponent.Winget && versionCheck is not null)
-                {
-                    var verification = await versionCheck.CheckAsync(detection.ExecutablePath, app!, capabilities, cancellationToken).ConfigureAwait(false);
-                    success = verification.Confirmed;
-                    if (!success) message = verification.FailureMessage(app!.AvailableVersion);
-                }
-            }
-            else if (!completed) message = "Exécution WinGet interrompue ou impossible.";
-            else if (alreadyCurrent && !current) message = $"Mise à jour non terminée (code WinGet {result.ExitCode}).";
-            var technicalDetails = result.ExitCode == unchecked((int)0x8A150014) && step.Component == UpdateComponent.Winget
-                ? await ReadWingetNotFoundDetailsAsync(detection.ExecutablePath, app!, capabilities, cancellationToken).ConfigureAwait(false)
-                : null;
-            return new(step, success, result.ExitCode == 3010, string.Join("\n", notes.Append(message)))
-            {
-                VerifiedStatus = current ? "à jour" : null,
-                TechnicalDetails = technicalDetails
-            };
+            var evidence = await WingetEvidence.RunAsync(runner, versionCheck ?? new(runner), detection.ExecutablePath, app,
+                WingetAvailabilityService.GetCapabilities(detection.Version), cancellationToken).ConfigureAwait(false);
+            return new(step, evidence.Success, evidence.Reboot, evidence.Message)
+                { VerifiedStatus = evidence.Status, TechnicalDetails = evidence.TechnicalDetails ?? evidence.Message };
         }
         var grouped = await ExecuteGroupAsync([step], cancellationToken).ConfigureAwait(false);
         return grouped.First(result => result.Step == step);
     }
 
-    private async Task<string> ReadWingetNotFoundDetailsAsync(string executable, UpdateItem app,
-        WingetCapabilities capabilities, CancellationToken cancellationToken)
-    {
-        var arguments = new List<string> { "show", "--id", app.Id, "--exact" };
-        var source = "non précisée";
-        if (WingetInstalledVersionCheck.IsValidSource(app.SourceName))
-        {
-            source = app.SourceName;
-            arguments.AddRange(["--source", source]);
-        }
-        arguments.Add("--versions");
-        if (capabilities.SupportsDisableInteractivity) arguments.Add("--disable-interactivity");
-        if (capabilities.SupportsAcceptSourceAgreements) arguments.Add("--accept-source-agreements");
-
-        var lookup = await runner.RunAsync(new(executable, arguments, TimeSpan.FromSeconds(60)), cancellationToken).ConfigureAwait(false);
-        var versions = lookup is { ExitCode: 0, TimedOut: false, Cancelled: false, LaunchError: null }
-            ? ReadKnownWingetVersions(lookup.StandardOutput)
-            : "non lues";
-        var details = $"Id={app.Id} ; source={source} ; version demandée={app.AvailableVersion} ; code=0x8A150014 ; versions connues={versions}"
-            .ReplaceLineEndings(" ").Replace('|', ' ');
-        return details[..Math.Min(details.Length, 300)];
-    }
-
-    private static string ReadKnownWingetVersions(string output)
-    {
-        var lines = output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries);
-        var separator = Array.FindIndex(lines, line => line.Length >= 3 && line.All(character => character == '-'));
-        if (separator < 0) return "non lues";
-
-        var versions = lines.Skip(separator + 1)
-            .Where(line => line.Length > 0 && !line.Any(char.IsWhiteSpace))
-            .Take(10).ToArray();
-        return versions.Length == 0 ? "non lues" : string.Join(", ", versions);
-    }
-
-    public static IReadOnlyList<string> BuildFinalArguments(WingetCapabilities capabilities)
-    {
-        var args = new List<string> { "upgrade", "--all" };
-        if (capabilities.SupportsIncludeUnknown) args.Add("--include-unknown");
-        if (capabilities.SupportsIncludePinned) args.Add("--include-pinned");
-        args.AddRange(["--force", "--accept-source-agreements", "--accept-package-agreements", "--silent", "--disable-interactivity"]);
-        return args;
-    }
+    public static IReadOnlyList<string> BuildFinalArguments(WingetCapabilities capabilities) =>
+        WingetUpdateScanService.BuildScanArguments(capabilities);
 
     public Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(IReadOnlyList<UpdateSequenceStep> steps, CancellationToken token) =>
         ExecuteGroupAsync(steps, null, token);
@@ -201,6 +143,11 @@ public sealed class WindowsUpdateSequenceBackend(
     public async Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(
         IReadOnlyList<UpdateSequenceStep> steps, IProgress<string>? detail, CancellationToken token)
     {
+        if (steps.Any(step => step.IsInformational || step.Component is UpdateComponent.Driver or UpdateComponent.Windows
+            or UpdateComponent.WindowsFeatureUpgrade && (!step.Id.StartsWith("WU:", StringComparison.Ordinal)
+                || !WindowsUpdateTarget.Valid("software:" + step.Id[3..]))))
+            return steps.Select(step => new UpdateSequenceStepResult(step, false, false, "Identité Windows non confirmée.")
+                { SafetyBlocked = true }).ToArray();
         var prepare = steps.All(s => s.Component is UpdateComponent.Defender or UpdateComponent.MicrosoftUpdate);
         if (!_prepared && !prepare)
         {
@@ -212,12 +159,14 @@ public sealed class WindowsUpdateSequenceBackend(
         {
             UpdateComponent.Defender => "defender",
             UpdateComponent.MicrosoftUpdate => "microsoft-update",
-            UpdateComponent.Windows => "software",
-            UpdateComponent.Driver => s.IsSingleItem && s.Id.StartsWith("WU:", StringComparison.Ordinal) ? "driver:" + s.Id[3..] : "drivers",
-            UpdateComponent.Store => "store",
-            UpdateComponent.WindowsFeatureUpgrade => "windows-feature-upgrade",
+            UpdateComponent.Windows or UpdateComponent.Driver or UpdateComponent.WindowsFeatureUpgrade
+                when s.Id.StartsWith("WU:", StringComparison.Ordinal) =>
+                    WindowsUpdateTarget.Kind(s.Component == UpdateComponent.Driver, s.Component == UpdateComponent.WindowsFeatureUpgrade,
+                        s.RequiresOptIn) + ":" + s.Id[3..],
             _ => throw new InvalidOperationException("Composant inconnu.")
         }));
+        var before = steps.Any(s => s.Component == UpdateComponent.Defender)
+            ? await _probes.DefenderAsync(token).ConfigureAwait(false) : null;
         var result = await RunHelperAsync(prepare ? InterventionId.PrepareMicrosoftUpdates : InterventionId.InstallMicrosoftUpdates, identity, detail, token).ConfigureAwait(false);
         var output = ParseOutput(result.Message);
         var results = new List<UpdateSequenceStepResult>();
@@ -235,31 +184,32 @@ public sealed class WindowsUpdateSequenceBackend(
         }
         foreach (var step in steps)
         {
-            if (step.Component == UpdateComponent.Driver)
+            if (!prepare)
             {
-                var items = output.Where(line => line.Step == "driver-item" && line.Status == "RESULT")
-                    .Select(line => JsonSerializer.Deserialize<DriverUpdateOutcome>(line.Message)!)
-                    .Where(item => !string.IsNullOrWhiteSpace(item.Identity)).GroupBy(item => item.Identity).Select(group => group.Last()).ToArray();
-                if (items.Length > 0)
-                {
-                    results.AddRange(items.Select(item => new UpdateSequenceStepResult(new("WU:" + item.Identity, item.Title, UpdateComponent.Driver),
-                        item.Status is "mis à jour" or "à jour", item.RebootRequired, WithoutProgressMessages(item.Message))
-                        { VerifiedStatus = item.Status, WasSkipped = item.Status is "non lancée" or "non pris en charge automatiquement" }));
-                    continue;
-                }
+                var item = output.Where(line => line.Step == "update-item" && line.Status == "RESULT")
+                    .Select(line => JsonSerializer.Deserialize<DriverUpdateOutcome>(line.Message))
+                    .SingleOrDefault(i => i != null && ("WU:" + i.Identity).Equals(step.Id, StringComparison.OrdinalIgnoreCase));
+                results.Add(item is null
+                    ? new(step, false, result.Reboot, result.Reboot ? "Redémarrage requis ; non lancée."
+                        : "Aucune preuve WUA pour cette révision. Offre absente, modifiée ou installation interrompue. " + ReadableOutput(result.Message))
+                        { VerifiedStatus = "à vérifier", WasUnavailable = true }
+                    : new(step, item.Status is "mis à jour" or "à jour", item.RebootRequired, item.Message)
+                        { VerifiedStatus = item.Status, WasSkipped = item.Status == "non lancée" });
+                continue;
             }
             var lines = output.Where(line => line.Step == Token(step.Component)).ToArray();
-            var wasUnavailable = step.Component == UpdateComponent.Store && lines.Any(line => line.Status == "UNAVAILABLE") &&
-                !lines.Any(line => line.Status is "FAILED" or "CANCELLED");
-            var succeeded = lines.Length == 0 ? !prepare && result.Success : !lines.Any(line => line.Status is "FAILED" or "CANCELLED" or "UNAVAILABLE") && lines.Any(line => line.Status == "OK");
+            var succeeded = lines.Any(line => line.Status == "OK") && !lines.Any(line => line.Status is "FAILED" or "CANCELLED" or "UNAVAILABLE");
             var message = lines.Length == 0
                 ? (output.Count == 0 ? ReadableOutput(result.Message) : string.Join("\n", output.Where(line => line.Step == "maintenance").Select(line => line.Message)))
                 : string.Join("\n", lines.Select(line => line.Message).Distinct(StringComparer.Ordinal));
             message = WithoutProgressMessages(message);
-            if (wasUnavailable) message = "Scan Store non disponible sur ce PC (information, best effort).";
-            if (string.IsNullOrWhiteSpace(message)) message = succeeded ? "Étape terminée." : "Étape non terminée.";
-            results.Add(new(step, succeeded, result.Reboot, message) { WasUnavailable = wasUnavailable,
-                VerifiedStatus = step.Component == UpdateComponent.Driver ? token.IsCancellationRequested ? "non lancée" : succeeded ? "à jour" : "en erreur" : null });
+            if (step.Component == UpdateComponent.Defender)
+            {
+                var after = await _probes.DefenderAsync(token).ConfigureAwait(false);
+                succeeded &= after?.Current == true;
+                message += " " + (after?.Describe(before) ?? "Vérification des signatures indisponible.");
+            }
+            results.Add(new(step, succeeded, result.Reboot, message));
         }
         return results;
     }

@@ -21,7 +21,7 @@ public sealed class D2SingleChannelTests
     [Fact]
     public async Task Software_uses_exact_same_command_as_sequence_and_never_another_identity()
     {
-        var item = new UpdateItem { Id = "Example.App", Name = "Exemple", InstalledVersion = "1.0", AvailableVersion = "2.0" };
+        var item = new UpdateItem { Id = "Example.App", Name = "Exemple", SourceName = "winget", InstalledVersion = "1.0", AvailableVersion = "2.0" };
         var one = new Runner(); var all = new Runner();
         var authority = new ConfirmationService(TimeProvider.System);
         var singleBackend = new WindowsUpdateSequenceBackend(one, null!, null!, () => "helper", new WingetAvailabilityService(one, ["winget.exe"]));
@@ -59,10 +59,10 @@ public sealed class D2SingleChannelTests
     }
 
     [Theory]
-    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
     [InlineData(false, false, false)]
     [InlineData(true, true, false)]
-    public async Task Steam_alone_uses_real_shutdown_policy_without_final_application_pass(bool session, bool game, bool launches)
+    public async Task Steam_empty_inventory_never_closes_or_launches(bool session, bool game, bool launches)
     {
         var backend = new Backend { Session = session, Game = game };
         var authority = new ConfirmationService(TimeProvider.System);
@@ -73,6 +73,7 @@ public sealed class D2SingleChannelTests
         Assert.Empty(backend.Calls);
         Assert.Equal(launches ? new[] { "-silent" } : [], backend.Launches);
         Assert.Equal(launches ? new[] { "steam.exe" } : [], backend.Closed);
+        Assert.DoesNotContain(result.Steps, r => r.Step.Id == "Steam" && r.Succeeded);
         if (!session)
         {
             var own = Assert.Single(result.Steps, r => r.Step.Id == "Steam");
@@ -111,7 +112,7 @@ public sealed class D2SingleChannelTests
         var backend = new SoftwareStoreBackend(runner, client);
         var authority = new ConfirmationService(TimeProvider.System);
         var service = new UpdateSequenceService(backend, authority, new EmptyPendingRebootProbe());
-        var item = new UpdateItem { Id = "a", Name = "Store A", Source = UpdateSource.MicrosoftStore, InstalledVersion = "1.0", AvailableVersion = "2.0" };
+        var item = new UpdateItem { Id = "a", Name = "Store A", Source = UpdateSource.MicrosoftStore, SourceName = "msstore", InstalledVersion = "1.0", AvailableVersion = "2.0" };
         var scanned = await service.ScanAsync([item], default);
         var step = Single(Assert.Single(scanned, s => s.Application?.Id == "a"));
         Assert.Equal(UpdateComponent.Winget, step.Component);
@@ -157,13 +158,30 @@ public sealed class D2SingleChannelTests
         {
             Assert.Equal(identity, Assert.Single(Assert.Single(agent.Installed)).Identity);
             Assert.Equal(identity, Assert.Single(Assert.Single(agent.Downloaded)).Identity);
-            Assert.Contains("driver-item|RESULT|", result.Message);
+            Assert.Contains("update-item|RESULT|", result.Message);
         }
         else
         {
             Assert.Empty(agent.Installed); Assert.Empty(agent.Downloaded);
-            Assert.Contains(firmware ? "non pris en charge automatiquement" : "à vérifier", result.Message);
+            Assert.Contains(firmware ? "non pris en charge automatiquement" : "vérifier", System.Text.RegularExpressions.Regex.Unescape(result.Message));
         }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Frozen_WUA_requires_own_proof_and_propagates_restart(bool partial, bool restart)
+    {
+        const string id = "f813d575-a123-4788-b34a-d547c15c5663:7";
+        var agent = new Agent(false, true) { Partial = partial, Restart = restart };
+        var result = await UpdateMaintenanceRunner.ExecuteAsync(new() { ActionId = InterventionId.InstallMicrosoftUpdates,
+            UpdateIdentity = "software:" + id, RestoreSessionId = RestoreRunner.Session, RestorePointSequenceNumber = 12 },
+            new RestoreRunner(), agent, timeProvider: new Clock());
+        Assert.Equal(!partial, result.Success);
+        Assert.Equal(restart, result.Reboot);
+        Assert.Equal(id, Assert.Single(Assert.Single(agent.Installed)).Identity);
+        Assert.Contains(partial ? "en erreur" : "mis ", result.Message);
+        Assert.False(UpdateMaintenanceRunner.ValidIdentity(InterventionId.InstallMicrosoftUpdates, "software,drivers"));
     }
 
     private sealed class Runner : IProcessRunner
@@ -172,6 +190,12 @@ public sealed class D2SingleChannelTests
         public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken token)
         {
             Requests.Add(request);
+            if (request.FileName == "powershell.exe") return Task.FromResult(new ProcessRunResult(0, "\"ok\"", ""));
+            if (request.Arguments[0] == "list")
+            {
+                var version = Requests.Any(r => r.Arguments[0] == "upgrade") ? "2.0" : "1.0";
+                return Task.FromResult(new ProcessRunResult(0, $"Name  Id              Version\n-----------------------------\nApp   {request.Arguments[2],-16}{version}", ""));
+            }
             return Task.FromResult(new ProcessRunResult(0, request.Arguments.Contains("--version") && request.Arguments.Count == 1 ? "v1.12.0" : "", ""));
         }
         public Task<ProcessLaunchResult> LaunchAsync(ProcessLaunchRequest request, CancellationToken token) => throw new InvalidOperationException("Aucun autre canal.");
@@ -234,6 +258,8 @@ public sealed class D2SingleChannelTests
     }
     private sealed class Agent(bool firmware, bool offered) : IWindowsUpdateAgent
     {
+        public bool Partial { get; init; }
+        public bool Restart { get; init; }
         private readonly Item _own = new("f813d575-a123-4788-b34a-d547c15c5663:7", firmware);
         public List<(string, int, string?)> Searches { get; } = [];
         public List<IReadOnlyList<IWindowsUpdateItem>> Installed { get; } = [];
@@ -245,6 +271,6 @@ public sealed class D2SingleChannelTests
         public Task DownloadAsync(IReadOnlyList<IWindowsUpdateItem> updates)
         { Downloaded.Add(updates); foreach (var item in updates.Cast<Item>()) item.IsDownloaded = true; return Task.CompletedTask; }
         public Task<WindowsUpdateInstallResult> InstallAsync(IReadOnlyList<IWindowsUpdateItem> updates)
-        { Installed.Add(updates); return Task.FromResult(new WindowsUpdateInstallResult(1, false, true)); }
+        { Installed.Add(updates); return Task.FromResult(new WindowsUpdateInstallResult(1, Restart, !Partial) { Items = [new(_own.Identity, !Partial, Partial ? 3 : 2, 0)] }); }
     }
 }

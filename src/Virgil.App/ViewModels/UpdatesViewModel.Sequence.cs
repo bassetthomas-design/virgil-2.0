@@ -19,6 +19,7 @@ public partial class UpdatesViewModel
     private readonly WingetClientModuleService? _wingetModuleService;
     [ObservableProperty] private bool isModuleInstallVisible;
     private IReadOnlyList<UpdateSequenceStep> _confirmedSequenceSteps = Array.Empty<UpdateSequenceStep>();
+    private ActionPreview? _displayedSequencePreview;
     private string? _sequenceReport;
     public ObservableCollection<UpdateSequenceChoiceViewModel> SequenceChoices { get; } = new();
     public ObservableCollection<string> SequenceProgress { get; } = new();
@@ -103,7 +104,7 @@ public partial class UpdatesViewModel
             catch (TimeoutException)
             {
                 previewCancellation.Cancel();
-                scan = new UpdateScanReport { Items = _lastItems.ToArray() };
+                scan = new UpdateScanReport { Errors = ["Délai dépassé : ancien inventaire écarté."] };
             }
             _operationCancellation!.Token.ThrowIfCancellationRequested();
             _lastScanReport = scan;
@@ -118,6 +119,9 @@ public partial class UpdatesViewModel
             SequenceChoices.Clear();
             foreach (var step in steps.OrderBy(step => step.Component == UpdateComponent.Driver && step.IsInformational ? 0 : 1))
                 SequenceChoices.Add(new UpdateSequenceChoiceViewModel(step, UpdateSequencePreview));
+            foreach (var error in scan.Errors)
+                SequenceChoices.Add(new(new("scan-error", "Vérification indisponible : " + error, UpdateComponent.Winget)
+                    { InformationOnly = true }, UpdateSequencePreview));
             _confirmedSequenceSteps = Array.Empty<UpdateSequenceStep>();
             IsSequencePreview = true;
             ValidationTitle = "TOUT METTRE À JOUR";
@@ -131,7 +135,9 @@ public partial class UpdatesViewModel
             IsValidationOpen = true;
             if (await decision.Task != UpdateDecision.Execute) return;
             _operationCancellation.Token.ThrowIfCancellationRequested();
-            var preview = _sequenceService.CreatePreview(_confirmedSequenceSteps);
+            // Signer l'aperçu affiché, jamais une nouvelle liste d'effets après le clic.
+            // La séquence recalculera son empreinte sur les étapes effectivement transmises.
+            var preview = _displayedSequencePreview ?? throw new ConfirmationRefusedException();
             var level = preview.RiskLevel == RiskLevel.Critical ? ConfirmationLevel.Critical
                 : preview.RiskLevel == RiskLevel.Sensitive ? ConfirmationLevel.Reinforced : ConfirmationLevel.Simple;
             var plan = _confirmationService.Issue(preview, new ConfirmationConsent(level, null));
@@ -181,19 +187,25 @@ public partial class UpdatesViewModel
             if (verification.Applications is { } finalScan) RefreshCardsFromFinalScan(finalScan);
             var checks = verification.Sources;
             RebootRequired = result.RebootRequired || checks.Any(check => check.Status == "redémarrage nécessaire");
-            var allCurrent = !result.WasRefused && !result.WasCancelled && !RebootRequired
+            var allCurrent = scan.Errors.Count == 0 && scan.Winget.IsAvailable
+                && SequenceChoices.All(c => c.IsSelected || c.Step.Component is UpdateComponent.Restore or UpdateComponent.PendingReboot || c.Step.Id == "wu-empty")
+                && result.Steps.All(s => s.Succeeded && !s.WasUnavailable && !s.WasSkipped)
+                && !result.WasRefused && !result.WasCancelled && !RebootRequired
                 && result.UnsupportedApplications.Count == 0
                 && checks.Count > 0 && checks.All(check => check.IsCurrent)
                 && _confirmedSequenceSteps.Where(step => !step.IsInformational).All(step =>
                     result.Steps.Any(outcome => outcome.Step.Id == step.Id && outcome.Step.Component == step.Component
-                        && outcome.Succeeded && !outcome.WasSkipped && !outcome.WasUnavailable));
+                        && (step.Component != UpdateComponent.Winget || outcome.VerifiedStatus is "mis à jour" or "à jour")
+                    && outcome.Succeeded && !outcome.WasSkipped && !outcome.WasUnavailable));
             var manualChecks = checks.Where(check => !check.IsCurrent).ToArray();
             var onlyManualCompletion = !RebootRequired && !result.WasRefused && manualChecks.Length > 0
                 && manualChecks.All(check => check.Status is "à vérifier" or "non pris en charge automatiquement");
-            var conclusion = allCurrent ? "Tout est à jour." : result.WasCancelled
+            var conclusion = result.WasRefused ? result.Message : allCurrent ? "Périmètre contrôlé : à jour (vérifié)." : result.WasCancelled
                 ? "Séquence annulée entre deux étapes — contrôle final effectué."
                 : onlyManualCompletion ? "Contrôle final effectué : " + string.Join(" ; ", manualChecks.Select(check => check.Detail).Distinct()) + "."
                 : "Séquence terminée. Contrôle final : des sources restent à vérifier ou à terminer.";
+            _operationFinalState = allCurrent ? OperationFinalState.Succeeded
+                : result.HasFailures ? OperationFinalState.Failed : OperationFinalState.NeedsReview;
             StatusText = conclusion;
             SequenceStepText = conclusion;
             var individualDrivers = result.Steps.Any(r => r.Step.Component == UpdateComponent.Driver && r.Step.Id.StartsWith("WU:", StringComparison.Ordinal));
@@ -239,7 +251,7 @@ public partial class UpdatesViewModel
                     continue;
                 }
                 var check = checks.FirstOrDefault(check => check.Component == SourceComponent(step.Step.Component));
-                var status = check?.Status ?? SequenceResultStatus(step);
+                var status = step.VerifiedStatus ?? check?.Status ?? SequenceResultStatus(step);
                 if (step.Message.StartsWith("Non lancée", StringComparison.Ordinal)) status = "Non lancée";
                 else if (UpdateSequenceService.IsSafetyBlocked(step)) status = "bloquée";
                 else if (!step.Succeeded && !step.WasUnavailable && !step.WasSkipped) status = "en erreur";
@@ -272,6 +284,21 @@ public partial class UpdatesViewModel
             if (result.UnsupportedApplications.Count > 0)
                 _sequenceFinalSummary += "\nNon pris en charge automatiquement\n" + string.Join("\n", result.UnsupportedApplications.Select(app =>
                     app.Name + " — " + (string.IsNullOrWhiteSpace(app.InstalledVersion) ? "version non disponible" : app.InstalledVersion) + " : " + app.Message));
+            foreach (var group in result.Steps.GroupBy(s => SourceComponent(s.Step.Component)))
+            {
+                _sequenceFinalSummary += "\n" + SourceTitle(group.Key);
+                foreach (var row in group)
+                {
+                    var status = row.RebootRequired ? "redémarrage requis" : row.VerifiedStatus ?? SequenceResultStatus(row);
+                    if (row.Step.Component == UpdateComponent.Winget)
+                        status = WingetCardResult(row.Step, row, verification.Applications).Status;
+                    _sequenceFinalSummary += $"\n• {row.Step.Title} : {status} — {DisplaySequenceText(row.Message)}";
+                }
+            }
+            foreach (var choice in SequenceChoices.Where(c => !c.IsSelected && c.Step.Component is not
+                (UpdateComponent.Restore or UpdateComponent.PendingReboot or UpdateComponent.OutsideWinget)))
+                _sequenceFinalSummary += $"\n{SourceTitle(choice.Step.Component)} • {choice.Step.Title} : "
+                    + (choice.Step.IsInformational ? "information" : "non sélectionné");
             _sequenceReport = _sequenceFinalSummary;
             Operation.Commentary = allCurrent ? "Chaque source cochée a été contrôlée après les installations."
                 : "Le bilan détaille les restes détectés et les contrôles indisponibles. Aucun redémarrage automatique.";
@@ -284,7 +311,7 @@ public partial class UpdatesViewModel
                 SkippedActions = result.Steps.Where(step => step.Step.IsInformational || step.WasSkipped || step.WasUnavailable).Select(step => new ReportAction
                 {
                     Name = step.Step.Title, Status = ReportActionStatus.InformationOnly,
-                    Result = step.WasUnavailable ? "Non disponible sur ce PC (information)" : DisplaySequenceText(step.Message),
+                    Result = DisplaySequenceText(step.Message),
                     TechnicalDetails = step.TechnicalDetails ?? string.Empty
                 }).ToArray(),
                 Errors = executedSteps.Where(step => !step.Succeeded)
@@ -323,6 +350,7 @@ public partial class UpdatesViewModel
         {
             lock (_sequenceProgressLock) _acceptingSequenceProgress = false;
             IsSequencePreview = false;
+            _displayedSequencePreview = null;
             _isWaitingForSteam = false;
             EndOperation();
         }
@@ -345,7 +373,7 @@ public partial class UpdatesViewModel
         UpdateComponent.Driver => "Pilotes", UpdateComponent.Defender => "Microsoft Defender",
         UpdateComponent.Store => "Microsoft Store", UpdateComponent.MicrosoftUpdate => "Microsoft Update",
         UpdateComponent.WindowsFeatureUpgrade => "Nouvelle version de Windows",
-        UpdateComponent.PendingReboot => "Sonde de redémarrage", _ => "Lanceurs"
+        UpdateComponent.Restore => "Restauration", UpdateComponent.PendingReboot => "Sonde de redémarrage", _ => "Lanceurs"
     };
     private static string DisplaySequenceTitle(UpdateSequenceStep step) =>
         step.Application is null && step.Component is not (UpdateComponent.Launcher or UpdateComponent.Driver) ? DisplaySequenceText(step.Title) : step.Title;
@@ -379,7 +407,7 @@ public partial class UpdatesViewModel
         var notStarted = outcome?.Message.StartsWith("Non lancée", StringComparison.Ordinal) == true;
         if (outcome is null || notStarted || (outcome.WasSkipped && !UpdateSequenceService.IsSafetyBlocked(outcome)))
         {
-            var reason = outcome is null ? "Aucun résultat confirmé. Non lancée." : outcome.WasSkipped
+            var reason = outcome is null ? "Aucun résultat confirmé. Non lancée." : outcome.WasSkipped && !notStarted
                 ? "Non lancée : étape sautée." : DisplayApplicationText(step, outcome.Message);
             return (remains ? "reste à installer" : informationOnly ? "reste à vérifier" : "Non lancée", identity + reason
                 + (remains ? "\nContrôle final : cette application reste à installer."
@@ -390,7 +418,8 @@ public partial class UpdatesViewModel
         if (UpdateSequenceService.IsSafetyBlocked(outcome))
             return ("bloquée", identity + (ownDetail.Contains("Terminé", StringComparison.OrdinalIgnoreCase)
                 ? "Installation bloquée par une garde de sécurité." : ownDetail));
-        if (outcome.WasUnavailable) return ("indisponible", identity + "Installation indisponible pour cette application.");
+        if (outcome.VerifiedStatus == "à vérifier") return ("à vérifier", ownDetail);
+        if (outcome.WasUnavailable) return ("indisponible", identity + ownDetail);
         if (!outcome.Succeeded)
             return ("en erreur", identity + (ownDetail.Contains("Terminé", StringComparison.OrdinalIgnoreCase) ? "Installation en échec." : ownDetail));
         if (!complete)
@@ -399,7 +428,8 @@ public partial class UpdatesViewModel
         if (remains) return ("reste à installer", identity + "Étape exécutée ; contrôle final : cette application reste à installer.");
         if (informationOnly) return ("reste à vérifier", identity + "Étape exécutée ; contrôle final : cette application reste à vérifier, mise à jour non prouvée.");
         if (outcome.RebootRequired) return ("redémarrage nécessaire", identity + "Étape exécutée ; redémarrage nécessaire pour cette application.");
-        return ("mis à jour", identity + ownDetail + "\nContrôle final : cette application n'est plus proposée.");
+        return outcome.VerifiedStatus is "mis à jour" or "à jour" ? (outcome.VerifiedStatus, ownDetail)
+            : ("à vérifier", ownDetail + "\nLa disparition de l’offre ne suffit pas à confirmer l’installation.");
     }
 
     private void RefreshCardsFromFinalScan(UpdateScanReport scan)
@@ -454,7 +484,7 @@ public partial class UpdatesViewModel
                 !outcomes.Any(outcome => outcome.Step.Id == step.Id && outcome.Step.Component == step.Component)
                 || outcomes.Any(outcome => outcome.Step.Id == step.Id && outcome.Message.StartsWith("Non lancée", StringComparison.Ordinal)));
             var storeProof = component == UpdateComponent.Store && outcomes.Any(step => step.VerifiedStatus is not null);
-            if (component == UpdateComponent.Driver && outcomes.Any(step => step.VerifiedStatus is not null))
+            if (component == UpdateComponent.Driver && check.HasRemaining != true && check.Status is not ("indisponible" or "redémarrage nécessaire") && outcomes.Any(step => step.VerifiedStatus is not null))
                 check = DriverCardSummary.Summarize(outcomes);
             else if (storeProof)
                 check = UpdateSequenceService.SummarizeOutcomes(check, outcomes);
@@ -503,16 +533,18 @@ public partial class UpdatesViewModel
         foreach (var required in SequenceChoices.Where(choice => choice.Step.Component is UpdateComponent.Restore or UpdateComponent.PendingReboot))
             required.IsSelected = required.Step.Component == UpdateComponent.PendingReboot || needsRestore;
         var selected = SequenceChoices.Where(choice => choice.IsSelected && choice.CanSelect).Select(choice => choice.Step).ToArray();
-        ValidationDetails = "Les pilotes Windows Update sont cochés par défaut. Décochez-les pour les laisser de côté. Un point de restauration est créé avant toute installation. Certaines étapes ne peuvent pas être interrompues une fois lancées.";
+        ValidationDetails = "Pilotes facultatifs et nouvelle version de Windows : uniquement sur choix explicite. Point de restauration requis pour Windows et les pilotes. Certaines étapes ne peuvent pas être interrompues une fois lancées.";
         if (_sequenceService is null || selected.Length == 0)
         {
+            _displayedSequencePreview = null;
             ValidationCommand = "Aucun composant sélectionné.";
             ValidationSafety = "Aucune action sans confirmation.";
             return;
         }
         var preview = _sequenceService.CreatePreview(selected);
+        _displayedSequencePreview = preview;
         ValidationCommand = string.Join("\n", preview.Effects);
-        ValidationSafety = "Un point de restauration récent (moins de 24 h) pourra être réutilisé si Windows refuse d'en créer un.\nOffice Click-to-Run se met à jour lui-même.\nLes sources sont actualisées avant les applications et la passe finale. La passe finale installe les mises à jour trouvées, y compris hors de la liste affichée.\nCertaines étapes ne peuvent pas être interrompues une fois lancées.\nUne seule confirmation pour les composants cochés. Annulation possible entre les étapes. Aucun redémarrage automatique.\n"
+        ValidationSafety = "Un point de restauration récent (moins de 24 h) pourra être réutilisé si Windows refuse d'en créer un.\nOffice Click-to-Run se met à jour lui-même.\nSeules les cibles cochées sont autorisées. Le contrôle final n’installe rien.\nCertaines étapes ne peuvent pas être interrompues une fois lancées.\nUne seule confirmation pour les composants cochés. Annulation possible entre les étapes. Aucun redémarrage automatique.\n"
             + string.Join("\n", preview.RequiredBackups);
     }
 }
@@ -524,7 +556,7 @@ public partial class UpdateSequenceChoiceViewModel : ObservableObject
     {
         Step = step;
         _changed = changed;
-        isSelected = !step.IsInformational;
+        isSelected = !step.IsInformational && !step.RequiresOptIn && step.Component != UpdateComponent.WindowsFeatureUpgrade;
     }
     public UpdateSequenceStep Step { get; }
     public bool CanSelect => !Step.IsInformational;
@@ -535,6 +567,7 @@ public partial class UpdateSequenceChoiceViewModel : ObservableObject
     {
         UpdateComponent.Winget => "Winget." + Step.Id,
         UpdateComponent.Windows => "WindowsSoftware",
+        UpdateComponent.Driver when Step.Id.StartsWith("WU:", StringComparison.Ordinal) => "Drivers." + Step.Id,
         UpdateComponent.Driver => "Drivers",
         _ => Step.Component.ToString()
     });
@@ -551,6 +584,8 @@ public partial class UpdateSequenceChoiceViewModel : ObservableObject
             if (Step.Component == UpdateComponent.OutsideWinget)
                 return $"{Step.Title} : {installed} — non pris en charge automatiquement";
             var versions = string.IsNullOrWhiteSpace(app.AvailableVersion) ? installed : $"{installed} → {app.AvailableVersion}";
+            if (Step.Component == UpdateComponent.Winget)
+                return $"{Step.Title} • {app.SourceName}/{app.Id} ({app.Scope}) : {versions}";
             return $"{Step.Title} : {versions} ({(app.Source == UpdateSource.MicrosoftStore ? "Microsoft Store" : "Applications")})";
         }
     }

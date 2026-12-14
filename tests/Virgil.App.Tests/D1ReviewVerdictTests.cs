@@ -9,7 +9,7 @@ public sealed class D1ReviewVerdictTests
     [Theory]
     [InlineData(UpdateComponent.WingetFinal, "reste à installer", "reste")]
     [InlineData(UpdateComponent.Store, "à vérifier", "à terminer dans le Microsoft Store")]
-    [InlineData(UpdateComponent.Launcher, "non pris en charge automatiquement", "Steam n’était pas connecté")]
+    [InlineData(UpdateComponent.Launcher, "non pris en charge automatiquement", "Session Steam absente ou hors ligne")]
     public async Task Real_sequence_distinguishes_remaining_manual_completion_and_safety_blocks(UpdateComponent component, string status, string detail)
     {
         var f = new UpdatesSequenceViewModelTests.Fixture(scan: new Scan { Remaining = true });
@@ -25,7 +25,7 @@ public sealed class D1ReviewVerdictTests
             Assert.Equal(status, steam.Status);
             Assert.Contains(detail, steam.Detail, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(status, battle.Status);
-            Assert.Contains("le lanceur met ses jeux à jour lui-même à son ouverture", battle.Detail, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Jeux à faire dans Battle.net", battle.Detail, StringComparison.OrdinalIgnoreCase);
         }
         else
         {
@@ -100,14 +100,14 @@ public sealed class D1ReviewVerdictTests
     {
         var f = new UpdatesSequenceViewModelTests.Fixture(scan: new Scan());
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
-        foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.WingetFinal;
+        foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Windows;
         f.Vm.ExecuteDecisionCommand.Execute(null);
         await pending;
         foreach (var text in new[] { f.Vm.Operation.FinalSummary, f.History.Report!.SimpleView,
             Assert.Single(f.Vm.Operation.Steps, card => card.Key == "PendingReboot:pending-reboot").Detail })
         {
             var reboot = Assert.Single(text.Split('\n'), line => line.StartsWith("Redémarrage nécessaire", StringComparison.Ordinal));
-            Assert.Contains("après une installation", reboot);
+            Assert.Contains("après Windows Update", reboot);
             Assert.DoesNotContain("(", reboot);
             Assert.DoesNotContain(")", reboot);
         }

@@ -9,18 +9,20 @@ namespace Virgil.Tests;
 [Trait("Category", "Safety")]
 public sealed class D1bisCHelperTests
 {
+    private const string FirstId = "11111111-1111-1111-1111-111111111111:1";
+    private const string SecondId = "22222222-2222-2222-2222-222222222222:2";
     private const string Session = "f813d575-a123-4788-b34a-d547c15c5663";
     private const string MicrosoftUpdate = "7971f918-a847-4430-9279-4a52d1efe18d";
     private static readonly DateTimeOffset Now = new(2026, 11, 10, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Drivers_keep_search_download_catalogue_and_three_passes_but_install_one_at_a_time()
+    public async Task Drivers_keep_search_download_catalogue_and_one_frozen_pass_but_install_one_at_a_time()
     {
         var agent = new Agent { AlwaysOffered = true };
         var result = await Run(agent);
-        Assert.Equal(3, agent.Searches.Count);
-        Assert.Equal(3, agent.Downloads.Count);
-        Assert.Equal(6, agent.Installations.Count);
+        Assert.Single(agent.Searches);
+        Assert.Single(agent.Downloads);
+        Assert.Equal(2, agent.Installations.Count);
         Assert.All(agent.Installations, batch => Assert.Single(batch));
         Assert.All(agent.Downloads, batch => Assert.Equal(2, batch.Count));
         Assert.All(agent.Searches, query =>
@@ -30,18 +32,19 @@ public sealed class D1bisCHelperTests
             Assert.Equal(MicrosoftUpdate, query.Service);
         });
         var cards = ReadCards(result.Message);
-        Assert.Contains(cards, c => c.Identity == "first" && c.Title == agent.First.Title);
-        Assert.Contains(cards, c => c.Identity == "second" && c.Title == agent.Second.Title);
+        Assert.Contains(cards, c => c.Identity == FirstId && c.Title == agent.First.Title);
+        Assert.Contains(cards, c => c.Identity == SecondId && c.Title == agent.Second.Title);
     }
 
     [Theory]
     [InlineData("software")]
-    [InlineData("windows-feature-upgrade")]
-    public async Task Software_and_feature_upgrade_keep_their_original_grouped_installation(string tokens)
+    [InlineData("feature")]
+    public async Task Software_and_feature_upgrade_install_only_selected_revisions_individually(string tokens)
     {
-        var agent = new Agent { Feature = tokens == "windows-feature-upgrade" };
+        var agent = new Agent { Feature = tokens == "feature" };
         await Run(agent, tokens: tokens);
-        Assert.Equal(2, Assert.Single(agent.Installations).Count);
+        Assert.Equal(2, agent.Installations.Count);
+        Assert.All(agent.Installations, batch => Assert.Single(batch));
         Assert.Equal(2, Assert.Single(agent.Downloads).Count);
     }
 
@@ -52,8 +55,8 @@ public sealed class D1bisCHelperTests
         var result = await Run(agent);
         Assert.False(result.Success);
         var cards = ReadCards(result.Message);
-        var first = Assert.Single(cards, c => c.Identity == "first");
-        var second = Assert.Single(cards, c => c.Identity == "second");
+        var first = Assert.Single(cards, c => c.Identity == FirstId);
+        var second = Assert.Single(cards, c => c.Identity == SecondId);
         Assert.Equal("mis à jour", first.Status);
         Assert.Equal("en erreur", second.Status);
         Assert.Equal(agent.First.Title, first.Title);
@@ -74,14 +77,14 @@ public sealed class D1bisCHelperTests
         await agent.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cancel.Cancel();
         Assert.False(pending.IsCompleted);
-        agent.Finish.SetResult(new(fails ? 0 : 1, true, !fails));
+        agent.Finish.SetResult(new(fails ? 0 : 1, true, !fails) { Items = [new(FirstId, !fails, fails ? 4 : 2, fails ? -1 : 0)] });
         var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(result.Reboot);
-        Assert.Equal(new[] { "first" }, Assert.Single(agent.Installations).Select(i => i.Identity));
+        Assert.Equal(new[] { FirstId }, Assert.Single(agent.Installations).Select(i => i.Identity));
         Assert.Single(agent.Searches);
         var cards = ReadCards(result.Message);
-        Assert.Equal(fails ? "en erreur" : "mis à jour", Assert.Single(cards, c => c.Identity == "first").Status);
-        Assert.Equal("non lancée", Assert.Single(cards, c => c.Identity == "second").Status);
+        Assert.Equal(fails ? "en erreur" : "mis à jour", Assert.Single(cards, c => c.Identity == FirstId).Status);
+        Assert.Equal("non lancée", Assert.Single(cards, c => c.Identity == SecondId).Status);
     }
 
     [Fact]
@@ -95,7 +98,7 @@ public sealed class D1bisCHelperTests
         var cards = ReadCards(result.Message);
         Assert.Equal(2, cards.Count);
         Assert.All(cards, c => Assert.Equal("non lancée", c.Status));
-        Assert.Equal(new[] { "first", "second" }, cards.Select(c => c.Identity));
+        Assert.Equal(new[] { FirstId, SecondId }, cards.Select(c => c.Identity));
     }
 
     [Fact]
@@ -105,21 +108,21 @@ public sealed class D1bisCHelperTests
         var result = await Run(agent);
         Assert.False(result.Success);
         var cards = ReadCards(result.Message);
-        Assert.Equal("mis à jour", Assert.Single(cards, c => c.Identity == "first").Status);
-        var second = Assert.Single(cards, c => c.Identity == "second");
+        Assert.Equal("mis à jour", Assert.Single(cards, c => c.Identity == FirstId).Status);
+        var second = Assert.Single(cards, c => c.Identity == SecondId);
         Assert.Contains(second.Status, new[] { "en erreur", "reste à installer" });
         Assert.NotEmpty(second.Message);
         Assert.DoesNotContain("COM", second.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static Task<(bool Success, bool Reboot, string Message)> Run(Agent agent, CancellationToken token = default, string tokens = "drivers") =>
-        UpdateMaintenanceRunner.ExecuteAsync(new() { ActionId = InterventionId.InstallMicrosoftUpdates, UpdateIdentity = tokens,
+    private static Task<(bool Success, bool Reboot, string Message)> Run(Agent agent, CancellationToken token = default, string tokens = "driver") =>
+        UpdateMaintenanceRunner.ExecuteAsync(new() { ActionId = InterventionId.InstallMicrosoftUpdates, UpdateIdentity = $"{tokens}:{FirstId},{tokens}:{SecondId}",
             RestoreSessionId = Session, RestorePointSequenceNumber = 12 }, new ReadOnlyRestore(), agent, token, timeProvider: new Clock());
 
     // Le protocole doit porter des résultats par identité, et non le seul total de la source.
     private sealed record Card(string Identity, string Title, string Status, string Message);
     private static IReadOnlyList<Card> ReadCards(string output) => output.Split('\n')
-        .Where(line => line.StartsWith("VIRGIL|driver-item|RESULT|", StringComparison.Ordinal))
+        .Where(line => line.StartsWith("VIRGIL|update-item|RESULT|", StringComparison.Ordinal))
         .Select(line => JsonSerializer.Deserialize<Card>(line.Split('|', 4)[3])!).ToArray();
 
     private sealed class Clock : TimeProvider { public override DateTimeOffset GetUtcNow() => Now; }
@@ -144,8 +147,8 @@ public sealed class D1bisCHelperTests
     }
     private sealed class Agent : IWindowsUpdateAgent
     {
-        public Item First { get; } = new("first", "NVIDIA - Display - 32.0.15.7216");
-        public Item Second { get; } = new("second", "Intel - System - 10.1.1.38");
+        public Item First { get; } = new(FirstId, "NVIDIA - Display - 32.0.15.7216");
+        public Item Second { get; } = new(SecondId, "Intel - System - 10.1.1.38");
         public bool AlwaysOffered { get; init; }
         public bool Feature { get; init; }
         public bool BlockFirst { get; init; }
@@ -182,7 +185,8 @@ public sealed class D1bisCHelperTests
             if (BlockFirst && Installations.Count == 1) return Finish.Task;
             if (ThrowSecond && items.Contains(Second)) throw new COMException();
             var failed = FailSecond && items.Contains(Second);
-            return Task.FromResult(new WindowsUpdateInstallResult(failed ? 0 : items.Length, false, !failed));
+            return Task.FromResult(new WindowsUpdateInstallResult(failed ? 0 : items.Length, false, !failed)
+            { Items = [new(Assert.Single(items).Identity, !failed, failed ? 4 : 2, failed ? -1 : 0)] });
         }
     }
 }

@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -8,6 +11,7 @@ using Virgil.App.ViewModels;
 using Virgil.App.Views;
 using Virgil.Contracts;
 using Virgil.Core.Updates;
+using Virgil.Infrastructure.Windows;
 using Xunit;
 
 namespace Virgil.Tests;
@@ -20,31 +24,70 @@ public sealed class D1bisCPanelTests
     private const string Unsupported = "non pris en charge automatiquement";
     private const string FirstTitle = "NVIDIA - Display - 32.0.15.7216";
     private const string SecondTitle = "Intel - System - 10.1.1.38";
-    private const string WuTitle = "Windows Update : pilotes (jusqu'à 3 passes)";
+    private const string WuTitle = "Windows Update : pilotes (aperçu)";
     private const string BiosTitle = "BIOS : information seulement, jamais installé par Virgil — 1.2.3";
 
     [Fact]
-    public Task Confirmation_uses_one_plan_and_information_rows_cannot_be_selected() => ThemeContrastTests.OnSta(async () =>
+    public Task Confirmation_uses_one_plan_and_information_rows_cannot_be_selected() => ThemeContrastTests.OnStaWithin(TimeSpan.FromSeconds(15), async deadline =>
     {
-        var f = new Fixture("partial");
-        var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
+        var f = new Fixture("offers");
+        var view = new UpdatesView(f.Vm);
+        var window = new Window { Content = view, Width = 1600, Height = 900, ShowInTaskbar = false };
+        void Invoke(string name)
+        {
+            var button = Assert.IsType<Button>(view.FindName(name));
+            Assert.True(button.IsVisible && button.IsEnabled);
+            Assert.IsAssignableFrom<IInvokeProvider>(new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+        }
         try
         {
-            await Capture(f.Vm, "confirmation");
+            window.Show();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Invoke("RunSelectedButton");
+            await WpfConditionWait.UntilAsync(() => f.Vm.IsValidationOpen, "aperçu des offres", () => f.Vm.StatusText, deadline);
+            var pending = Assert.IsAssignableFrom<Task>(f.Vm.RunAllCommand.ExecutionTask);
+            window.UpdateLayout();
             Assert.True(f.Vm.IsValidationOpen);
             Assert.Equal(0, f.Confirmation.Calls);
             Assert.Empty(f.Backend.InstalledPackages);
             Assert.Empty(f.Backend.DriverCalls);
-            var wu = Assert.Single(f.Vm.SequenceChoices, c => c.Step.Id == "drivers");
-            Assert.True(wu.IsSelected);
-            Assert.True(wu.CanSelect);
-            Assert.True(UpdateSequenceService.IsElevated(wu.Step.Component));
+            Assert.DoesNotContain(f.Vm.SequenceChoices, c => c.Step.Id == "drivers");
+            var drivers = f.Vm.SequenceChoices.Where(c => c.CanSelect && c.Step.Component == UpdateComponent.Driver).ToArray();
+            Assert.Equal(new[] { "WU:" + FirstIdentity, "WU:" + SecondIdentity }, drivers.Select(c => c.Step.Id));
+            var effects = Assert.IsType<TextBlock>(view.FindName("ValidationCommandText"));
+            foreach (var driver in drivers)
+            {
+                Assert.True(driver.Step.RequiresOptIn);
+                Assert.True(UpdateSequenceService.IsElevated(driver.Step.Component));
+                Assert.False(driver.IsSelected);
+                Assert.DoesNotContain(driver.Title, effects.Text);
+            }
+            IToggleProvider Offer(string identity, string title)
+            {
+                var box = Assert.Single(Descendants<CheckBox>(view), box =>
+                    AutomationProperties.GetAutomationId(box) == "UpdatePlanStep.Drivers.WU:" + identity);
+                Assert.Equal("Microsoft Update • Pilote facultatif : " + title, box.Content);
+                box.BringIntoView();
+                window.UpdateLayout();
+                Assert.True(box.IsVisible && box.IsEnabled);
+                return Assert.IsAssignableFrom<IToggleProvider>(new CheckBoxAutomationPeer(box).GetPattern(PatternInterface.Toggle));
+            }
+            var first = Offer(FirstIdentity, FirstTitle);
+            var second = Offer(SecondIdentity, SecondTitle);
+            Assert.Equal(ToggleState.Off, first.ToggleState);
+            Assert.Equal(ToggleState.Off, second.ToggleState);
+            second.Toggle();
+            await WpfConditionWait.UntilAsync(() => effects.Text.Contains(drivers[1].Title), "offre cochée dans l’aperçu", () => effects.Text, deadline);
+            Assert.Equal(ToggleState.On, second.ToggleState);
+            Assert.True(drivers[1].IsSelected);
+            Assert.Equal(ToggleState.Off, first.ToggleState);
+            Assert.DoesNotContain(drivers[0].Title, effects.Text);
+            await Capture(f.Vm, "confirmation");
             Assert.True(Assert.Single(f.Vm.SequenceChoices, choice => choice.Step.Component == UpdateComponent.Restore).IsSelected);
             Assert.True(Assert.Single(f.Vm.SequenceChoices, choice => choice.Step.Component == UpdateComponent.PendingReboot).IsSelected);
-            Assert.Equal(WuTitle, wu.Title);
             var package = Assert.Single(f.Vm.SequenceChoices, c => c.Step.Id == "WinGet:" + PackageId);
-            Assert.True(package.CanSelect);
-            Assert.True(package.IsSelected);
+            Assert.False(package.CanSelect);
+            Assert.False(package.IsSelected);
             Assert.Equal(PackageName, package.Title);
             var bios = Assert.Single(f.Vm.SequenceChoices, c => c.Step.Id == "BIOS");
             Assert.False(bios.CanSelect);
@@ -54,27 +97,24 @@ public sealed class D1bisCPanelTests
             var provider = Assert.Single(f.Vm.SequenceChoices, c => c.Step.Id == "drivers-unoffered");
             Assert.False(provider.CanSelect);
             Assert.False(provider.IsSelected);
-            Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", provider.Title);
-            Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(f.Vm.ValidationCommand.Split('\n'), line => line.StartsWith("1 pilote sans mise à jour proposée", StringComparison.Ordinal)));
+            Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", provider.Title);
+            Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", Assert.Single(f.Vm.ValidationCommand.Split('\n'), line => line.StartsWith("Fournisseurs détectés :", StringComparison.Ordinal)));
             Assert.Contains("point de restauration", f.Vm.ValidationDetails, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Aucun redémarrage automatique", f.Vm.ValidationSafety);
-            var view = new UpdatesView(f.Vm);
-            var window = new Window { Content = view, Width = 1600, Height = 1200, ShowInTaskbar = false };
-            try
-            {
-                window.Show(); window.UpdateLayout();
-                Assert.DoesNotContain(Descendants<CheckBox>(view), box =>
-                    box.DataContext is UpdateSequenceChoiceViewModel choice && choice.Step.Id == "BIOS" && box.IsVisible);
-                Assert.DoesNotContain(Descendants<CheckBox>(view), box =>
-                    box.DataContext is UpdateSequenceChoiceViewModel choice && choice.Step.Id == "drivers-unoffered" && box.IsVisible);
-            }
-            finally { window.Close(); }
+            Assert.DoesNotContain(Descendants<CheckBox>(view), box =>
+                box.DataContext is UpdateSequenceChoiceViewModel choice && choice.Step.Id is "BIOS" or "drivers-unoffered" && box.IsVisible);
+            Invoke("SkipUpdateButton");
+            await WpfConditionWait.CompletionAsync(pending, "annulation sans exécution", deadline);
+            Assert.False(f.Vm.IsValidationOpen);
+            Assert.True(f.Vm.IsIdle);
         }
         finally
         {
-            f.Vm.SkipDecisionCommand.Execute(null);
-            await pending;
+            if (f.Vm.IsValidationOpen) f.Vm.SkipDecisionCommand.Execute(null);
+            window.Close();
         }
+        Assert.Null(f.History.Report);
+        Assert.Equal(0, f.Backend.ExecutionCalls);
         Assert.Empty(f.Backend.DriverCalls);
         Assert.Empty(f.Backend.InstalledPackages);
         Assert.Equal(0, f.Confirmation.Calls);
@@ -131,27 +171,27 @@ public sealed class D1bisCPanelTests
             Assert.Equal(scenario == "cancelled" ? "non lancée" : "reste à installer", second.Status);
             var package = Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:WinGet:" + PackageId);
             Assert.Equal(PackageName, package.Title);
-            Assert.Equal(scenario == "cancelled" ? "non lancée" : "mis à jour", package.Status);
+            Assert.Equal(Unsupported, package.Status);
             Assert.Equal(Unsupported, Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers-unoffered").Status);
-            Assert.Equal("1 pilote sans mise à jour proposée : rien à faire", Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers-unoffered").Title);
+            Assert.Equal("Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.", Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers-unoffered").Title);
             Assert.DoesNotContain(f.Vm.Operation.Steps, c => c.Key == "Driver:drivers");
             Assert.DoesNotContain("Tout est à jour", f.Vm.Operation.FinalSummary);
             Assert.DoesNotContain("Pilotes : à jour", source);
             if (scenario == "partial")
             {
-                Assert.Equal(new[] { PackageId }, f.Backend.InstalledPackages);
-                Assert.Contains("2 mis à jour", source);
+                Assert.Empty(f.Backend.InstalledPackages);
+                Assert.Contains("1 mis à jour", source);
                 Assert.Contains("1 reste à installer", source);
                 Assert.Contains(Unsupported, source);
-                Assert.Equal("Pilotes : reste à installer — 2 mis à jour, 1 reste à installer, 2 non pris en charge automatiquement", source);
+                Assert.Equal("Pilotes : reste à installer — 1 mis à jour, 1 reste à installer, 4 non pris en charge automatiquement", source);
             }
             else
             {
                 Assert.Empty(f.Backend.InstalledPackages);
                 Assert.Equal(new[] { "first" }, f.Backend.DriverCalls);
                 Assert.Contains("1 mis à jour", source);
-                Assert.Contains("2 non lancées", source);
-                Assert.Equal("Pilotes : non lancée — 1 mis à jour, 2 non lancées, 2 non pris en charge automatiquement", source);
+                Assert.Contains("1 non lancée", source);
+                Assert.Equal("Pilotes : non lancée — 1 mis à jour, 1 non lancée, 4 non pris en charge automatiquement", source);
             }
         }
         Assert.All(f.Vm.Operation.Steps.Where(c => c.Key.StartsWith("Driver:", StringComparison.Ordinal)), card =>
@@ -230,7 +270,7 @@ public sealed class D1bisCPanelTests
                 var bios = Assert.Single(vm.SequenceChoices, choice => choice.Step.Id == "BIOS");
                 AssertInformationRow(host, bios, BiosTitle);
                 foreach (var provider in vm.SequenceChoices.Where(choice => choice.Step.Id == "drivers-unoffered"))
-                    AssertInformationRow(host, provider, "1 pilote sans mise à jour proposée : rien à faire");
+                    AssertInformationRow(host, provider, "Fournisseurs détectés : Autre fabricant. Versions hors Windows Update à vérifier chez le fabricant.");
                 Assert.All(vm.SequenceChoices.Where(choice => choice.Step.Component == UpdateComponent.Driver && choice.Step.IsInformational), choice =>
                 {
                     Assert.False(choice.CanSelect); Assert.False(choice.IsSelected);
@@ -290,8 +330,16 @@ public sealed class D1bisCPanelTests
         public Task<UpdateScanReport> ScanAsync(UpdateScanRequest request, IProgress<string>? progress, CancellationToken token) =>
             Task.FromResult(new UpdateScanReport { Winget = new WingetAvailability { IsAvailable = true } });
     }
+    private const string FirstIdentity = "11111111-1111-1111-1111-111111111111:1";
+    private const string SecondIdentity = "22222222-2222-2222-2222-222222222222:2";
     private sealed class Backend(string scenario) : IUpdateSequenceBackend, IDriverSequenceBackend, IDriverInventoryReader, IBiosInformationReader, IDriverPackageSource
     {
+        public int ExecutionCalls { get; private set; }
+        public Task<IReadOnlyList<UpdateSequenceStep>?> WindowsPlanAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<UpdateSequenceStep>?>(scenario == "offers" ? [
+                new WindowsOffer(FirstIdentity, FirstTitle, Driver: true, Feature: false, Optional: true, Firmware: false).Step("Microsoft Update"),
+                new WindowsOffer(SecondIdentity, SecondTitle, Driver: true, Feature: false, Optional: true, Firmware: false).Step("Microsoft Update")
+            ] : null);
         public IDriverInventoryReader DriverInventory => this;
         public IBiosInformationReader Bios => this;
         public IDriverPackageSource DriverPackages => this;
@@ -317,10 +365,14 @@ public sealed class D1bisCPanelTests
         }
         public Task<UpdateSourceVerification> VerifyAsync(UpdateComponent component, CancellationToken token) =>
             Task.FromResult(new UpdateSourceVerification(component, "à jour", "Contrôle global vide ; les résultats individuels restent prioritaires."));
-        public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token) =>
-            Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Étape exécutée."));
+        public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token)
+        {
+            ExecutionCalls++;
+            return Task.FromResult(new UpdateSequenceStepResult(step, true, false, "Étape exécutée."));
+        }
         public Task<IReadOnlyList<UpdateSequenceStepResult>> ExecuteGroupAsync(IReadOnlyList<UpdateSequenceStep> steps, CancellationToken token)
         {
+            ExecutionCalls++;
             if (steps.All(s => s.Component is UpdateComponent.Defender or UpdateComponent.MicrosoftUpdate))
                 return Task.FromResult<IReadOnlyList<UpdateSequenceStepResult>>([new(new("restore", "Point de restauration", UpdateComponent.Restore), true, false, "Point vérifié.") { RestorePointVerified = true }]);
             var results = new List<UpdateSequenceStepResult>();

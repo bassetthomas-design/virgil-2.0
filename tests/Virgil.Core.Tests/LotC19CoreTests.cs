@@ -33,7 +33,10 @@ public sealed class LotC19CoreTests
         var result = await Execute(runner, App(), cancellation.Token);
 
         Assert.False(result.Succeeded);
-        Assert.EndsWith("Mise à jour non terminée : paquet introuvable dans cette source (code 0x8A150014). Relancez l'analyse.", result.Message);
+        Assert.Contains("Mise à jour non terminée : paquet introuvable dans cette source (code 0x8A150014). Relancez l'analyse.", result.Message);
+        Assert.Contains("migration officielle", result.Message);
+        Assert.Contains("MSI/MSIX/EXE", result.Message);
+        Assert.Contains("https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows", result.Message);
         Assert.Equal("Id=Microsoft.PowerShell ; source=winget ; version demandée=7.7.0.0 ; code=0x8A150014 ; versions connues=7.7.0.0, 7.6.3.0", result.TechnicalDetails);
         var show = Assert.Single(runner.Calls, call => call.Request.Arguments[0] == "show");
         Assert.Equal(new[] { "show", "--id", PackageId, "--exact", "--source", "winget", "--versions",
@@ -56,9 +59,64 @@ public sealed class LotC19CoreTests
         var result = await Execute(runner, App() with { SourceName = "" });
 
         Assert.False(result.Succeeded);
-        Assert.Equal("Id=Microsoft.PowerShell ; source=non précisée ; version demandée=7.7.0.0 ; code=0x8A150014 ; versions connues=non lues", result.TechnicalDetails);
-        var show = Assert.Single(runner.Calls, call => call.Request.Arguments[0] == "show");
-        Assert.DoesNotContain("--source", show.Request.Arguments);
+        Assert.Contains("non vérifiable", result.Message);
+        Assert.Empty(runner.Calls);
+        var scoped = await Execute(runner, App());
+        Assert.False(scoped.Succeeded);
+        Assert.Contains("0x8A150014", scoped.Message);
+        Assert.EndsWith("versions connues=non lues", scoped.TechnicalDetails);
+        Assert.Contains("--source", Assert.Single(runner.Calls, call => call.Request.Arguments[0] == "show").Request.Arguments);
+    }
+
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("timeout-exception")]
+    [InlineData("internal-cancellation")]
+    [InlineData("io")]
+    public async Task Diagnostic_failure_preserves_the_original_upgrade_error(string failure)
+    {
+        var runner = new Runner(request => request.Arguments[0] switch
+        {
+            "upgrade" => new(NotFound, "", ""),
+            "show" => failure switch
+            {
+                "timeout" => new(0, "Version\n-------\n7.7.0.0", "", TimedOut: true),
+                "timeout-exception" => throw new TimeoutException(),
+                "internal-cancellation" => throw new OperationCanceledException(),
+                _ => throw new IOException("diagnostic privé")
+            },
+            _ => new(0, "v1.8.0", "")
+        });
+
+        var result = await Execute(runner, App());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("paquet introuvable dans cette source (code 0x8A150014)", result.Message);
+        Assert.Contains("https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows", result.Message);
+        Assert.DoesNotContain("diagnostic privé", result.Message);
+        Assert.EndsWith("code=0x8A150014 ; versions connues=non lues", result.TechnicalDetails);
+        Assert.Single(runner.Calls, call => call.Request.Arguments[0] == "upgrade");
+        Assert.Single(runner.Calls, call => call.Request.Arguments[0] == "show");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task User_cancellation_during_diagnostic_is_propagated(bool throws)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runner = new Runner(request =>
+        {
+            if (request.Arguments[0] == "upgrade") return new(NotFound, "", "");
+            if (request.Arguments[0] != "show") return new(0, "v1.8.0", "");
+            cancellation.Cancel();
+            if (throws) cancellation.Token.ThrowIfCancellationRequested();
+            return new(-1, "", "", Cancelled: true);
+        });
+
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Execute(runner, App(), cancellation.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.Single(runner.Calls, call => call.Request.Arguments[0] == "show");
     }
 
     [Theory]
@@ -285,6 +343,12 @@ public sealed class LotC19CoreTests
         public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken)
         {
             Calls.Add((request, cancellationToken));
+            if (request.Arguments[0] == "list" && Calls.Any(c => c.Request.Arguments[0] == "--version"))
+            {
+                var id = request.Arguments[2];
+                var updated = Calls.Any(c => c.Request.Arguments[0] == "upgrade" && c.Request.Arguments.Contains(id));
+                return Task.FromResult(new ProcessRunResult(0, $"Name {"Id",-24} Version\n---------------------------------------\nApp  {id,-24} {(updated ? "7.7.0.0" : "7.6.10.0")}", ""));
+            }
             return Task.FromResult(run(request));
         }
 

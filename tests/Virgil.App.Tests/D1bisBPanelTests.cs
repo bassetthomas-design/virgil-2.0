@@ -33,8 +33,8 @@ public sealed class D1bisBPanelTests
         Assert.Equal(2, choices.Length);
         var steam = Assert.Single(choices, c => c.Step.Id == "Steam");
         var epic = Assert.Single(choices, c => c.Step.Id == "Epic Games");
-        Assert.Contains(scenario == "no-session" ? "non pris en charge automatiquement" : "relancer en silencieux pour les jeux", steam.Title);
-        Assert.Contains("Epic Games : fermer ; jeux non pris en charge automatiquement", epic.Title);
+        Assert.Contains(scenario == "no-session" ? "non pris en charge automatiquement" : "fermeture douce et relance vérifiée", steam.Title);
+        Assert.Contains("Epic Games : autoriser la fermeture douce si le client est aussi coché ; jeux à gérer dans le lanceur", epic.Title);
         Assert.All(choices, c => Assert.True(c.CanSelect));
         if (scenario == "partial") await Capture(vm, "confirmation");
         foreach (var choice in vm.SequenceChoices) choice.IsSelected = choice.Step.Component is UpdateComponent.Launcher or UpdateComponent.WingetFinal;
@@ -47,7 +47,7 @@ public sealed class D1bisBPanelTests
         {
             var card = Assert.Single(vm.Operation.Steps, c => c.Key == "Launcher:Steam");
             Assert.Equal("non pris en charge automatiquement", card.Status);
-            Assert.Contains("Steam n’était pas connecté", card.Detail);
+            Assert.Contains("Session Steam absente ou hors ligne", card.Detail);
             Assert.Equal(0, backend.Launches);
         }
         else
@@ -56,7 +56,7 @@ public sealed class D1bisBPanelTests
             var remaining = Assert.Single(vm.Operation.Steps, c => c.Key == "SteamGame:20");
             Assert.Equal("reste à installer", remaining.Status);
             Assert.Contains("Steam continue en arrière-plan", remaining.Detail);
-            Assert.Equal("à jour selon Steam", Assert.Single(vm.Operation.Steps, c => c.Key == "SteamGame:30").Status);
+            Assert.Equal("à vérifier", Assert.Single(vm.Operation.Steps, c => c.Key == "SteamGame:30").Status);
             Assert.Contains("1 mis à jour", source);
             Assert.Contains("1 reste à installer", source);
             Assert.Equal(1, backend.Launches);

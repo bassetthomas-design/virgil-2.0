@@ -20,6 +20,7 @@ public static class WingetUpgradeParser
             {
                 var tokens = Regex.Matches(line, @"\S+");
                 starts = tokens.Count == 5 ? tokens.Select(token => token.Index).ToArray() : null;
+                if (starts == null) ignoredRow = true;
                 table++;
                 i++;
                 continue;
@@ -27,6 +28,7 @@ public static class WingetUpgradeParser
             if (starts is null) continue;
             if (string.IsNullOrWhiteSpace(line) || line.Length <= starts[4])
             {
+                if (!string.IsNullOrWhiteSpace(line) && !Regex.IsMatch(line.Trim(), @"^\d+\s+")) ignoredRow = true;
                 starts = null;
                 continue;
             }

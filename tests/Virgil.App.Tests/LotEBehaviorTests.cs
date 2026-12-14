@@ -29,7 +29,7 @@ public sealed class LotEBehaviorTests
             Assert.Equal(UpdateComponent.Winget, step.Component);
             if (step.Id == "a") scan.Remaining.Remove("a");
             return Task.FromResult(new UpdateSequenceStepResult(step, step.Id != "b" || !refusal, reboot,
-                step.Id == "b" && refusal ? "Installation refusée, malgré le mot réussi." : "Installation réussie."));
+                step.Id == "b" && refusal ? "Installation refusée, malgré le mot réussi." : "Installation réussie.") { VerifiedStatus = step.Id == "a" ? "mis à jour" : null });
         };
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in f.Vm.SequenceChoices)
@@ -40,6 +40,11 @@ public sealed class LotEBehaviorTests
         Assert.Equal(reboot ? "redémarrage nécessaire" : "mis à jour", Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Winget:a").Status);
         Assert.Equal(refusal ? "en erreur" : "reste à installer", Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Winget:b").Status);
         Assert.Equal("reste à installer", Assert.Single(f.Vm.SingleCards, c => c.Key == "Winget:c").Status);
+        if (reboot)
+        {
+            Assert.Single(f.Backend.Executed);
+            Assert.Contains("Non lancée : redémarrage requis", Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Winget:b").Detail);
+        }
         Assert.Equal(100d, f.Vm.Operation.Percent);
         Assert.Equal(2, scan.Calls);
         var panel = new OperationProgressPanel { DataContext = f.Vm.Operation };

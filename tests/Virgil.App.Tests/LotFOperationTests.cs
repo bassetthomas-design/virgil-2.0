@@ -18,7 +18,7 @@ namespace Virgil.Tests;
 public sealed class LotFOperationTests
 {
     [Theory]
-    [InlineData(false, false, false, OperationFinalState.Succeeded)]
+    [InlineData(false, false, false, OperationFinalState.NeedsReview)]
     [InlineData(false, true, false, OperationFinalState.NeedsReview)]
     [InlineData(false, false, true, OperationFinalState.NeedsReview)]
     [InlineData(true, true, false, OperationFinalState.Failed)]
@@ -28,12 +28,20 @@ public sealed class LotFOperationTests
         f.Backend.Handler = (step, _) =>
         {
             if (step.Id == "a" || !remaining) scan.Remaining.Remove(step.Id);
-            return Task.FromResult(new UpdateSequenceStepResult(step, step.Id != "b" || !refusal, reboot, "Installation réussie malgré un éventuel refus."));
+            return Task.FromResult(new UpdateSequenceStepResult(step, step.Id != "b" || !refusal, reboot, "Installation réussie malgré un éventuel refus.") { VerifiedStatus = !scan.Remaining.Contains(step.Id) ? "mis à jour" : null });
         };
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Winget;
         f.Vm.ExecuteDecisionCommand.Execute(null); await pending;
         Assert.Equal(expected, f.Vm.Operation.FinalState);
+        Assert.Equal(reboot ? 1 : 3, f.Backend.Executed.Count);
+        if (!remaining && !reboot)
+        {
+            Assert.Empty(scan.Remaining);
+            Assert.Contains("non sélectionné", f.Vm.Operation.FinalSummary);
+            Assert.All(f.Vm.Operation.Steps.Where(s => s.Key.StartsWith("Winget:", StringComparison.Ordinal)),
+                card => Assert.Equal("mis à jour", card.Status));
+        }
         Assert.Contains((string)Read(f.Vm.Operation, "Remark"), Expected[expected.ToString() + (expected == OperationFinalState.Succeeded ? "Humour" : "")]);
         Assert.Equal(expected == OperationFinalState.Failed ? VirgilCoreState.Error : expected == OperationFinalState.Succeeded ? VirgilCoreState.Success : VirgilCoreState.Warning, f.Vm.MiniCoreState);
         var face = new VirgilCoreControl(); face.SetState(f.Vm.MiniCoreState);

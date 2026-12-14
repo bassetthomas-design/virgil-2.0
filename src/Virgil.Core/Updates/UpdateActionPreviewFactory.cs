@@ -8,9 +8,10 @@ namespace Virgil.Core.Updates;
 public static class UpdateActionPreviewFactory
 {
     public static ActionPreview CreateSingle(UpdateSequenceStep step) => new("updates.single", "Mettre à jour " + step.Title,
-        UpdateSequenceService.IsElevated(step.Component) ? RiskLevel.Sensitive : RiskLevel.Low,
+        UpdateSequenceService.IsElevated(step.Component) || LauncherCardSummary.Effects([step]).Any()
+            ? RiskLevel.Sensitive : RiskLevel.Low,
         [step.Title], new Dictionary<string, string> { ["Step"] = System.Text.Json.JsonSerializer.Serialize(step) },
-        ["Même méthode que « Tout mettre à jour ».", "Aucun redémarrage automatique."],
+        [.. LauncherCardSummary.Effects([step]), "Même méthode que « Tout mettre à jour ».", "Aucun redémarrage automatique."],
         UpdateSequenceService.IsElevated(step.Component), true, Reversibility.Partial,
         UpdateSequenceService.IsElevated(step.Component) ? ["Point de restauration"] : []);
 
@@ -22,6 +23,8 @@ public static class UpdateActionPreviewFactory
         {
             ["InstalledVersion"] = item.InstalledVersion,
             ["AvailableVersion"] = item.AvailableVersion,
+            ["Scope"] = item.Scope,
+            ["SourceName"] = item.SourceName,
             ["Source"] = item.Source.ToString(),
             ["Executable"] = command?.ExecutablePath ?? string.Empty,
             ["ArgumentCount"] = (command?.Arguments.Count ?? 0).ToString(CultureInfo.InvariantCulture)

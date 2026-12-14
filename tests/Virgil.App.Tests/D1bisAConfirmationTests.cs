@@ -25,7 +25,7 @@ public sealed class D1bisAConfirmationTests
             Assert.True(f.Vm.IsSequencePreview);
             var applications = f.Vm.SequenceChoices.Where(c => c.Step.Application is not null).ToArray();
             Assert.Collection(applications,
-                choice => Assert.Equal("WinGetUI : 5.0 → 6.0 (Applications)", choice.Title),
+                choice => Assert.Equal("WinGetUI • winget/vendor.tool (user) : 5.0 → 6.0", choice.Title),
                 choice => Assert.Equal("Photos : 1.0 (Microsoft Store)", choice.Title),
                 choice => Assert.Equal("Éditeur local : 3.2 — non pris en charge automatiquement", choice.Title));
             var store = Assert.Single(applications, c => c.Step.Component == UpdateComponent.Store);
@@ -57,7 +57,7 @@ public sealed class D1bisAConfirmationTests
         var f = new Fixture(finalAvailable);
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in f.Vm.SequenceChoices) choice.IsSelected = choice.Step.Component == UpdateComponent.Winget;
-        Assert.Equal("WinGetUI : 5.0 → 6.0 (Applications)", Assert.Single(f.Vm.SequenceChoices, c => c.IsSelected && c.CanSelect).Title);
+        Assert.Equal("WinGetUI • winget/vendor.tool (user) : 5.0 → 6.0", Assert.Single(f.Vm.SequenceChoices, c => c.IsSelected && c.CanSelect).Title);
         f.Vm.ExecuteDecisionCommand.Execute(null);
         await pending;
         var card = Assert.Single(f.Vm.Operation.Steps, c => c.Key == "Winget:vendor.tool");
@@ -137,7 +137,7 @@ public sealed class D1bisAConfirmationTests
             Task.FromResult(new UpdateScanReport
             {
                 Winget = new WingetAvailability { IsAvailable = ++_calls == 1 || finalAvailable },
-                Items = _calls == 1 ? [new UpdateItem { Id = "vendor.tool", Name = "WinGetUI", InstalledVersion = "5.0", AvailableVersion = "6.0", Source = UpdateSource.Winget }] : []
+                Items = _calls == 1 ? [new UpdateItem { Id = "vendor.tool", Name = "WinGetUI", SourceName = "winget", Scope = "user", InstalledVersion = "5.0", AvailableVersion = "6.0", Source = UpdateSource.Winget }] : []
             });
     }
     private sealed class Backend : IUpdateSequenceBackend, IStoreUpdateBackend, IOutsideWingetBackend
@@ -148,7 +148,7 @@ public sealed class D1bisAConfirmationTests
         public Task<UpdateSequenceStepResult> ExecuteAsync(UpdateSequenceStep step, CancellationToken token)
         {
             Executed.Add(step);
-            return Task.FromResult(new UpdateSequenceStepResult(step, true, false, step.Title + " : installation réussie.") { RestorePointVerified = true });
+            return Task.FromResult(new UpdateSequenceStepResult(step, true, false, step.Title + " : installation réussie.") { RestorePointVerified = true, VerifiedStatus = "mis à jour" });
         }
     }
     private sealed class StoreClient : IStoreUpdateClient

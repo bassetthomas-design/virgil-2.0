@@ -33,8 +33,8 @@ public sealed class WingetClientModuleTests
     {
         var arguments = WingetUpdateScanService.BuildScanArguments(WingetAvailabilityService.GetCapabilities("1.8.0"));
         Assert.Equal("upgrade", arguments[0]);
-        Assert.Contains("--include-unknown", arguments);
-        Assert.Contains("--include-pinned", arguments);
+        Assert.DoesNotContain("--include-unknown", arguments);
+        Assert.DoesNotContain("--include-pinned", arguments);
         Assert.Contains("--disable-interactivity", arguments);
         Assert.DoesNotContain("--all", arguments);
         Assert.DoesNotContain("--id", arguments);
@@ -43,7 +43,7 @@ public sealed class WingetClientModuleTests
     }
 
     [Fact]
-    public async Task Empty_module_inventory_never_installs_or_runs_cli_upgrade_during_scan()
+    public async Task Empty_module_inventory_never_installs_or_targets_a_package_during_scan()
     {
         var runner = new ScanRunner { Json = "[]" };
         var service = new WingetUpdateScanService(new WingetAvailabilityService(runner, ["winget.exe"]), runner,
@@ -55,7 +55,7 @@ public sealed class WingetClientModuleTests
         Assert.False(report.IsWingetClientModuleMissing);
         Assert.Equal(3, runner.Requests.Count);
         Assert.Contains(runner.Requests, request =>
-            request.Arguments.Contains("upgrade") && request.Arguments.Contains("--include-unknown"));
+            request.Arguments.Contains("upgrade") && !request.Arguments.Contains("--id"));
         Assert.All(runner.Requests, request => Assert.DoesNotContain("Install-Module", string.Join(" ", request.Arguments)));
     }
 
@@ -75,7 +75,7 @@ public sealed class WingetClientModuleTests
         var plan = authority.Issue(UpdateActionPreviewFactory.Create(item), new(ConfirmationLevel.Reinforced, null));
         var execution = new WingetUpdateExecutionService(availability, runner, authority);
         Assert.Equal(UpdateItemStatus.Completed, (await execution.ExecuteAsync(item, plan, CancellationToken.None)).Status);
-        var upgrade = Assert.Single(runner.Requests, r => r.Arguments.Contains("--id"));
+        var upgrade = Assert.Single(runner.Requests, r => r.Arguments.Contains("--id") && r.Arguments.Contains("upgrade"));
         var arguments = upgrade.Arguments.ToList();
         Assert.Equal("2.0", arguments[arguments.IndexOf("--version") + 1]);
         Assert.DoesNotContain("99.0", arguments);
@@ -112,6 +112,8 @@ public sealed class WingetClientModuleTests
             Requests.Add(request);
             return Task.FromResult(new ProcessRunResult(0, request.FileName == "powershell.exe" ? Json
                 : request.Arguments.Count == 1 && request.Arguments[0] == "--version" ? "1.8.0"
+                : request.Arguments[0] == "list" && Requests.Any(r => r.Arguments.Contains("--id") && r.Arguments.Contains("upgrade"))
+                    ? "Name    Id              Version\n----------------------------------\nDiscord Discord.Discord 2.0"
                 : "Name    Id              Version Available Source\n-------------------------------------------------\nDiscord Discord.Discord 1.0     2.0       winget", string.Empty));
         }
         public Task<ProcessLaunchResult> LaunchAsync(ProcessLaunchRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();

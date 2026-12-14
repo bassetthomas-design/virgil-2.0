@@ -13,9 +13,11 @@ public sealed class D1UpdateVerificationTests
     [InlineData(UpdateComponent.Windows)]
     [InlineData(UpdateComponent.Driver)]
     [InlineData(UpdateComponent.WindowsFeatureUpgrade)]
-    public async Task Remaining_marker_means_updates_left_and_never_a_safety_block(UpdateComponent component)
+    public async Task Remaining_WUA_offer_means_updates_left_and_never_a_safety_block(UpdateComponent component)
     {
-        var backend = new WindowsUpdateSequenceBackend(new Runner { Result = new(0, "VIRGIL_REMAINING", "") }, null!, null!, () => "");
+        var backend = new WindowsUpdateSequenceBackend(new Runner { Result = new(0, System.Text.Json.JsonSerializer.Serialize(new UpdateCatalog(true, false,
+            [new("11111111-1111-1111-1111-111111111111:1", "Offre", component == UpdateComponent.Driver,
+                component == UpdateComponent.WindowsFeatureUpgrade, false, false)])), "") }, null!, null!, () => "");
         var check = await backend.VerifyAsync(component, CancellationToken.None);
         Assert.Equal("reste à installer", check.Status);
         Assert.False(check.IsCurrent);
@@ -69,26 +71,28 @@ public sealed class D1UpdateVerificationTests
     [InlineData(UpdateComponent.Defender)]
     [InlineData(UpdateComponent.MicrosoftUpdate)]
     [InlineData(UpdateComponent.WindowsFeatureUpgrade)]
-    public async Task Backend_final_checks_only_read_and_require_an_exact_success_marker(UpdateComponent component)
+    public async Task Backend_final_checks_only_read_and_require_structured_evidence(UpdateComponent component)
     {
         var runner = new Runner();
         var backend = new WindowsUpdateSequenceBackend(runner, null!, null!, () => throw new InvalidOperationException());
-        foreach (var marker in new[] { "VIRGIL_CURRENT", "VIRGIL_REMAINING", "", "unexpected" })
+        var current = System.Text.Json.JsonSerializer.Serialize<object>(component == UpdateComponent.Defender
+            ? new DefenderVersions("1", "2", "3", true) : new UpdateCatalog(true, false, []));
+        foreach (var marker in new[] { current, "VIRGIL_CURRENT", "VIRGIL_REMAINING", "", "unexpected" })
         {
             runner.Result = new(0, marker, "");
             var check = await backend.VerifyAsync(component, CancellationToken.None);
-            Assert.Equal(marker == "VIRGIL_CURRENT", check.IsCurrent);
+            Assert.Equal(marker == current, check.IsCurrent);
         }
-        runner.Result = new(1, "VIRGIL_CURRENT", "échec");
+        runner.Result = new(1, current, "échec");
         Assert.Equal("indisponible", (await backend.VerifyAsync(component, CancellationToken.None)).Status);
         foreach (var result in new[] { new ProcessRunResult(1, "", "VIRGIL_WUA_001"),
-            new ProcessRunResult(0, "VIRGIL_CURRENT", "VIRGIL_WUA_001"),
+            new ProcessRunResult(0, current, "VIRGIL_WUA_001"),
             new ProcessRunResult(0, "VIRGIL_WUA_001", "") })
         {
             runner.Result = result;
             var incomplete = await backend.VerifyAsync(component, CancellationToken.None);
             Assert.Equal("indisponible", incomplete.Status);
-            Assert.Contains("incomplète", incomplete.Detail);
+            Assert.Contains("indisponible", incomplete.Detail);
         }
         Assert.All(runner.Requests, request =>
         {
