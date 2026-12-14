@@ -210,6 +210,22 @@ public sealed class LotC23NettoyageTests
     };
 
     [Fact]
+    public void T22_WindowsOldWarnsUsersLoss()
+    {
+        var root = Directory.CreateTempSubdirectory("VirgilOldText-");
+        try
+        {
+            File.WriteAllText(Path.Combine(root.FullName, "previous.tmp"), "cache");
+            var preview = new WindowsOldSource(root.FullName).Read(CancellationToken.None);
+            Assert.NotNull(preview);
+            Assert.Contains(@"Windows.old\Users", preview.Definition.NotTouched);
+            Assert.Contains("seront définitivement supprimés", preview.Definition.NotTouched);
+            Assert.DoesNotContain("Windows actuel, fichiers personnels et applications installées.", preview.Definition.NotTouched);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public void T12_ManualOnly()
     {
         var row = Previous();

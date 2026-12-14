@@ -21,7 +21,7 @@ public sealed class WindowsOldSource(string? detectionRoot = null) : IWindowsOld
         var zone = new CleanupZoneDefinition(CleanupZoneId.WindowsOld, "Windows.old",
             $"Ancienne installation Windows détectée : {files.Sum(f => f.SizeBytes)} octets, {files.Count} fichiers{(errors.Count > 0 ? " (taille indisponible)" : "")}. Suppression par les outils Windows, jamais incluse dans « Tout sélectionner ».",
             root, TimeSpan.Zero, CleanupRiskLevel.Medium, "Suppression définitive : retour à la version précédente de Windows impossible ensuite.",
-            "Suppression de Windows.old par l'outil Windows de nettoyage de disque.", "Windows actuel, fichiers personnels et applications installées.", 300)
+            "Suppression de Windows.old par l'outil Windows de nettoyage de disque.", "Windows actuel, ses fichiers personnels actuels et ses applications installées ne sont pas touchés. Les fichiers restés dans Windows.old\\Users (ancienne installation) seront définitivement supprimés.", 300)
         { Classification = CleanupClassification.AdvancedCleanable, IsExecutable = files.Count > 0,
             RequiresElevation = true, RequiresReinforcedConfirmation = true };
         return new(zone, DateTimeOffset.UtcNow, files.Count, files.Count, files.Sum(f => f.SizeBytes), 0, [], errors);

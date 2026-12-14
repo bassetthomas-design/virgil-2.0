@@ -14,8 +14,8 @@ public sealed class LotC23NettoyageAppTests
     private const CleanupZoneId Do = CleanupZoneId.DeliveryOptimizationCache;
     private const CleanupZoneId Temp = CleanupZoneId.UserTemporaryFiles;
     private const string Personal = "Dossier personnel inclus : ces fichiers seront supprimés définitivement. Vérifiez l'arbre puis répondez OUI.";
-    private const string Previous = "Windows.old inclus : l'ancienne installation de Windows sera supprimée définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Répondez OUI seulement si vous en êtes sûr.";
-    private const string Both = "Dossier personnel et Windows.old inclus : ces fichiers seront supprimés définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Vérifiez l'arbre puis répondez OUI.";
+    private const string Previous = "Windows.old inclus : l'ancienne installation de Windows sera supprimée définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Tout ce qui reste dans Windows.old, y compris les anciens fichiers personnels de Windows.old\\Users, sera perdu : récupérez-les avant. Répondez OUI seulement si vous en êtes sûr.";
+    private const string Both = "Dossier personnel et Windows.old inclus : ces fichiers seront supprimés définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Tout ce qui reste dans Windows.old, y compris les anciens fichiers personnels de Windows.old\\Users, sera perdu : récupérez-les avant. Vérifiez l'arbre puis répondez OUI.";
     private static string F(long bytes) => ScanRules.FormatBytes(bytes);
 
     private static CleanupZonePreview Row(CleanupZoneId id, int count = 1, long bytes = 10, string? error = null)
@@ -75,7 +75,7 @@ public sealed class LotC23NettoyageAppTests
             Assert.Equal("Fichiers : suppression définitive, aucune restauration possible.\nAnciennes mises à jour Windows : l'outil DISM peut durer de longues minutes, parfois plus d'une heure, et ne s'interrompt pas. N'éteignez pas et ne redémarrez pas le PC avant la fin.", f.Vm.ValidationWarning);
         else
         {
-            Assert.Contains("Windows.old : suppression définitive de l'ancienne installation. Vous ne pourrez plus revenir à la version précédente de Windows. Confirmez par OUI.", f.Vm.ValidationWarning);
+            Assert.Contains("Windows.old : suppression définitive de l'ancienne installation. Vous ne pourrez plus revenir à la version précédente de Windows. Tout ce qui reste dans Windows.old, y compris les anciens fichiers personnels de Windows.old\\Users, sera perdu : récupérez-les avant. Confirmez par OUI.", f.Vm.ValidationWarning);
             Assert.DoesNotContain("Dossier personnel", f.Vm.ValidationWarning);
         }
         f.Vm.CancelDecisionCommand.Execute(null);

@@ -120,10 +120,10 @@ public partial class CleanupViewModel : ObservableObject
     [ObservableProperty] private string criticalConfirmationNotice = string.Empty;
 
     public const string PersonalNotice = "Dossier personnel inclus : ces fichiers seront supprimés définitivement. Vérifiez l'arbre puis répondez OUI.";
-    public const string WindowsOldNotice = "Windows.old inclus : l'ancienne installation de Windows sera supprimée définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Répondez OUI seulement si vous en êtes sûr.";
-    public const string PersonalAndWindowsOldNotice = "Dossier personnel et Windows.old inclus : ces fichiers seront supprimés définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Vérifiez l'arbre puis répondez OUI.";
+    public const string WindowsOldNotice = "Windows.old inclus : l'ancienne installation de Windows sera supprimée définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Tout ce qui reste dans Windows.old, y compris les anciens fichiers personnels de Windows.old\\Users, sera perdu : récupérez-les avant. Répondez OUI seulement si vous en êtes sûr.";
+    public const string PersonalAndWindowsOldNotice = "Dossier personnel et Windows.old inclus : ces fichiers seront supprimés définitivement et vous ne pourrez plus revenir à la version précédente de Windows. Tout ce qui reste dans Windows.old, y compris les anciens fichiers personnels de Windows.old\\Users, sera perdu : récupérez-les avant. Vérifiez l'arbre puis répondez OUI.";
     private const string ComponentStoreWarning = "Anciennes mises à jour Windows : l'outil DISM peut durer de longues minutes, parfois plus d'une heure, et ne s'interrompt pas. N'éteignez pas et ne redémarrez pas le PC avant la fin.";
-    private const string WindowsOldWarning = "Windows.old : suppression définitive de l'ancienne installation. Vous ne pourrez plus revenir à la version précédente de Windows. Confirmez par OUI.";
+    private const string WindowsOldWarning = "Windows.old : suppression définitive de l'ancienne installation. Vous ne pourrez plus revenir à la version précédente de Windows. Tout ce qui reste dans Windows.old, y compris les anciens fichiers personnels de Windows.old\\Users, sera perdu : récupérez-les avant. Confirmez par OUI.";
 
     public static string CriticalNoticeFor(IReadOnlyList<CleanupZonePreview> zones)
     {
