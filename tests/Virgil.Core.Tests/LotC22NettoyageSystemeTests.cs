@@ -272,7 +272,7 @@ public sealed class LotC22NettoyageSystemeTests
         Assert.Equal(description, zone.Description);
         Assert.False(Definition(CleanupZoneId.WindowsOld).IsExecutable);
         Assert.False(Definition(CleanupZoneId.MicrosoftStoreCache).IsExecutable);
-        Assert.Equal(new[] { Wu, Do, Components }, Enum.GetValues<CleanupZoneId>().Where(SystemCleanupZones.Handles));
+        Assert.Equal(new[] { Wu, Do, CleanupZoneId.WindowsOld, Components }, Enum.GetValues<CleanupZoneId>().Where(SystemCleanupZones.Handles));
     }
 
     [Theory]

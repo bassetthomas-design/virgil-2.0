@@ -12,7 +12,7 @@ namespace Virgil.Tests;
 
 public sealed class LotC20CoreTests
 {
-    private const string NoUpdate = "Aucune mise à jour à installer n'est détectée : aucune action proposée par Virgil.";
+    private const string NoUpdate = "Aucune mise à jour d'application détectée au dernier scan approfondi (Windows Update et pilotes non comptés) : aucune action proposée par Virgil.";
     private const string Folder = @"\Microsoft\Windows\Foo\";
     private static readonly DiagnosticSnapshot Healthy = DiagnosticAnalysisTests.Healthy();
 
@@ -61,7 +61,7 @@ public sealed class LotC20CoreTests
         Assert.Contains("Consultez Mises à jour avant toute intervention.", detected.Description);
         Assert.Equal(DiagnosticSuggestion.None, missing.Suggestion);
         Assert.Equal("Code problème 10, statut 24.", missing.Description);
-        Assert.Equal("Aucune mise à jour à installer n'est détectée : vérifiez ce périphérique dans le Gestionnaire de périphériques de Windows.",
+        Assert.Equal("Aucune mise à jour d'application détectée au dernier scan approfondi (Windows Update et pilotes non comptés) : vérifiez ce périphérique dans le Gestionnaire de périphériques de Windows.",
             Read<string>(missing, "Recommendation"));
     }
 

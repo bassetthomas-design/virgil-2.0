@@ -161,9 +161,9 @@ public sealed class LotC23NettoyageTests
             [Step(CleanupZoneId.UserTemporaryFiles, 2, 10), Step(Wu, 4, 500), Step(Do, 0, 5000), Step(CleanupZoneId.RecycleBin, 3, 30)], []);
         Assert.Equal(6, CleanupDeletionSummary.FileCount(report));
         Assert.Equal(510, CleanupDeletionSummary.FileBytes(report));
-        Assert.Equal(5000L, typeof(CleanupDeletionSummary).GetMethod("UncountedBytes")!.Invoke(null, [report]));
+        Assert.Equal(5000L, CleanupDeletionSummary.UncountedBytes(report));
         var expected = $"6 fichiers supprimés définitivement ({F(510)} libérés), outils Windows : {F(5000)} libérés (nombre de fichiers non communiqué)";
-        Assert.Equal(expected, typeof(CleanupDeletionSummary).GetMethod("Totals")!.Invoke(null, [report]));
+        Assert.Equal(expected, CleanupDeletionSummary.Totals(report));
         Assert.StartsWith(expected + ". Corbeille :", ReportMapper.FromCleanup(report, 4).Summary);
         var counted = report with { Results = report.Results.Where(s => s.Zone.Id != Do).ToArray() };
         Assert.DoesNotContain("outils Windows", ReportMapper.FromCleanup(counted, 3).Summary);
