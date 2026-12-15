@@ -51,14 +51,14 @@ public sealed record WingetEvidence(bool Success, string Message, string? Status
 
     public static string? Problem(ProcessRunResult result)
     {
-        var output = result.StandardOutput + "\n" + result.StandardError;
+        var output = WingetFailureText.Output(result);
         bool Has(params string[] markers) => markers.Any(s => output.Contains(s, StringComparison.OrdinalIgnoreCase));
         if (result.TimedOut || result.Cancelled || result.LaunchError is not null)
             return "WinGet interrompu ou indisponible.";
-        if (result.ExitCode == unchecked((int)0x8A15008E) || Has("8A15008E", "install technology", "technologie d’installation", "technologie d'installation", "installer type"))
+        if (WingetFailureText.InstallTechnology(output, result.ExitCode))
             return "Technologies incompatibles (MSI/MSIX/EXE) : suivre la migration officielle de l’éditeur. Aucune désinstallation automatique.";
-        if (Has("Failed to update source", "failed when searching source", "failed to open", "0x80070005", "échec de la mise à jour de la source", "échec lors de la recherche", "source indisponible"))
-            return "Source WinGet inaccessible : contrôle incomplet. Vérifiez les sources et les droits.";
+        if (WingetFailureText.Catalog(output))
+            return WingetFailureText.CatalogMessage;
         if (Has("Skipping ", "skipped", "ignoré", "épinglé", "pinned", "not applicable", "failed", "échec", "0x8A15") || !string.IsNullOrWhiteSpace(result.StandardError))
             return "WinGet : élément ignoré, épinglé ou échec partiel. Vérifiez la source et le canal officiel de l’éditeur.";
         return result.ExitCode == 0 ? null : $"WinGet : erreur 0x{result.ExitCode:X8}.";
@@ -77,7 +77,15 @@ public sealed record WingetEvidence(bool Success, string Message, string? Status
         var before = await check.CheckAsync(executable, app, capabilities, token).ConfigureAwait(false);
         if (before.Confirmed) return new(true, $"{key} : déjà à jour (vérifié : {before.InstalledVersion}).", "à jour");
         if (before.InstalledVersion is not { } initial || !WingetInstalledVersionCheck.VersionsMatch(initial, app.InstalledVersion))
-            return new(false, $"{key} : version absente, ambiguë ou différente de l’aperçu ({before.InstalledVersion ?? "?"}). Relancez l’analyse.", "à vérifier");
+        {
+            return new(false, WingetFailureText.VersionProblem(key, app, before),
+                before.CatalogUnavailable ? "indisponible" : "à vérifier")
+            {
+                Unavailable = before.CatalogUnavailable,
+                TechnicalDetails = WingetFailureText.Details(app, "list", before.LastRun!,
+                    $" ; recherches={before.Searches} ; entrées={before.Matches}")
+            };
+        }
 
         var args = WingetUpdateExecutionService.BuildUpgradeArguments(app.Id, capabilities, app.SourceName).ToList();
         args.AddRange(["--version", app.AvailableVersion]);
@@ -86,22 +94,52 @@ public sealed record WingetEvidence(bool Success, string Message, string? Status
         var run = await runner.RunAsync(new(executable, args, TimeSpan.FromMinutes(20)), CancellationToken.None).ConfigureAwait(false);
         var after = await check.CheckAsync(executable, app, capabilities, token).ConfigureAwait(false);
         var proof = $"{key} : {initial} → {after.InstalledVersion ?? "?"} (cible {app.AvailableVersion})";
-        if (Problem(run) is { } problem)
+        var output = WingetFailureText.Output(run);
+        if (ClassifyUpgrade(app, before, run, output) is { } failure)
         {
-            string? details = null;
-            if (run.ExitCode == unchecked((int)0x8A150014))
-            {
-                problem = WingetExitCodeMessages.Describe(run, app.Id, app.Name).Message
-                    + " Vérifiez la source et le format MSI/MSIX/EXE chez l’éditeur.";
-                details = await ReadWingetNotFoundDetailsAsync(runner, executable, app, capabilities, token).ConfigureAwait(false);
-            }
-            else if (run.ExitCode is unchecked((int)0x8A150101) or unchecked((int)0x8A150103) or unchecked((int)0x8A150111) or 3010)
-                problem = WingetExitCodeMessages.Describe(run, app.Id, app.Name).Message;
-            if (string.Equals(app.Id, "Microsoft.PowerShell", StringComparison.OrdinalIgnoreCase))
-                problem += " Pour changer de format, suivez la migration officielle de PowerShell : https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows";
-            return new(false, $"{proof}. {problem}", "en erreur", run.ExitCode == 3010) { TechnicalDetails = details };
+            var (message, migration, reboot, unavailable) = failure;
+            var details = run.ExitCode == unchecked((int)0x8A150014)
+                ? WingetFailureText.AppendExcerpt(await ReadWingetNotFoundDetailsAsync(runner, executable, app, capabilities, token).ConfigureAwait(false), run)
+                : WingetFailureText.Details(app, "upgrade", run);
+            if (migration && WingetFailureText.IsPowerShell(app))
+                message += " Pour changer de format, suivez la migration officielle de PowerShell : https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows";
+            return new(false, $"{proof}. {message}", reboot ? "redémarrage nécessaire" : unavailable ? "indisponible" : "en erreur", reboot)
+                { TechnicalDetails = details, Unavailable = unavailable };
         }
         return after.Confirmed ? new(true, $"{proof}. Application mise à jour : {app.Name}.", "mis à jour")
             : new(false, $"{proof}. {after.FailureMessage(app.AvailableVersion)}", "à vérifier");
     }
+
+    private static (string Message, bool Migration, bool Reboot, bool Unavailable)? ClassifyUpgrade(
+        UpdateItem app, WingetInstalledVersionResult before, ProcessRunResult run, string output)
+    {
+        var code = run.ExitCode;
+        if (WingetFailureText.InstallTechnology(output, code))
+            return (WingetFailureText.TechnologyMessage(app), true, false, false);
+        if (code == unchecked((int)0x80070005) ||
+            (WingetFailureText.Has(output, "0x80070005") && WingetFailureText.InstallerFailed(output)))
+        {
+            var msix = WingetFailureText.Msix(output);
+            return (WingetFailureText.AccessDeniedMessage(app, msix), !msix, false, false);
+        }
+        if (WingetFailureText.NoApplicableInstaller(output, code))
+            return (WingetFailureText.NoInstallerMessage(app, code), false, false, false);
+        if (code is 3010 or 1641 or unchecked((int)0x8A150109) or unchecked((int)0x8A15010B))
+            return (WingetFailureText.FinishRebootMessage(code), false, true, false);
+        if (code == unchecked((int)0x8A15010A))
+            return (WingetFailureText.BeforeRebootMessage, false, true, false);
+        if (WingetFailureText.InProgress(output, code))
+            return (WingetFailureText.InProgressMessage(code), false, false, false);
+        if (code is unchecked((int)0x8A150101) or unchecked((int)0x8A150103) or unchecked((int)0x8A150111))
+            return (WingetExitCodeMessages.Describe(run, app.Id, app.Name).Message, true, false, false);
+        if (!before.ExactIdFound && (code == unchecked((int)0x8A150014) || WingetFailureText.NoInstalledPackage(output)))
+            return (WingetFailureText.MissingIdentityMessage(app), true, false, false);
+        if (code == unchecked((int)0x8A150014))
+            return (WingetExitCodeMessages.Describe(run, app.Id, app.Name).Message +
+                " Vérifiez la source et le format MSI/MSIX/EXE chez l’éditeur.", true, false, false);
+        if (WingetFailureText.Catalog(output))
+            return (WingetFailureText.CatalogMessage, false, false, true);
+        return Problem(run) is { } problem ? (problem, true, false, false) : null;
+    }
+
 }
