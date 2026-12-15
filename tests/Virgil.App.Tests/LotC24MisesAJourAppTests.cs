@@ -44,7 +44,7 @@ public sealed class LotC24MisesAJourAppTests
     public async Task T22_Single_execution_preserves_details_and_readable_error()
     {
         const string technical = "Id=Paquet ; code=0x8A150010";
-        var f = new UpdatesSequenceViewModelTests.Fixture(scan: new D1WingetIdentityTests.IdentityScan(false));
+        var f = new UpdatesSequenceViewModelTests.Fixture(scan: new SinglePackageScan());
         await f.Vm.ScanUpdatesCommand.ExecuteAsync(null);
         var app = Assert.Single(f.Vm.SingleCards, card => card.Key == "Winget:app-a");
         f.Backend.Handler = (step, _) => Task.FromResult(new UpdateSequenceStepResult(step, false, false, Failure)
@@ -58,6 +58,16 @@ public sealed class LotC24MisesAJourAppTests
         var report = Assert.IsType<ReportEntry>(f.History.Report);
         Assert.Equal(technical, Assert.Single(report.ExecutedActions).TechnicalDetails);
         Assert.Equal("- " + app.Title + " : " + app.Detail, FirstReadableError(f));
+    }
+
+    private sealed class SinglePackageScan : IUpdateScanService
+    {
+        public Task<UpdateScanReport> ScanAsync(UpdateScanRequest request, IProgress<string>? progress, CancellationToken token) =>
+            Task.FromResult(new UpdateScanReport
+            {
+                Winget = new() { IsAvailable = true },
+                Items = [new() { Id = "app-a", Name = "Même application", InstalledVersion = "1.0", AvailableVersion = "2.0" }]
+            });
     }
 
     private static async Task<UpdatesSequenceViewModelTests.Fixture> RunAll(Func<UpdateSequenceStep, UpdateSequenceStepResult> execute)
