@@ -176,7 +176,7 @@ public sealed class LotC19CoreTests
         var result = await check.CheckAsync("winget.exe", App(), WingetAvailabilityService.GetCapabilities("1.8"), default);
 
         Assert.True(result.Confirmed);
-        Assert.Equal(new[] { "list", "--id", PackageId, "--exact", "--source", "winget", "--disable-interactivity" },
+        Assert.Equal(new[] { "list", "--id", PackageId, "--exact", "--source", "winget", "--accept-source-agreements", "--disable-interactivity" },
             Assert.Single(runner.Calls).Request.Arguments);
     }
 

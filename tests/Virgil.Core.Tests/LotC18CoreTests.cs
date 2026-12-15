@@ -158,7 +158,7 @@ public sealed class LotC18CoreTests
         var reads = runner.Requests.Where(request => request.Arguments[0] == "list").ToArray();
         Assert.Equal(2, reads.Length);
         var check = reads.Last();
-        Assert.Equal(new[] { "list", "--id", Package, "--exact", "--source", "winget", "--disable-interactivity" }, check.Arguments);
+        Assert.Equal(new[] { "list", "--id", Package, "--exact", "--source", "winget", "--accept-source-agreements", "--disable-interactivity" }, check.Arguments);
         Assert.Equal(TimeSpan.FromSeconds(60), check.Timeout);
     }
 

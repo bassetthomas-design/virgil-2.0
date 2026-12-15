@@ -12,13 +12,66 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
         var arguments = new List<string> { "list", "--id", item.Id, "--exact" };
         if (IsValidSource(item.SourceName)) arguments.AddRange(["--source", item.SourceName]);
         if (item.Scope is "machine" or "user") arguments.AddRange(["--scope", item.Scope]);
-        if (capabilities.SupportsDisableInteractivity) arguments.Add("--disable-interactivity");
+        var searches = 0;
+        string? problem = null;
+        var catalogUnavailable = false;
+        ProcessRunResult? lastRun = null;
 
-        var result = await runner.RunAsync(new(executable, arguments, TimeSpan.FromSeconds(60)), token).ConfigureAwait(false);
-        var installed = WingetEvidence.Problem(result) is null && !token.IsCancellationRequested
-            ? ReadVersion(result.StandardOutput, item.Id) : null;
-        return new(installed, installed is not null && VersionsMatch(installed, item.AvailableVersion));
+        var exact = await SearchAsync(arguments, filterSource: false).ConfigureAwait(false);
+        if (exact.Rows.Count > 0 || !exact.Empty) return MakeResult(exact.Rows, exactId: exact.Rows.Count > 0);
+
+        var byId = await SearchAsync(["list", item.Id], filterSource: true).ConfigureAwait(false);
+        if (byId.Rows.Count > 0 || (!byId.Empty && !byId.Failed) || !CanSearchName(item.Name))
+            return MakeResult(byId.Rows);
+
+        var byName = await SearchAsync(["list", "--name", item.Name], filterSource: true).ConfigureAwait(false);
+        return MakeResult(byName.Rows);
+
+        async Task<(IReadOnlyList<string> Rows, bool Empty, bool Failed)> SearchAsync(List<string> args, bool filterSource)
+        {
+            if (capabilities.SupportsAcceptSourceAgreements) args.Add("--accept-source-agreements");
+            if (capabilities.SupportsDisableInteractivity) args.Add("--disable-interactivity");
+            token.ThrowIfCancellationRequested();
+            var run = await runner.RunAsync(new(executable, args, TimeSpan.FromSeconds(60)), token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            lastRun = run;
+            searches++;
+            var output = WingetFailureText.Output(run);
+            var rows = ReadRows(run.StandardOutput, item, filterSource);
+            var catalog = WingetFailureText.Catalog(output);
+            if (WingetFailureText.NoInstalledPackage(output) ||
+                (run.ExitCode == unchecked((int)0x8A150014) && rows.Count == 0 && !catalog))
+                return ([], true, false);
+
+            if (WingetEvidence.Problem(run) is { } failure)
+            {
+                problem = failure;
+                catalogUnavailable = catalog;
+                return ([], false, true);
+            }
+            return (rows, false, false);
+        }
+
+        WingetInstalledVersionResult MakeResult(IReadOnlyList<string> rows, bool exactId = false)
+        {
+            var raw = rows.Count == 1 ? rows[0] : null;
+            var installed = raw is not null && ReadableVersion(raw) ? raw : null;
+            return new(installed, installed is not null && VersionsMatch(installed, item.AvailableVersion))
+            {
+                Matches = rows.Count, ExactIdFound = exactId, Searches = searches,
+                RawVersion = installed is null ? raw : null, LastRun = lastRun,
+                Problem = rows.Count == 0 ? problem : null,
+                CatalogUnavailable = rows.Count == 0 && catalogUnavailable
+            };
+        }
     }
+
+    private static bool CanSearchName(string name) => !string.IsNullOrWhiteSpace(name) && name.Length <= 128 &&
+        !name.StartsWith('-') && !name.Contains('…') && !name.Any(char.IsControl);
+
+    private static bool ReadableVersion(string version) => version.Length > 0 && !version.Any(char.IsWhiteSpace) &&
+        !version.Contains('…') && !version.StartsWith('<') && !version.StartsWith('>') &&
+        !version.Equals("Unknown", StringComparison.OrdinalIgnoreCase) && !version.Equals("Inconnu", StringComparison.OrdinalIgnoreCase);
 
     public static bool VersionsMatch(string installed, string expected) =>
         string.Equals(installed, expected, StringComparison.Ordinal)
@@ -31,7 +84,7 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
     public static bool IsValidSource(string? source) =>
         !string.IsNullOrEmpty(source) && source.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-');
 
-    private static string? ReadVersion(string output, string packageId)
+    private static IReadOnlyList<string> ReadRows(string output, UpdateItem item, bool filterSource)
     {
         var lines = output.ReplaceLineEndings("\n").Split('\n');
         var versions = new List<string>();
@@ -44,21 +97,23 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
 
             var idStart = columns[1].Index;
             var versionStart = columns[2].Index;
+            var lastColumn = columns[columns.Count - 1];
+            var checkSource = filterSource && lastColumn.Value.Equals("Source", StringComparison.OrdinalIgnoreCase);
             for (var row = index + 1; row < lines.Length && !string.IsNullOrWhiteSpace(lines[row]); row++)
             {
                 var line = lines[row];
-                if (line.Length <= versionStart ||
-                    !line[idStart..versionStart].Trim().Equals(packageId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (line.Length < versionStart ||
+                    !line[idStart..versionStart].Trim().Equals(item.Id, StringComparison.OrdinalIgnoreCase)) continue;
+                if (checkSource && line.Length > lastColumn.Index)
+                {
+                    var source = line[lastColumn.Index..].Trim();
+                    if (source.Length > 0 && !source.Equals(item.SourceName, StringComparison.OrdinalIgnoreCase)) continue;
+                }
                 var end = columns.Count > 3 ? Math.Min(line.Length, columns[3].Index) : line.Length;
-                var version = line[versionStart..end].Trim();
-                if (version.Length == 0 || version.Any(char.IsWhiteSpace) || version.Contains('…') ||
-                    version.StartsWith('<') || version.StartsWith('>') ||
-                    version.Equals("Unknown", StringComparison.OrdinalIgnoreCase) || version.Equals("Inconnu", StringComparison.OrdinalIgnoreCase))
-                    return null;
-                versions.Add(version);
+                versions.Add(line[versionStart..end].Trim());
             }
         }
-        return versions.Count == 1 ? versions.Single() : null;
+        return versions;
     }
 }
 
