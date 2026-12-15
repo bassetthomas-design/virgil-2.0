@@ -31,11 +31,11 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
         {
             if (capabilities.SupportsAcceptSourceAgreements) args.Add("--accept-source-agreements");
             if (capabilities.SupportsDisableInteractivity) args.Add("--disable-interactivity");
-            token.ThrowIfCancellationRequested();
             var run = await runner.RunAsync(new(executable, args, TimeSpan.FromSeconds(60)), token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
             lastRun = run;
             searches++;
+            if (token.IsCancellationRequested)
+                return ([], false, false);
             var output = WingetFailureText.Output(run);
             var rows = ReadRows(run.StandardOutput, item, filterSource);
             var catalog = WingetFailureText.Catalog(output);

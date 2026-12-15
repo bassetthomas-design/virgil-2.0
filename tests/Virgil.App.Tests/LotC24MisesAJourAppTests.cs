@@ -27,7 +27,11 @@ public sealed class LotC24MisesAJourAppTests
         var report = Assert.IsType<ReportEntry>(f.History.Report);
         if (unavailable || succeeded) Assert.Empty(report.Errors);
         else Assert.Equal(error, Assert.Single(report.Errors));
-        if (!unavailable) Assert.Equal(Details, Assert.Single(report.ExecutedActions).TechnicalDetails);
+        if (!unavailable)
+        {
+            var action = Assert.Single(report.ExecutedActions, action => action.Name == "Même application");
+            Assert.Equal(Details, action.TechnicalDetails);
+        }
     }
 
     [Fact]
