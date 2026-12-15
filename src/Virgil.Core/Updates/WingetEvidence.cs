@@ -6,6 +6,7 @@ namespace Virgil.Core.Updates;
 public sealed record WingetEvidence(bool Success, string Message, string? Status = null, bool Reboot = false)
 {
     public string? TechnicalDetails { get; init; }
+    public bool Unavailable { get; init; }
 
     private static async Task<string> ReadWingetNotFoundDetailsAsync(IProcessRunner runner, string executable, UpdateItem app,
         WingetCapabilities capabilities, CancellationToken cancellationToken)

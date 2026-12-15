@@ -64,6 +64,14 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
 
 public sealed record WingetInstalledVersionResult(string? InstalledVersion, bool Confirmed)
 {
+    public int Matches { get; init; }
+    public bool ExactIdFound { get; init; }
+    public int Searches { get; init; }
+    public string? RawVersion { get; init; }
+    public string? Problem { get; init; }
+    public bool CatalogUnavailable { get; init; }
+    public ProcessRunResult? LastRun { get; init; }
+
     public string FailureMessage(string expectedVersion) => InstalledVersion is { } version
         ? $"Installation terminée (code 0), mais la version installée ({version}) n'est pas celle attendue ({expectedVersion})."
         : "Installation terminée (code 0), mais la version installée n'a pas pu être confirmée.";
