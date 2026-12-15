@@ -114,6 +114,8 @@ public sealed class CleanupReviewViewModel : ObservableObject
         return selected;
     }
 
+    private const int MaxFileNodesPerFolder = 500;
+
     private IEnumerable<CleanupReviewNode> BuildFolders(CleanupZonePreview preview, CleanupReviewLeaf[] leaves)
     {
         if (preview.Definition.Id == CleanupZoneId.RecycleBin)
@@ -133,9 +135,21 @@ public sealed class CleanupReviewViewModel : ObservableObject
         {
             var files = folder.ToArray();
             yield return new CleanupReviewNode(this, folder.Key.Label, files.Select(file => file.Second).ToArray(),
-                () => files.Select(file => new CleanupReviewNode(this, Path.GetFileName(file.First.FullPath), [file.Second],
-                    reason: file.First.ExclusionReason, details: $"{file.First.LastWriteTimeUtc.ToLocalTime():g} · {file.First.FullPath}")),
-                details: Path.Combine(folder.Key.Root, folder.Key.Label));
+                BuildFileNodes, details: Path.Combine(folder.Key.Root, folder.Key.Label));
+
+            IEnumerable<CleanupReviewNode> BuildFileNodes()
+            {
+                foreach (var file in files.Take(MaxFileNodesPerFolder))
+                    yield return new CleanupReviewNode(this, Path.GetFileName(file.First.FullPath), [file.Second],
+                        reason: file.First.ExclusionReason, details: $"{file.First.LastWriteTimeUtc.ToLocalTime():g} · {file.First.FullPath}");
+
+                if (files.Length > MaxFileNodesPerFolder)
+                {
+                    var remaining = files.Skip(MaxFileNodesPerFolder).Select(file => file.Second).ToArray();
+                    yield return new CleanupReviewNode(this, $"… et {remaining.Length} autres fichiers", remaining,
+                        details: "Regroupés pour garder la fenêtre fluide : ils se cochent et se décochent ensemble.");
+                }
+            }
         }
     }
 

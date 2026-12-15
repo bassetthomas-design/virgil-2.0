@@ -67,7 +67,7 @@ public sealed class CleanupPreviewService : ICleanupService, ICleanupPreviewServ
             cancellationToken.ThrowIfCancellationRequested();
             var zone = _zones[index];
             Report(progress, zone.Id, "Analyse", index, count, $"Analyse de {zone.DisplayName}.");
-            previews.Add(PreviewZone(zone, cancellationToken));
+            previews.Add(PreviewZone(zone, progress, index, count, cancellationToken));
         }
 
         Report(progress, null, "Terminé", count, count, "Prévisualisation terminée.");
@@ -76,6 +76,9 @@ public sealed class CleanupPreviewService : ICleanupService, ICleanupPreviewServ
 
     private CleanupZonePreview PreviewZone(
         CleanupZoneDefinition zone,
+        IProgress<CleanupProgress>? progress,
+        int index,
+        int count,
         CancellationToken cancellationToken)
     {
         var generatedAt = _now();
@@ -121,6 +124,8 @@ public sealed class CleanupPreviewService : ICleanupService, ICleanupPreviewServ
         {
             cancellationToken.ThrowIfCancellationRequested();
             candidates.Add(ReadCandidate(zone, filePath, generatedAt));
+            if (candidates.Count % 1000 == 0)
+                Report(progress, zone.Id, "Analyse", index, count, $"Analyse de {zone.DisplayName} : {candidates.Count} fichiers lus.");
         }
 
         return CreatePreview(zone, generatedAt, candidates, errors);

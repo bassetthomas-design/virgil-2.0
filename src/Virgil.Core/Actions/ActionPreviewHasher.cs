@@ -38,11 +38,12 @@ public static class ActionPreviewHasher
         Number((int)preview.Reversibility);
         List(preview.RequiredBackups);
         // UTF-16 code units preserve even unpaired surrogates rather than replacing them.
-        var bytes = new byte[canonical.Length * 2];
-        for (var i = 0; i < canonical.Length; i++)
+        var text = canonical.ToString();
+        var bytes = new byte[text.Length * 2];
+        for (var i = 0; i < text.Length; i++)
         {
-            bytes[2 * i] = (byte)canonical[i];
-            bytes[2 * i + 1] = (byte)(canonical[i] >> 8);
+            bytes[2 * i] = (byte)text[i];
+            bytes[2 * i + 1] = (byte)(text[i] >> 8);
         }
         return Convert.ToHexString(SHA256.HashData(bytes));
     }

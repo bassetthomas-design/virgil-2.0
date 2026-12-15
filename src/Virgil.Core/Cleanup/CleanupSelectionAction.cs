@@ -42,7 +42,7 @@ public sealed class CleanupSelectionAction : IMaintenanceAction
         {
             ["Bytes"] = selection.Sum(p => p.EligibleBytes).ToString(CultureInfo.InvariantCulture),
             ["Files"] = selection.Sum(p => p.EligibleFileCount).ToString(CultureInfo.InvariantCulture),
-            ["Sensitive"] = selection.Where(p => CleanupActionPreviewFactory.Create(p).RiskLevel >= RiskLevel.Sensitive).Sum(p => p.EligibleFileCount).ToString(CultureInfo.InvariantCulture)
+            ["Sensitive"] = selection.Where((p, i) => previews[i].RiskLevel >= RiskLevel.Sensitive).Sum(p => p.EligibleFileCount).ToString(CultureInfo.InvariantCulture)
         };
         CleanupConfirmationSummary.Bind(selection, parameters);
         for (var i = 0; i < previews.Length; i++) parameters["Selection:" + i] = ActionPreviewHasher.Hash(previews[i]);
@@ -58,6 +58,9 @@ public sealed class CleanupSelectionAction : IMaintenanceAction
             parameters, previews.SelectMany(p => p.Effects).Distinct().ToArray(), selection.Any(p => p.Definition.RequiresElevation), false,
             Reversibility.None, []);
     }
+
+    public static RiskLevel RiskOf(IReadOnlyList<CleanupZonePreview> selection) =>
+        selection.Count == 0 ? RiskLevel.Low : selection.Max(CleanupActionPreviewFactory.Risk);
 }
 
 public sealed record CleanupSelectionActionResult : ActionResult

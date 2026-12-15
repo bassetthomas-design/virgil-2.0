@@ -416,7 +416,7 @@ public partial class CleanupViewModel : ObservableObject
             var preview = await action.PreviewAsync(_operationCancellation!.Token);
             ValidationTitle = preview.Title;
             ValidationReason = "Sélection complète — " + string.Join(", ", selected.Select(p => p.Definition.DisplayName).Distinct());
-            ValidationRoot = string.Join("\n", preview.Targets);
+            ValidationRoot = string.Join("\n", preview.Targets.Take(20)) + (preview.Targets.Count > 20 ? $"\n… et {preview.Targets.Count - 20} autres cibles" : string.Empty);
             ValidationMetrics = $"Taille totale : {FormatBytes(selected.Sum(p => p.EligibleBytes))}\nNombre de fichiers : {preview.Parameters["Files"]}\nÉléments sensibles : {preview.Parameters["Sensitive"]}\n" +
                 string.Join("\n", Groups.Select(g => g.Title + " : " + preview.Parameters[g.Group.ToString()]));
             ValidationEffect = string.Join("\n", preview.Effects);
@@ -617,7 +617,7 @@ public partial class CleanupViewModel : ObservableObject
         }));
         _operationProgress?.Dispose();
         _operationProgress = operation;
-        var steps = new CleanupStepProgress(progress =>
+        var steps = new LatestValueProgress<CleanupProgress>(progress =>
         {
             if (!_operationInProgress || generation != _operationGeneration || Operation.IsCancelling || progress.ZoneId is not { } id) return;
             var title = _lastPreview.FirstOrDefault(zone => zone.Definition.Id == id)?.Definition.DisplayName ?? progress.Message;
@@ -626,7 +626,7 @@ public partial class CleanupViewModel : ObservableObject
             Operation.SetStep(id.ToString(), title, "En cours", progress.TotalFiles > 0
                 ? $"{progress.ProcessedFiles}/{progress.TotalFiles} fichiers ; {CleanupDeletionSummary.Files(progress.DeletedFiles)}, {progress.SkippedFiles + progress.ErrorFiles} ignorés."
                 : progress.Message);
-        });
+        }, SynchronizationContext.Current);
         return new CleanupProgressAdapter(operation, steps);
     }
 
@@ -638,18 +638,6 @@ public partial class CleanupViewModel : ObservableObject
         CleanupStepStatus.Expired => "Non lancée — analyse expirée",
         _ => "En échec"
     };
-
-    private sealed class CleanupStepProgress(Action<CleanupProgress> report) : IProgress<CleanupProgress>
-    {
-        private readonly SynchronizationContext? _context = SynchronizationContext.Current;
-        public void Report(CleanupProgress value)
-        {
-            // WPF sérialise sur son contexte ; sans contexte, terminer la notification
-            // avant de rendre la main au producteur évite les cartes tardives concurrentes.
-            if (_context is null || SynchronizationContext.Current == _context) report(value);
-            else _context.Post(_ => report(value), null);
-        }
-    }
 
     private sealed class CleanupProgressAdapter(IOperationProgress target, IProgress<CleanupProgress> steps) : IProgress<CleanupProgress>
     {
@@ -721,8 +709,7 @@ public partial class CleanupViewModel : ObservableObject
     {
         if (e.PropertyName != nameof(CleanupReviewViewModel.HasSelection) || Review is null) return;
         var selected = Review.BuildSelection();
-        var preview = CleanupSelectionAction.CreatePreview(selected);
-        RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
+        RequiresCriticalConfirmation = CleanupSelectionAction.RiskOf(selected) == RiskLevel.Critical;
         CriticalConfirmationNotice = RequiresCriticalConfirmation ? CriticalNoticeFor(selected) : string.Empty;
         OnPropertyChanged(nameof(CanAcceptReview));
     }
