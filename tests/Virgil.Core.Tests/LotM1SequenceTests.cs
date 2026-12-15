@@ -189,7 +189,7 @@ public sealed class LotM1SequenceTests
                 var version = id == Current.Id && (AlreadyCurrent || ExitCode == 0 && Events.Contains(id)) ? "2.0" : "1.0";
                 return Task.FromResult(new ProcessRunResult(0, $"Name {"Id",-24} Version\n---------------------------------------\nApp  {id,-24} {version}", ""));
             }
-            if (request.Arguments.SequenceEqual(new[] { "source", "update" })) Events.Add("source");
+            if (request.Arguments.Take(2).SequenceEqual(new[] { "source", "update" })) Events.Add("source");
             else if (request.Arguments.Contains("--all"))
             {
                 Assert.Equal(WindowsUpdateSequenceBackend.BuildFinalArguments(WingetAvailabilityService.GetCapabilities("1.8.0")), request.Arguments);
