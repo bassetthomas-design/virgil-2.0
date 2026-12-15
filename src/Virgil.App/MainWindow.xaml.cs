@@ -266,6 +266,7 @@ public partial class MainWindow : Window
             case "Mises à jour": Updates_Click(this, args); break;
             case "Réseau": Network_Click(this, args); break;
             case "Réparation": Interventions_Click(this, args); break;
+            case "Rapport du scan": ShowLastScanReport(); break;
             case "Priorités":
                 if (!_scanInProgress && HomeContentGrid.Visibility != Visibility.Visible) ShowHome();
                 _ = Dispatcher.InvokeAsync(() => PrioritiesPanel.BringIntoView(), DispatcherPriority.Loaded);
@@ -626,6 +627,24 @@ public partial class MainWindow : Window
         {
             ShowReports(refresh: false);
             await ReportsModuleView.OpenLatestAsync();
+            return;
+        }
+
+        if (_lastReport is null)
+        {
+            AppendVirgilMessage("Aucun rapport disponible.\nLancez une analyse système.");
+            return;
+        }
+
+        ShowReports(refresh: false);
+        ReportsModuleView.ShowTransientReport(ReportMapper.FromSystemScan(_lastReport));
+    }
+
+    private void ShowLastScanReport()
+    {
+        if (_scanInProgress)
+        {
+            AppendVirgilMessage("Analyse en cours.\nRapport indisponible.");
             return;
         }
 

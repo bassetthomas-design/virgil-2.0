@@ -54,7 +54,7 @@ public sealed class ResourcesModuleTests
         var service = new ResourceRecommendationService();
 
         Assert.Equal(ResourceHealthLevel.InterventionRecommended, service.ClassifyUptime(TimeSpan.FromDays(8)));
-        Assert.Contains("redémarrage manuel", service.BuildRecommendations(
+        Assert.Contains("Redémarrez votre PC", service.BuildRecommendations(
             ResourceHealthLevel.Stable,
             ResourceHealthLevel.Stable,
             TimeSpan.FromDays(8),

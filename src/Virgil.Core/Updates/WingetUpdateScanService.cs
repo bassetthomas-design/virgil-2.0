@@ -2,6 +2,7 @@ using Virgil.Core.Processes;
 using System.Diagnostics;
 using System.Text.Json;
 using Virgil.Contracts;
+using Virgil.Core.Scanning;
 
 namespace Virgil.Core.Updates;
 
@@ -250,22 +251,22 @@ public sealed class WingetUpdateScanService : IUpdateScanService
         {
             recommendations.Add(winget.IsAvailable
                 ? "WinGet disponible. L'analyse approfondie peut prévisualiser les mises à jour."
-                : "WinGet absent ou inaccessible. Vérifier App Installer depuis Microsoft Store.");
+                : ScanAdvice.WingetMissing);
         }
 
         if (items.Count > 0)
         {
-            recommendations.Add("Vérifier la sélection avant de lancer les mises à jour.");
+            recommendations.Add(ScanAdvice.Updates);
         }
 
         if (items.Any(item => item.RiskLevel == UpdateRiskLevel.Sensitive))
         {
-            recommendations.Add("Vérifier les composants sensibles avant exécution.");
+            recommendations.Add(ScanAdvice.SensitiveUpdates);
         }
 
         if (windowsUpdate.PendingRebootDetected)
         {
-            recommendations.Add("Redémarrage en attente détecté : vérifier Windows Update.");
+            recommendations.Add(ScanAdvice.PendingReboot);
         }
 
         if (windowsUpdate.AvailabilityState == "mises à jour détectées")

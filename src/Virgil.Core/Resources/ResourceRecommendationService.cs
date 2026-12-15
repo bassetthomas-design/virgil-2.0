@@ -1,4 +1,5 @@
 using Virgil.Contracts;
+using Virgil.Core.Scanning;
 
 namespace Virgil.Core.Resources;
 
@@ -76,34 +77,34 @@ public sealed class ResourceRecommendationService
 
         if (cpu >= ResourceHealthLevel.InterventionRecommended)
         {
-            recommendations.Add("CPU élevé sur la durée : examiner les processus CPU principaux.");
+            recommendations.Add(ScanAdvice.CpuHigh);
         }
         else if (cpu == ResourceHealthLevel.Watch)
         {
-            recommendations.Add("CPU à surveiller : aucun pic isolé ne justifie une action automatique.");
+            recommendations.Add(ScanAdvice.CpuBusy);
         }
 
         if (memory >= ResourceHealthLevel.InterventionRecommended)
         {
-            recommendations.Add("RAM élevée : examiner les applications lourdes avant toute fermeture.");
+            recommendations.Add(ScanAdvice.MemoryHigh);
         }
         else if (memory == ResourceHealthLevel.Watch)
         {
-            recommendations.Add("RAM à surveiller : comparer avec les applications actuellement utilisées.");
+            recommendations.Add(ScanAdvice.MemoryNormal);
         }
 
         if (uptime >= TimeSpan.FromDays(7))
         {
-            recommendations.Add("Session Windows longue : envisager un redémarrage manuel si des ralentissements persistent.");
+            recommendations.Add(ScanAdvice.UptimeWeek);
         }
         else if (uptime >= TimeSpan.FromDays(3))
         {
-            recommendations.Add("Session Windows active depuis plusieurs jours : surveiller la stabilité.");
+            recommendations.Add(ScanAdvice.UptimeFewDays);
         }
 
         if (processes.Any(process => process.Status == ProcessResourceStatus.Heavy))
         {
-            recommendations.Add("Des processus lourds sont détectés. Aucune fermeture n'est automatique.");
+            recommendations.Add(ScanAdvice.HeavyProcesses);
         }
 
         return recommendations.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
