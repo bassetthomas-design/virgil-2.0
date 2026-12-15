@@ -23,7 +23,7 @@ public sealed class LotPrioritesTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 18, 16, 24, 0, TimeSpan.Zero);
     private static readonly DiskScanInfo C = new("C:\\", "Système", 100, 50, 50, 50, ScanSeverity.Healthy, "Normal", true);
-    private const string DiskText = "Le disque C: est presque plein.";
+    private const string DiskText = "Le disque C: est presque plein : libérez de la place avec Nettoyage ou déplacez vos gros fichiers.";
     private const string WindowsText = "Windows a signalé des erreurs ces dernières 24 heures.";
     private const string DiskResolved = "Espace du disque C: — retour à la normale lors du scan de 18 h 44.";
 
