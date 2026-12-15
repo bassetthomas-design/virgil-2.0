@@ -90,7 +90,7 @@ public sealed class SystemScanService : ISystemScanService
                 error,
                 null,
                 ScanSeverity.Attention,
-                "Certaines données n'ont pas pu être lues. Le scan a conservé les résultats disponibles."));
+                ScanAdvice.PartialError));
         }
 
         Report(progress, "Synthèse", "Synthèse du rapport.", "Système", 92);
@@ -181,7 +181,7 @@ public sealed class SystemScanService : ISystemScanService
                     "Certaines applications ne disposent pas d'une source ou d'une commande de désinstallation suffisamment fiable.",
                     report.UnknownCount.ToString(),
                     ScanSeverity.Attention,
-                    "Vérifier manuellement chaque application inconnue avant toute action."));
+                    ScanAdvice.UnknownApplications));
             }
 
             if (largeCount > 0)
@@ -282,7 +282,7 @@ public sealed class SystemScanService : ISystemScanService
                     "La moyenne CPU est restée élevée pendant plusieurs échantillons.",
                     $"{report.AverageCpuPercent:0.0} %",
                     report.AverageCpuPercent >= 95 ? ScanSeverity.Critical : ScanSeverity.Warning,
-                    "Examiner les principaux processus CPU dans le module Ressources. Aucune fermeture n'a été exécutée."));
+                    ScanAdvice.CpuHigh));
             }
 
             if (report.AverageMemoryPercent >= 85)
@@ -294,7 +294,7 @@ public sealed class SystemScanService : ISystemScanService
                     "La RAM utilisée dépasse le seuil d'intervention conseillée.",
                     $"{report.AverageMemoryPercent:0.0} %",
                     report.AverageMemoryPercent >= 95 ? ScanSeverity.Critical : ScanSeverity.Warning,
-                    "Examiner les applications lourdes avant toute fermeture."));
+                    ScanAdvice.MemoryHigh));
             }
 
             if (heavyCount > 0)
@@ -306,7 +306,7 @@ public sealed class SystemScanService : ISystemScanService
                     "Des processus dépassent les seuils CPU ou RAM du module Ressources.",
                     heavyCount.ToString(),
                     ScanSeverity.Attention,
-                    "Ouvrir le module Ressources pour vérifier chaque processus. Aucune action n'est exécutée depuis le scan."));
+                    ScanAdvice.HeavyProcesses));
             }
 
             return new ResourceScanSummary
@@ -371,7 +371,7 @@ public sealed class SystemScanService : ISystemScanService
                 "La charge CPU est élevée au moment du scan.",
                 $"{result.Value.UsagePercent:0.0} %",
                 result.Value.Severity,
-                "Mesure CPU instantanée : si elle reste élevée, identifier les applications actives les plus consommatrices."));
+                result.Value.Severity >= ScanSeverity.Warning ? ScanAdvice.CpuHigh : ScanAdvice.CpuBusy));
         }
 
         return result.Value;
@@ -424,7 +424,7 @@ public sealed class SystemScanService : ISystemScanService
                 "La mémoire physique utilisée dépasse le seuil de surveillance.",
                 $"{memory.UsedPercent:0.0} %",
                 severity,
-                "Comparer avec les processus actifs. Un écart avec le Gestionnaire des tâches peut venir du moment d'échantillonnage, de la mémoire compressée, du cache ou de la présentation Windows."));
+                severity >= ScanSeverity.Warning ? ScanAdvice.MemoryHigh : ScanAdvice.MemoryNormal));
         }
 
         return memory;
@@ -454,8 +454,8 @@ public sealed class SystemScanService : ISystemScanService
                 $"{disk.UsedPercent:0.0} %",
                 disk.Severity,
                 disk.IsSystemDrive
-                    ? "Libérer de l'espace sur le disque système ou déplacer des données non essentielles."
-                    : "Surveiller l'espace disponible et archiver les données non essentielles."));
+                    ? ScanAdvice.DiskSystem
+                    : ScanAdvice.DiskOther));
         }
 
         return result.Value;
@@ -490,7 +490,7 @@ public sealed class SystemScanService : ISystemScanService
                 "Virgil n'a pas détecté d'interface réseau active avec une adresse IPv4 locale.",
                 null,
                 ScanSeverity.Attention,
-                "Vérifier la connexion réseau si une connectivité est attendue."));
+                ScanAdvice.Network));
         }
 
         return result.Value;
@@ -515,7 +515,7 @@ public sealed class SystemScanService : ISystemScanService
                 $"Le processus {heavyProcess.Name} utilise une quantité importante de mémoire physique.",
                 ScanRules.FormatBytes(heavyProcess.WorkingSetBytes),
                 ScanSeverity.Attention,
-                "Vérifier si cette consommation correspond à une application attendue. Aucun processus n'a été modifié."));
+                ScanAdvice.ProcessMemory));
         }
 
         return result.Value;
@@ -564,7 +564,7 @@ public sealed class SystemScanService : ISystemScanService
                     "Un volume important de fichiers temporaires a été détecté en lecture seule.",
                     ScanRules.FormatBytes(cleanup.PotentialBytes),
                     ScanSeverity.Warning,
-                    "Vérifier les zones temporaires avant toute action de nettoyage."));
+                    ScanAdvice.Cleanup));
             }
             else if (cleanup.PotentialBytes >= 1024L * 1024 * 1024)
             {
@@ -575,7 +575,7 @@ public sealed class SystemScanService : ISystemScanService
                     "Des fichiers temporaires récupérables ont été détectés en lecture seule.",
                     ScanRules.FormatBytes(cleanup.PotentialBytes),
                     ScanSeverity.Attention,
-                    "Un nettoyage pourra être envisagé après validation explicite."));
+                    ScanAdvice.Cleanup));
             }
 
             return cleanup;
@@ -626,7 +626,7 @@ public sealed class SystemScanService : ISystemScanService
                     "Des mises à jour applicatives sont détectées en prévisualisation lecture seule.",
                     report.Items.Count.ToString(),
                     report.SensitiveCount > 0 ? ScanSeverity.Attention : ScanSeverity.Information,
-                    "Valider chaque application individuellement dans le module Mises à jour."));
+                    ScanAdvice.Updates));
             }
 
             if (report.SensitiveCount > 0)
@@ -634,11 +634,11 @@ public sealed class SystemScanService : ISystemScanService
                 findings.Add(new ScanFinding(
                     "updates-sensitive-preview",
                     "Mises à jour",
-                    "Composants sensibles à vérifier",
+                    "Mises à jour sensibles détectées",
                     "Certaines mises à jour touchent à des composants sensibles.",
                     report.SensitiveCount.ToString(),
                     ScanSeverity.Attention,
-                    "Consulter le détail avant toute installation."));
+                    ScanAdvice.SensitiveUpdates));
             }
 
             return new UpdateScanSummary
@@ -713,7 +713,7 @@ public sealed class SystemScanService : ISystemScanService
                     "Des diagnostics lecture seule suggèrent une ou plusieurs interventions.",
                     recommended.ToString(),
                     ScanSeverity.Attention,
-                    "Ouvrir le module Interventions ciblées. Aucune action n'est exécutée depuis le rapport de scan."));
+                    ScanAdvice.Interventions));
             }
 
             return new InterventionScanSummary

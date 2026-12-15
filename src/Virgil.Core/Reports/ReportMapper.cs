@@ -303,7 +303,7 @@ public static class ReportMapper
             analysis is null
                 ? "Session ressources sans analyse."
                 : $"CPU {analysis.AverageCpuPercent:0.0} %, RAM {analysis.AverageMemoryPercent:0.0} %, {CountHeavyProcesses(analysis)} processus lourd(s).",
-            severity == ReportSeverity.Success ? "Stable" : "À surveiller",
+            severity == ReportSeverity.Success ? "Stable" : "Quelques points à regarder",
             severity,
             "Ressources",
             report.CapturedAt,
