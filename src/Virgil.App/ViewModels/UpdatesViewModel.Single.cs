@@ -272,15 +272,18 @@ public partial class UpdatesViewModel
             Operation.SetStep(card.Key, card.Title, card.Status, card.Detail);
             RefreshSingleState();
             _sequenceReport = card.Title + " : " + card.Status + "\n" + SingleSourceSummary;
+            IReadOnlyList<string> errors = own is { WasSkipped: false, Succeeded: false } && !result.WasRefused
+                ? [card.Title + " : " + card.Detail] : [];
+            _executionErrors = errors;
             await PersistReportAsync(new ReportEntry
             {
                 Kind = ReportKind.Updates, Module = "Mises à jour", Title = "Mettre à jour " + card.Title,
                 Summary = card.Title + " : " + card.Status, SimpleView = _sequenceReport, RestartRequired = RebootRequired,
                 Severity = card.Status is "mis à jour" or "à jour" ? ReportSeverity.Success : ReportSeverity.Warning,
-                Errors = own is { WasSkipped: false, Succeeded: false } && !result.WasRefused
-                    ? [card.Title + " : " + card.Detail] : [],
+                Errors = errors,
                 ExecutedActions = own is null || own.WasSkipped || result.WasRefused ? [] : [new ReportAction
-                { Name = card.Title, Result = card.Detail, Status = own.Succeeded ? ReportActionStatus.Executed : ReportActionStatus.Failed }]
+                { Name = card.Title, Result = card.Detail, Status = own.Succeeded ? ReportActionStatus.Executed : ReportActionStatus.Failed,
+                    TechnicalDetails = own.TechnicalDetails ?? string.Empty }]
             });
         }
         catch (OperationCanceledException) { card.Status = "non lancée"; card.Detail = "Non lancée : annulation avant le début."; }

@@ -108,6 +108,7 @@ public partial class UpdatesViewModel
             }
             _operationCancellation!.Token.ThrowIfCancellationRequested();
             _lastScanReport = scan;
+            _executionErrors = [];
             _lastItems.Clear();
             _lastItems.AddRange(scan.Items);
             RenderScanReport(scan);
@@ -299,10 +300,15 @@ public partial class UpdatesViewModel
                 (UpdateComponent.Restore or UpdateComponent.PendingReboot or UpdateComponent.OutsideWinget)))
                 _sequenceFinalSummary += $"\n{SourceTitle(choice.Step.Component)} • {choice.Step.Title} : "
                     + (choice.Step.IsInformational ? "information" : "non sélectionné");
-            _sequenceReport = _sequenceFinalSummary;
             Operation.Commentary = allCurrent ? "Chaque source cochée a été contrôlée après les installations."
                 : "Le bilan détaille les restes détectés et les contrôles indisponibles. Aucun redémarrage automatique.";
             var executedSteps = result.Steps.Where(step => !step.Step.IsInformational && !step.WasSkipped && !step.WasUnavailable).ToArray();
+            var errors = executedSteps.Where(step => !step.Succeeded)
+                .Select(step => $"{step.Step.Title} : {DisplaySequenceText(step.Message)}").ToArray();
+            _executionErrors = errors.Concat(result.Steps
+                .Where(step => step.Step.Component == UpdateComponent.Winget && !step.Step.IsInformational && step.WasUnavailable && !step.Succeeded)
+                .Select(step => $"{step.Step.Title} : {DisplaySequenceText(step.Message)}")).Distinct(StringComparer.Ordinal).ToArray();
+            _sequenceReport = _sequenceFinalSummary;
             await PersistReportAsync(new ReportEntry
             {
                 Kind = ReportKind.Updates, Module = "Mises à jour", Title = "Tout mettre à jour",
@@ -314,8 +320,7 @@ public partial class UpdatesViewModel
                     Result = DisplaySequenceText(step.Message),
                     TechnicalDetails = step.TechnicalDetails ?? string.Empty
                 }).ToArray(),
-                Errors = executedSteps.Where(step => !step.Succeeded)
-                    .Select(step => $"{step.Step.Title} : {DisplaySequenceText(step.Message)}").ToArray(),
+                Errors = errors,
                 ExecutedActions = executedSteps.Select(step => new ReportAction
                 {
                     Name = step.Step.Title, Status = step.Succeeded ? ReportActionStatus.Executed : ReportActionStatus.Failed,
@@ -419,6 +424,7 @@ public partial class UpdatesViewModel
             return ("bloquée", identity + (ownDetail.Contains("Terminé", StringComparison.OrdinalIgnoreCase)
                 ? "Installation bloquée par une garde de sécurité." : ownDetail));
         if (outcome.VerifiedStatus == "à vérifier") return ("à vérifier", ownDetail);
+        if (outcome.VerifiedStatus == "redémarrage nécessaire") return ("redémarrage nécessaire", ownDetail);
         if (outcome.WasUnavailable) return ("indisponible", identity + ownDetail);
         if (!outcome.Succeeded)
             return ("en erreur", identity + (ownDetail.Contains("Terminé", StringComparison.OrdinalIgnoreCase) ? "Installation en échec." : ownDetail));

@@ -28,6 +28,7 @@ public partial class UpdatesViewModel : ObservableObject
     private readonly IReportHistoryService _reportHistoryService;
     private CancellationTokenSource? _operationCancellation;
     private TaskCompletionSource<UpdateDecision>? _activeDecision;
+    private IReadOnlyList<string> _executionErrors = [];
     private UpdateScanReport? _lastScanReport;
     private UpdateSessionReport? _lastSessionReport;
     private bool _operationInProgress;
@@ -185,6 +186,7 @@ public partial class UpdatesViewModel : ObservableObject
 
             _operationCancellation!.Token.ThrowIfCancellationRequested();
             _lastScanReport = report;
+            _executionErrors = [];
             _lastItems.Clear();
             _lastItems.AddRange(report.Items);
 
@@ -750,7 +752,7 @@ public partial class UpdatesViewModel : ObservableObject
             return;
         }
 
-        ReportText = FormatReport(_lastScanReport, _lastSessionReport) + (_sequenceReport is null ? string.Empty : "\n" + _sequenceReport);
+        ReportText = FormatReport(_lastScanReport, _lastSessionReport, _executionErrors) + (_sequenceReport is null ? string.Empty : "\n" + _sequenceReport);
         IsReportOpen = true;
     }
 
@@ -789,7 +791,7 @@ public partial class UpdatesViewModel : ObservableObject
         };
     }
 
-    private static string FormatReport(UpdateScanReport? scanReport, UpdateSessionReport? sessionReport)
+    private static string FormatReport(UpdateScanReport? scanReport, UpdateSessionReport? sessionReport, IReadOnlyList<string> executionErrors)
     {
         var builder = new StringBuilder();
 
@@ -808,7 +810,13 @@ public partial class UpdatesViewModel : ObservableObject
             builder.AppendLine($"Redémarrage en attente : {(scanReport.WindowsUpdate.PendingRebootDetected ? "oui" : "non")}");
             builder.AppendLine($"Pilotes inventoriés : {scanReport.Drivers.Drivers.Count}");
             AppendList(builder, "Recommandations", scanReport.Recommendations);
-            AppendList(builder, "Erreurs lisibles", scanReport.Errors);
+            AppendList(builder, "Erreurs lisibles", scanReport.Errors.Concat(executionErrors).Distinct(StringComparer.Ordinal).ToList());
+            builder.AppendLine();
+        }
+
+        else if (executionErrors.Count > 0)
+        {
+            AppendList(builder, "Erreurs lisibles", executionErrors);
             builder.AppendLine();
         }
 

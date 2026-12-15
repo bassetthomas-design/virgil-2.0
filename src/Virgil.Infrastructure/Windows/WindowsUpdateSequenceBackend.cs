@@ -118,17 +118,24 @@ public sealed class WindowsUpdateSequenceBackend(
             var detection = await (wingetAvailability ?? new WingetAvailabilityService(runner)).DetectAsync(cancellationToken).ConfigureAwait(false);
             if (!detection.IsAvailable || string.IsNullOrWhiteSpace(detection.ExecutablePath))
                 return new(step, false, false, "Source des applications indisponible.");
+            var capabilities = WingetAvailabilityService.GetCapabilities(detection.Version);
             if (!_sourceUpdated)
             {
-                var source = await runner.RunAsync(new(detection.ExecutablePath, ["source", "update"], TimeSpan.FromMinutes(2)), cancellationToken).ConfigureAwait(false);
+                var arguments = new List<string> { "source", "update" };
+                if (capabilities.SupportsDisableInteractivity) arguments.Add("--disable-interactivity");
+                var source = await runner.RunAsync(new(detection.ExecutablePath, arguments, TimeSpan.FromMinutes(2)), cancellationToken).ConfigureAwait(false);
                 if (WingetEvidence.Problem(source) is { } problem)
-                    return new(step, false, false, problem) { WasUnavailable = true };
+                    return new(step, false, false, problem)
+                    {
+                        WasUnavailable = true,
+                        TechnicalDetails = WingetFailureText.Details(app, "source update", source)
+                    };
                 _sourceUpdated = true;
             }
             var evidence = await WingetEvidence.RunAsync(runner, versionCheck ?? new(runner), detection.ExecutablePath, app,
-                WingetAvailabilityService.GetCapabilities(detection.Version), cancellationToken).ConfigureAwait(false);
+                capabilities, cancellationToken).ConfigureAwait(false);
             return new(step, evidence.Success, evidence.Reboot, evidence.Message)
-                { VerifiedStatus = evidence.Status, TechnicalDetails = evidence.TechnicalDetails ?? evidence.Message };
+                { VerifiedStatus = evidence.Status, WasUnavailable = evidence.Unavailable, TechnicalDetails = evidence.TechnicalDetails ?? evidence.Message };
         }
         var grouped = await ExecuteGroupAsync([step], cancellationToken).ConfigureAwait(false);
         return grouped.First(result => result.Step == step);
