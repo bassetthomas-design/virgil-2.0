@@ -131,11 +131,15 @@ public sealed class LotN3CleanupTests
         Assert.Null(Read(Assert.Single(Nodes(folder, "Children")), "Title"));
         Set(folder, "IsExpanded", true);
         var files = Nodes(folder, "Children");
-        Assert.Equal(5001, files.Length);
-        var excluded = Assert.Single(files, file => Equals(Read(file, "Title"), "photo.png"));
-        Assert.Equal(false, Read(excluded, "CanCheck"));
-        Assert.Equal(false, Read(excluded, "IsChecked"));
-        Assert.Equal("Extension protégée.", Read(excluded, "Reason"));
+        Assert.Equal(501, files.Length);
+        var group = files[^1];
+        Assert.Equal("… et 4501 autres fichiers", Read(group, "Title"));
+        Set(group, "IsChecked", false);
+        Set(group, "IsChecked", true);
+        var selection = Assert.IsAssignableFrom<IReadOnlyList<CleanupZonePreview>>(
+            type.GetMethod("BuildSelection")!.Invoke(review, null));
+        Assert.DoesNotContain(CleanupSelectionAction.CreatePreview(selection).Targets,
+            path => Path.GetFileName(path) == "photo.png");
         Set(files[0], "IsChecked", false);
         Assert.Null(Read(root, "IsChecked"));
         var reduced = Assert.Single(Assert.IsAssignableFrom<IEnumerable<CleanupZonePreview>>(

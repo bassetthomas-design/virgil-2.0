@@ -416,7 +416,7 @@ public partial class CleanupViewModel : ObservableObject
             var preview = await action.PreviewAsync(_operationCancellation!.Token);
             ValidationTitle = preview.Title;
             ValidationReason = "Sélection complète — " + string.Join(", ", selected.Select(p => p.Definition.DisplayName).Distinct());
-            ValidationRoot = string.Join("\n", preview.Targets);
+            ValidationRoot = string.Join("\n", preview.Targets.Take(20)) + (preview.Targets.Count > 20 ? $"\n… et {preview.Targets.Count - 20} autres cibles" : string.Empty);
             ValidationMetrics = $"Taille totale : {FormatBytes(selected.Sum(p => p.EligibleBytes))}\nNombre de fichiers : {preview.Parameters["Files"]}\nÉléments sensibles : {preview.Parameters["Sensitive"]}\n" +
                 string.Join("\n", Groups.Select(g => g.Title + " : " + preview.Parameters[g.Group.ToString()]));
             ValidationEffect = string.Join("\n", preview.Effects);
