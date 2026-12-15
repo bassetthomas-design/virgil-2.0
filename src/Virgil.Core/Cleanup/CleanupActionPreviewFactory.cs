@@ -10,7 +10,6 @@ public static class CleanupActionPreviewFactory
     public static ActionPreview Create(CleanupZonePreview preview)
     {
         var definition = preview.Definition;
-        var files = definition.Id != CleanupZoneId.RecycleBin;
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["ZoneId"] = definition.Id.ToString(),
@@ -43,12 +42,7 @@ public static class CleanupActionPreviewFactory
                 parameters["LastWriteUtc:" + index] = eligible[i].LastWriteTimeUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
             }
         }
-        // Advanced Medium zones and the recycle bin retain their independent reinforced requirement (0e-2).
-        var risk = definition.RiskLevel.ToRiskLevel();
-        if (definition.RequiresReinforcedConfirmation && risk < RiskLevel.Sensitive)
-            risk = RiskLevel.Sensitive;
-        if (files && (definition.IsPersonalFolder || eligible.Any(c => c.IsPersonalFolder))) risk = RiskLevel.Critical;
-        if (definition.Id == CleanupZoneId.WindowsOld) risk = RiskLevel.Critical;
+        var risk = Risk(preview);
         var id = "cleanup.zone." + definition.Id.ToString().ToLowerInvariant();
         if (definition.Id is CleanupZoneId.OldDownloads or CleanupZoneId.SoftwareLeftovers)
             id += "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
@@ -58,5 +52,19 @@ public static class CleanupActionPreviewFactory
             SystemCleanupZones.Handles(definition.Id) ? [definition.RootPath] : eligible.Select(candidate => candidate.FullPath).ToArray(),
             parameters, [definition.Effect],
             definition.RequiresElevation, false, Reversibility.None, []);
+    }
+
+    public static RiskLevel Risk(CleanupZonePreview preview)
+    {
+        var definition = preview.Definition;
+        var files = definition.Id != CleanupZoneId.RecycleBin;
+        var eligible = preview.Candidates.Where(candidate => candidate.IsEligible);
+        // Advanced Medium zones and the recycle bin retain their independent reinforced requirement (0e-2).
+        var risk = definition.RiskLevel.ToRiskLevel();
+        if (definition.RequiresReinforcedConfirmation && risk < RiskLevel.Sensitive)
+            risk = RiskLevel.Sensitive;
+        if (files && (definition.IsPersonalFolder || eligible.Any(c => c.IsPersonalFolder))) risk = RiskLevel.Critical;
+        if (definition.Id == CleanupZoneId.WindowsOld) risk = RiskLevel.Critical;
+        return risk;
     }
 }

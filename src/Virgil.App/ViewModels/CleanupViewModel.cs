@@ -721,8 +721,7 @@ public partial class CleanupViewModel : ObservableObject
     {
         if (e.PropertyName != nameof(CleanupReviewViewModel.HasSelection) || Review is null) return;
         var selected = Review.BuildSelection();
-        var preview = CleanupSelectionAction.CreatePreview(selected);
-        RequiresCriticalConfirmation = preview.RiskLevel == RiskLevel.Critical;
+        RequiresCriticalConfirmation = CleanupSelectionAction.RiskOf(selected) == RiskLevel.Critical;
         CriticalConfirmationNotice = RequiresCriticalConfirmation ? CriticalNoticeFor(selected) : string.Empty;
         OnPropertyChanged(nameof(CanAcceptReview));
     }
