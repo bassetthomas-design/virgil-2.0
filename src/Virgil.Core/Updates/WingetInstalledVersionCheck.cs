@@ -11,7 +11,8 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
     {
         var arguments = new List<string> { "list", "--id", item.Id, "--exact" };
         if (IsValidSource(item.SourceName)) arguments.AddRange(["--source", item.SourceName]);
-        if (item.Scope is "machine" or "user") arguments.AddRange(["--scope", item.Scope]);
+        string[] scopeArgs = item.Scope is "machine" or "user" ? ["--scope", item.Scope] : [];
+        arguments.AddRange(scopeArgs);
         var searches = 0;
         string? problem = null;
         var catalogUnavailable = false;
@@ -20,11 +21,11 @@ public sealed class WingetInstalledVersionCheck(IProcessRunner runner)
         var exact = await SearchAsync(arguments, filterSource: false).ConfigureAwait(false);
         if (exact.Rows.Count > 0 || !exact.Empty) return MakeResult(exact.Rows, exactId: exact.Rows.Count > 0);
 
-        var byId = await SearchAsync(["list", item.Id], filterSource: true).ConfigureAwait(false);
+        var byId = await SearchAsync(["list", item.Id, .. scopeArgs], filterSource: true).ConfigureAwait(false);
         if (byId.Rows.Count > 0 || (!byId.Empty && !byId.Failed) || !CanSearchName(item.Name))
             return MakeResult(byId.Rows);
 
-        var byName = await SearchAsync(["list", "--name", item.Name], filterSource: true).ConfigureAwait(false);
+        var byName = await SearchAsync(["list", "--name", item.Name, .. scopeArgs], filterSource: true).ConfigureAwait(false);
         return MakeResult(byName.Rows);
 
         async Task<(IReadOnlyList<string> Rows, bool Empty, bool Failed)> SearchAsync(List<string> args, bool filterSource)

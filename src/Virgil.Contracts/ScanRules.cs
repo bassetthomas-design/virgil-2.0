@@ -122,7 +122,7 @@ public static class ScanRules
         {
             ScanSeverity.Critical => "Intervention prioritaire",
             ScanSeverity.Warning => "Intervention recommandée",
-            ScanSeverity.Attention => "À surveiller",
+            ScanSeverity.Attention => "Quelques points à regarder",
             _ => "Stable"
         };
     }

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Virgil.Core.Processes;
 using Virgil.Contracts;
+using Virgil.Core.Scanning;
 
 namespace Virgil.Core.Updates;
 
@@ -50,8 +51,8 @@ public sealed class DriverInformationService
             Drivers = drivers,
             Recommendations = new[]
             {
-                "Consulter Windows Update pour les pilotes proposés par Microsoft.",
-                "Pour la carte graphique et les composants de la carte mère, vérifier l'outil officiel du fabricant avant toute installation."
+                ScanAdvice.Drivers,
+                ScanAdvice.GraphicsDriver
             },
             Errors = errors
         };
