@@ -25,7 +25,7 @@ public sealed class LotC24MisesAJourAppTests
         var error = "Même application : " + message;
         Assert.Equal(succeeded ? "- Aucune" : "- " + error, FirstReadableError(f));
         var report = Assert.IsType<ReportEntry>(f.History.Report);
-        if (unavailable || succeeded) Assert.Empty(report.Errors);
+        if (succeeded) Assert.Empty(report.Errors);
         else Assert.Equal(error, Assert.Single(report.Errors));
         if (!unavailable)
         {

@@ -320,7 +320,7 @@ public partial class UpdatesViewModel
                     Result = DisplaySequenceText(step.Message),
                     TechnicalDetails = step.TechnicalDetails ?? string.Empty
                 }).ToArray(),
-                Errors = errors,
+                Errors = _executionErrors,
                 ExecutedActions = executedSteps.Select(step => new ReportAction
                 {
                     Name = step.Step.Title, Status = step.Succeeded ? ReportActionStatus.Executed : ReportActionStatus.Failed,
