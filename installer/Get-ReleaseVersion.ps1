@@ -14,6 +14,6 @@ function Get-ReleasePublication([string] $Tag) {
     return [pscustomobject]@{
         Version = $version
         IsPrerelease = $prerelease
-        NotesFile = 'docs/RELEASE_NOTES_2.0.0-alpha.md'
+        NotesFile = if ($version -cmatch '^2\.0\.0-beta\.') { 'docs/RELEASE_NOTES_2.0.0-beta.md' } else { 'docs/RELEASE_NOTES_2.0.0-alpha.md' }
     }
 }
