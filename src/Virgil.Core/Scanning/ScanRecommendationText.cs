@@ -33,7 +33,7 @@ public static class ScanRecommendationText
                 "menu NETTOYAGE, bouton « ANALYSER NETTOYAGE COMPLET », puis « NETTOYER LA SÉLECTION »."),
             [ScanAdvice.Updates] = ("des applications à jour, avec leurs derniers correctifs.",
                 "menu MISES À JOUR, bouton « SCANNER LES MISES À JOUR », puis « TOUT METTRE À JOUR »."),
-            [ScanAdvice.SensitiveUpdates] = ("vous savez ce qui change avant d'installer.",
+            [ScanAdvice.SensitiveUpdates] = ("vous savez ce qui sera modifié avant d'installer.",
                 "menu MISES À JOUR, bouton « SCANNER LES MISES À JOUR », puis le détail de chaque mise à jour sensible."),
             [ScanAdvice.Interventions] = ("Virgil applique la réparation proposée, seulement après votre accord.",
                 "menu RÉPARATION, bouton « TOUTES LES RÉPARATIONS », puis « LANCER LA SÉLECTION »."),
