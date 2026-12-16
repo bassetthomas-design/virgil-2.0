@@ -809,7 +809,7 @@ public partial class MainWindow : Window
             : "Non analysé pour scan rapide.";
         ReportRecommendationsText.Text = report.Recommendations.Count == 0
             ? "Aucune recommandation prioritaire."
-            : string.Join("\n", report.Recommendations.Take(3));
+            : string.Join("\n", report.Recommendations.Take(3)) + "\nPourquoi, intérêt et où cliquer : « VOIR LE DERNIER RAPPORT ».";
         ReportErrorsText.Text = report.Errors.Count == 0
             ? "AUCUNE"
             : string.Join("\n", report.Errors.Distinct().Take(4));
@@ -895,7 +895,7 @@ public partial class MainWindow : Window
         });
         ReportPopupRecommendationsText.Text = report.Recommendations.Count == 0
             ? "Aucune recommandation prioritaire."
-            : string.Join("\n", report.Recommendations);
+            : string.Join("\n\n", ScanRecommendationText.Detailed(report));
         ReportPopupErrorsText.Text = report.Errors.Count == 0
             ? "Aucune"
             : string.Join("\n", report.Errors);
