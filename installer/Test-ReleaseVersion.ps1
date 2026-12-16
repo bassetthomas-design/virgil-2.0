@@ -16,6 +16,11 @@ foreach ($tag in @('v02.0.0', 'v2.00.0', 'v2.0.00', 'v2.0.0-alpha.01', 'v2.0.0-'
 }
 $alpha = Get-ReleasePublication 'v2.0.0-alpha.2'
 if (!$alpha.IsPrerelease -or $alpha.NotesFile -cne 'docs/RELEASE_NOTES_2.0.0-alpha.md') { throw 'Notes alpha incorrectes.' }
+foreach ($tag in @('v2.0.0-beta.1', 'v2.0.0-beta.2')) {
+    $beta = Get-ReleasePublication $tag
+    if (!$beta.IsPrerelease -or $beta.NotesFile -cne 'docs/RELEASE_NOTES_2.0.0-beta.md') { throw "Notes beta incorrectes : $tag" }
+}
+if (!(Test-Path (Join-Path $PSScriptRoot '../docs/RELEASE_NOTES_2.0.0-beta.md'))) { throw 'Fichier de notes beta absent.' }
 $refused = $false
 try { Get-ReleasePublication 'v2.0.0' | Out-Null } catch {
     if ($_.Exception.Message -notlike '*aucune note stable*') { throw }
