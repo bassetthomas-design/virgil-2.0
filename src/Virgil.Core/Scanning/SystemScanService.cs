@@ -169,7 +169,7 @@ public sealed class SystemScanService : ISystemScanService
                     "Des composants pilotes, sécurité, runtime ou système sont exclus de la désinstallation Virgil V1.",
                     report.ProtectedCount.ToString(),
                     ScanSeverity.Information,
-                    "Conserver ces composants. Virgil bloque leur désinstallation depuis le module Applications."));
+                    ScanAdvice.ProtectedApplications));
             }
 
             if (report.UnknownCount > 0)
@@ -193,23 +193,23 @@ public sealed class SystemScanService : ISystemScanService
                     "Des applications représentent un volume disque significatif.",
                     largeCount.ToString(),
                     ScanSeverity.Information,
-                    "Utiliser le module Applications pour analyser individuellement. Aucune désinstallation n'est exécutée depuis le scan."));
+                    ScanAdvice.LargeApplications));
             }
 
             var recommendations = new List<string>();
             if (report.UninstallableCount > 0)
             {
-                recommendations.Add("Ouvrir le module Applications pour examiner les programmes désinstallables individuellement.");
+                recommendations.Add(ScanAdvice.UninstallableApplications);
             }
 
             if (report.CautionCount > 0)
             {
-                recommendations.Add("Valider explicitement les applications marquées attention avant de lancer leur désinstalleur officiel.");
+                recommendations.Add(ScanAdvice.CautionApplications);
             }
 
             if (report.UnknownCount > 0)
             {
-                recommendations.Add("Ne pas supprimer manuellement les dossiers d'applications inconnues.");
+                recommendations.Add(ScanAdvice.UnknownApplications);
             }
 
             return new ApplicationScanSummary
