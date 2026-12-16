@@ -2,11 +2,13 @@
 
 Ce fichier de notes sert à toutes les versions 2.0.0-beta.N.
 
-Première bêta de Virgil 2.0 pour Windows 10/11 x64. Les 33 tests de l’alpha.25 ont tous été réussis.
+Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réussite des 33 tests de l’alpha.25 ; la bêta.2 détaille les conseils du scan et corrige l’avertissement de démarrage.
 
 ## Contenu
 
 - Scan : les recommandations et les priorités de l’Accueil indiquent quoi faire. « Voir le rapport » ouvre le « Rapport du scan ».
+- Bêta.2 : dans le « Rapport du scan », chaque conseil explique pourquoi il apparaît, quoi faire, ce que ça apporte et où le faire.
+- Bêta.2 : l’avertissement de démarrage indique « bêta », et les conseils liés à WinGet et à Windows Update sont plus clairs.
 - Nettoyage : un dossier de plus de 500 fichiers est regroupé dans la revue, et la fenêtre de validation liste 20 cibles au plus.
 - Mise à jour de Virgil depuis l’application : « Mettre à jour » télécharge l’installateur et vérifie son empreinte SHA-256 avant de vous demander confirmation.
 
@@ -19,7 +21,7 @@ Cliquez sur **Vérifier les mises à jour de Virgil**, puis sur **Mettre à jour
 L’installateur officiel et son fichier `.sha256` sont joints à la même release GitHub de `bassetthomas-design/virgil-2.0`. L’installateur n’est pas signé ; Windows SmartScreen peut afficher « éditeur inconnu ». Vérifiez le fichier téléchargé avec PowerShell :
 
 ```powershell
-Get-FileHash .\Virgil-2.0.0-beta.1-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Virgil-2.0.0-beta.2-win-x64-setup.exe -Algorithm SHA256
 ```
 
 Comparez intégralement le résultat avec le fichier `.sha256`. En cas de différence, ne lancez pas le setup.
