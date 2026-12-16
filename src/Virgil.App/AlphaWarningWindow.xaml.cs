@@ -4,7 +4,7 @@ namespace Virgil.App;
 
 public partial class AlphaWarningWindow : Window
 {
-    public const string WarningText = "Attention, ceci est une version alpha. Vous êtes seul responsable de ce que vous faites. En cas de doute, ne lancez rien. Merci.";
+    public const string WarningText = "Attention, ceci est une version bêta. Vous êtes seul responsable de ce que vous faites. En cas de doute, ne lancez rien. Merci.";
 
     public AlphaWarningWindow()
     {

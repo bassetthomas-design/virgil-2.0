@@ -18,7 +18,7 @@ Comparer intégralement le résultat à l’empreinte du fichier `.sha256` publi
 
 L’installateur de cette alpha est non signé et aucun certificat de signature n’est livré. Windows SmartScreen peut afficher « éditeur inconnu » ou bloquer le lancement faute de réputation. Vérifier la provenance GitHub et le hash avant de décider de poursuivre. Pour poursuivre depuis le bandeau, ouvrir « Informations complémentaires », puis « Exécuter quand même ». Garder SmartScreen et l’antivirus activés.
 
-Un avertissement alpha s’affiche à chaque lancement.
+Un avertissement bêta s’affiche à chaque lancement.
 
 ## Les onze écrans de navigation
 

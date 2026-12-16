@@ -8,7 +8,7 @@ public sealed class AlphaWarningTests
     [Fact]
     public void Warning_text_is_exact()
     {
-        Assert.Equal("Attention, ceci est une version alpha. Vous êtes seul responsable de ce que vous faites. En cas de doute, ne lancez rien. Merci.",
+        Assert.Equal("Attention, ceci est une version bêta. Vous êtes seul responsable de ce que vous faites. En cas de doute, ne lancez rien. Merci.",
             AlphaWarningWindow.WarningText);
     }
 

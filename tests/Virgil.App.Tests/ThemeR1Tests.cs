@@ -334,7 +334,7 @@ public sealed class ThemeR1Tests(ITestOutputHelper output)
         ]);
         AssertLabels("AlphaWarningWindow.xaml",
         [
-            "OK", "Virgil 2.0 — Avertissement alpha",
+            "OK", "Virgil 2.0 — Avertissement bêta",
         ]);
         Assert.Single(Load("Views/UpdatesView.xaml").Descendants(Wpf + "Button"),
             e => (string?)e.Attribute(Xaml + "Name") == "RunSelectedButton" &&

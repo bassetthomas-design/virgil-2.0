@@ -27,6 +27,4 @@ Comparez intégralement le résultat avec le fichier `.sha256`. En cas de diffé
 ## Limites connues
 
 - Bêta : sauvegardez vos données importantes.
-- La fenêtre d’avertissement au démarrage parle encore de version alpha ; elle sera corrigée dans une prochaine bêta.
-- Deux messages winget restent techniques, et le conseil processeur du scan repose sur une seule mesure.
 - Au-delà de 500 fichiers, un dossier regroupé ne se décoche pas fichier par fichier, et la fenêtre de validation ne montre que 20 cibles.
