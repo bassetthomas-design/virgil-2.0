@@ -8,7 +8,7 @@ Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réuss
 
 - Scan : les recommandations et les priorités de l’Accueil indiquent quoi faire. « Voir le rapport » ouvre le « Rapport du scan ».
 - Bêta.2 : dans le « Rapport du scan », chaque conseil explique pourquoi il apparaît, quoi faire, ce que ça apporte et où le faire.
-- Bêta.2 : l’avertissement de démarrage indique « bêta », et les erreurs WinGet s’affichent en messages lisibles.
+- Bêta.2 : l’avertissement de démarrage indique « bêta », et les conseils liés à WinGet et à Windows Update sont plus clairs.
 - Nettoyage : un dossier de plus de 500 fichiers est regroupé dans la revue, et la fenêtre de validation liste 20 cibles au plus.
 - Mise à jour de Virgil depuis l’application : « Mettre à jour » télécharge l’installateur et vérifie son empreinte SHA-256 avant de vous demander confirmation.
 
