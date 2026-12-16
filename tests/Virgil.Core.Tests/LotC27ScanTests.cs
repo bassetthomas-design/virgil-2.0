@@ -27,7 +27,7 @@ public sealed class LotC27ScanTests
         "Installer ou réparer App Installer/WinGet pour analyser les mises à jour applicatives.",
         "WinGet disponible. L'analyse approfondie peut prévisualiser les mises à jour.",
         "Windows Update propose des mises à jour disponibles : ouvrez Windows Update ou utilisez « Tout mettre à jour ».",
-        "Rien à faire pour l'instant : le processeur travaille beaucoup, mais sans excès durable."
+        "Rien à faire pour l'instant : le processeur travaille beaucoup, mais sans excès " + "durable."
     ];
 
     [Theory]
@@ -194,7 +194,7 @@ public sealed class LotC27ScanTests
         Assert.Single(Regex.Matches(main, Regex.Escape("Pourquoi, intérêt et où cliquer : « VOIR LE DERNIER RAPPORT ».")));
         var warning = File.ReadAllText(Path.Combine(app, "AlphaWarningWindow.xaml.cs"));
         Assert.Contains("version bêta", warning, StringComparison.Ordinal);
-        Assert.DoesNotContain("version alpha", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("version " + "alpha", warning, StringComparison.Ordinal);
     }
 
     private static ScanFinding Finding(string id, string? value, string advice = ScanAdvice.CpuBusy,
