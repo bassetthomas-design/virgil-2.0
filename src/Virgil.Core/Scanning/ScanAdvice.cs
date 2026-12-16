@@ -5,7 +5,7 @@ public static class ScanAdvice
     public const string PartialError = "Relancez le scan. Si le message revient, les résultats affichés restent valables.";
     public const string UnknownApplications = "Rien à faire pour l'instant : ne désinstallez pas ces applications si vous ne savez pas à quoi elles servent. Vous pouvez les voir dans Applications.";
     public const string CpuHigh = "Dans Ressources, fermez les programmes qui utilisent le plus le processeur si vous ne vous en servez pas. Si cela se répète, redémarrez le PC.";
-    public const string CpuBusy = "Rien à faire pour l'instant : le processeur travaille beaucoup, mais sans excès durable.";
+    public const string CpuBusy = "Rien à faire pour l'instant : le processeur était chargé pendant une mesure courte, ce qui arrive souvent quand un programme travaille. Si le PC rame, regardez dans Ressources quel programme l'occupe.";
     public const string MemoryHigh = "Dans Ressources, fermez les programmes qui utilisent beaucoup de mémoire si vous ne vous en servez pas. Si cela se répète, redémarrez le PC.";
     public const string MemoryNormal = "Rien à faire pour l'instant : la mémoire est bien utilisée, c'est normal.";
     public const string HeavyProcesses = "Dans Ressources, regardez les programmes signalés : si ce sont des jeux ou des logiciels que vous utilisez, c'est normal ; sinon, fermez-les. Virgil ne ferme rien tout seul.";
@@ -23,4 +23,12 @@ public static class ScanAdvice
     public const string Drivers = "Rien à faire pour l'instant, sauf si un périphérique ne marche pas : ouvrez alors Windows Update (Paramètres > Windows Update > Options avancées > Mises à jour facultatives).";
     public const string GraphicsDriver = "Pour la carte graphique, si vous voulez la toute dernière version, utilisez l'outil officiel du fabricant (NVIDIA, AMD ou Intel).";
     public const string WingetMissing = "WinGet absent ou inaccessible : installez ou mettez à jour App Installer (Programme d'installation d'application) depuis le Microsoft Store.";
+    public const string ProtectedApplications = "Rien à faire pour l'instant : ces composants (pilotes, sécurité, système) sont protégés et Virgil bloque leur désinstallation.";
+    public const string LargeApplications = "Si vous manquez de place, regardez ces grosses applications et désinstallez celles que vous n'utilisez plus.";
+    public const string UninstallableApplications = "Si vous voulez faire de la place, désinstallez les applications que vous n'utilisez plus, une par une.";
+    public const string CautionApplications = "Avant de désinstaller une application classée ATTENTION, lisez son détail : elle peut garder des profils, des projets ou des sauvegardes.";
+    public const string WingetAvailable = "Pour voir les mises à jour d'applications disponibles, lancez une analyse approfondie.";
+    public const string WingetModule = "Pour une détection des mises à jour plus fiable, installez le module WinGet proposé par Virgil.";
+    public const string WindowsUpdateAvailable = "Windows Update propose des mises à jour : installez-les.";
+    public const string WindowsUpdateUnknown = "Virgil n'a pas pu lire l'état de Windows Update : ouvrez Windows Update pour voir s'il reste des mises à jour.";
 }

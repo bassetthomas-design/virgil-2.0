@@ -69,11 +69,11 @@ public sealed class WingetUpdateScanService : IUpdateScanService
             items = json.Items is not null
                 ? json.Items.Select(item => PrepareItem(item, winget, WingetAvailabilityService.GetCapabilities(winget.Version))).ToList()
                 : await ScanWingetUpdatesAsync(winget, errors, cancellationToken).ConfigureAwait(false);
-            if (moduleMissing) recommendations.Add("Le module Microsoft.WinGet.Client peut être installé après confirmation pour une analyse indépendante de la langue.");
+            if (moduleMissing) recommendations.Add(ScanAdvice.WingetModule);
         }
         else if (request.IncludeApplicationUpdates)
         {
-            recommendations.Add("Installer ou réparer App Installer/WinGet pour analyser les mises à jour applicatives.");
+            recommendations.Add(ScanAdvice.WingetMissing);
         }
 
         if (request.IncludeDriverInventory)
@@ -250,7 +250,7 @@ public sealed class WingetUpdateScanService : IUpdateScanService
         if (request.Scope == UpdateScanScope.AvailabilityOnly)
         {
             recommendations.Add(winget.IsAvailable
-                ? "WinGet disponible. L'analyse approfondie peut prévisualiser les mises à jour."
+                ? ScanAdvice.WingetAvailable
                 : ScanAdvice.WingetMissing);
         }
 
@@ -270,9 +270,9 @@ public sealed class WingetUpdateScanService : IUpdateScanService
         }
 
         if (windowsUpdate.AvailabilityState == "mises à jour détectées")
-            recommendations.Add("Windows Update propose des mises à jour disponibles : ouvrez Windows Update ou utilisez « Tout mettre à jour ».");
+            recommendations.Add(ScanAdvice.WindowsUpdateAvailable);
         else if (windowsUpdate.AvailabilityState == "inconnu" && !string.IsNullOrWhiteSpace(windowsUpdate.UnavailableReason))
-            recommendations.Add(windowsUpdate.UnavailableReason);
+            recommendations.Add(ScanAdvice.WindowsUpdateUnknown);
 
         recommendations.AddRange(drivers.Recommendations);
         return recommendations;

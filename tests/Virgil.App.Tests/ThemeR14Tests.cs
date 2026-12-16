@@ -64,7 +64,7 @@ public sealed class ThemeR14Tests
     public void Warning_and_progress_labels_bindings_and_chrome_are_unchanged()
     {
         var window = Load(WarningFile);
-        AssertAttribute(window, "Title", "Virgil 2.0 — Avertissement alpha");
+        AssertAttribute(window, "Title", "Virgil 2.0 — Avertissement bêta");
         AssertAttribute(window, "Width", "540");
 
         var ok = Assert.Single(window.Descendants(Wpf + "Button"));

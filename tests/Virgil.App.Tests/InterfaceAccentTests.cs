@@ -306,7 +306,7 @@ public sealed class InterfaceAccentTests
     [InlineData("Virgil.App/ViewModels/CleanupViewModel.cs", "NETTOYAGE SÛR")]
     [InlineData("Virgil.Core/Reports/ReportMapper.cs", "Nettoyage sûr : ")]
     [InlineData("Virgil.Core/Scanning/ScanAdvice.cs", "Ouvrez Nettoyage, vérifiez les zones proposées et lancez le nettoyage sans risque.")]
-    [InlineData("Virgil.Core/Scanning/ScanAdvice.cs", "Rien à faire pour l'instant : le processeur travaille beaucoup, mais sans excès durable.")]
+    [InlineData("Virgil.Core/Scanning/ScanAdvice.cs", "le processeur était chargé pendant une mesure courte")]
     [InlineData("Virgil.Core/Cleanup/CleanupZoneCatalog.cs", "Fichiers d'installation temporaires clairement identifiés.")]
     [InlineData("Virgil.Core/Cleanup/CleanupZoneCatalog.cs", "Fichiers placés volontairement dans la corbeille.")]
     [InlineData("Virgil.Core/Reports/ReportExportService.cs", "Masqués dans cet export.")]
