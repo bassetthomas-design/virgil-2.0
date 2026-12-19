@@ -14,17 +14,21 @@ using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Virgil.App.Views;
 using Virgil.App.Services;
 using Virgil.App.ViewModels;
 using Virgil.Core.Applications;
 using Virgil.Core.Cleanup;
 using Virgil.Core.Interventions;
+using Virgil.Core.LocalAi;
 using Virgil.Core.Processes;
 using Virgil.Core.Reports;
 using Virgil.Core.Resources;
 using Virgil.Core.Scanning;
 using Virgil.Core.Updates;
+using Virgil.Infrastructure.LocalAi;
+using Virgil.Infrastructure.Storage;
 
 namespace Virgil.App.Hosting;
 
@@ -206,6 +210,20 @@ public static class ServiceCollectionExtensions
 
     public static IServiceCollection AddVirgilViews(this IServiceCollection services)
     {
+        services.TryAddSingleton<VirgilPaths>();
+        services.AddSingleton<JsonLocalAiSettingsStore>();
+        services.AddSingleton<ILocalAiCoordinator>(sp =>
+        {
+            var coordinator = new LocalAiCoordinator(
+                sp.GetRequiredService<JsonLocalAiSettingsStore>(),
+                sp.GetRequiredService<IReportHistoryService>());
+            // Hosted shutdown takes ownership of disposal so Host.Dispose() cannot wait a second time.
+            return new HostedLocalAiCoordinator(coordinator);
+        });
+        services.AddHostedService<LocalAiHostedShutdownService>();
+        services.AddSingleton<LocalAiViewModel>();
+        services.AddSingleton<LocalAiView>();
+        services.AddSingleton<LocalAiSettingsPanel>();
         services.AddSingleton<BugReportViewModel>(sp => new BugReportViewModel(sp.GetRequiredService<IProcessRunner>(),
             BugReportContext.From(sp.GetRequiredService<ApplicationVersionService>(), sp.GetRequiredService<IWindowsVersionSource>().Read())));
         services.AddSingleton<BugReportPanel>(sp => new BugReportPanel(sp.GetRequiredService<BugReportViewModel>()));
@@ -266,7 +284,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IReportHistoryService>(), sp.GetRequiredService<IReportExportService>(),
             sp.GetRequiredService<CleanupView>(), sp.GetRequiredService<UpdatesView>(), sp.GetRequiredService<InterventionsView>(),
             sp.GetRequiredService<ResourcesView>(), sp.GetRequiredService<ApplicationsView>(), sp.GetRequiredService<ReportsHistoryView>(), sp.GetRequiredService<DiagnosticView>(), sp.GetRequiredService<VirgilReleaseView>(), sp.GetRequiredService<VirgilReleaseViewModel>(), sp.GetRequiredService<BugReportPanel>(), sp.GetRequiredService<StartupView>(), sp.GetRequiredService<NetworkView>(), sp.GetRequiredService<ISystemStatusStore>(),
-            sp.GetRequiredService<HomePrioritiesViewModel>(), sp.GetRequiredService<ConnectionStatusViewModel>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<HomePrioritiesViewModel>(), sp.GetRequiredService<ConnectionStatusViewModel>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<LocalAiView>(), sp.GetRequiredService<LocalAiSettingsPanel>(), sp.GetRequiredService<LocalAiViewModel>()));
         return services;
     }
 

@@ -12,7 +12,8 @@ public sealed class LotGLinkTests
     internal const string Prefix = "https://github.com/bassetthomas-design/virgil-2.0/issues/new?labels=bug&title=";
     internal const string Shortened = "(Texte raccourci : complétez directement sur GitHub.)";
     internal const string Failure = "Le navigateur ne s'est pas ouvert. Copiez ce lien dans votre navigateur pour signaler le problème :";
-    internal static readonly string[] Screens = ["Accueil", "Scan", "Nettoyage", "Diagnostic", "Ressources", "Applications", "Mises à jour", "Démarrage", "Réseau", "Réparation", "Rapports"];
+    internal static readonly string[] Screens = ["Accueil", "Scan", "Nettoyage", "Diagnostic", "Ressources", "Applications",
+        "Mises à jour", "Démarrage", "Réseau", "Réparation", "Rapports", "Parler à Virgil"];
     internal static Type Type(string name)
     {
         var type = typeof(LongOperationViewModel).Assembly.GetType("Virgil.App.ViewModels." + name);

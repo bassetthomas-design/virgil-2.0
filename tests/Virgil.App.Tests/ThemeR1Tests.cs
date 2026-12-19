@@ -290,6 +290,7 @@ public sealed class ThemeR1Tests(ITestOutputHelper output)
             "GlobalStatusText", "HeaderPanel", "HomeContentGrid",
             "HomeNavButton", "InternetStatusBadge", "InternetStatusButton",
             "InterventionsNavButton", "LastReportButton", "MainLayoutGrid",
+            "LocalAiNavButton",
             "MainScanButton", "MemoryDetailText", "MemoryMetricCard",
             "MemoryMetricTransform", "MemoryValueText", "MetricsContainer",
             "MetricsStartupTransform", "ModuleHostGrid", "NavigationContainer",

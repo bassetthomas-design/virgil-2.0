@@ -31,6 +31,8 @@ public partial class MainWindow : Window
     private readonly ISystemStatusStore _statusStore;
     private readonly HomePrioritiesViewModel HomePriorities;
     private readonly ConnectionStatusViewModel _connectionStatus;
+    private readonly LocalAiView _localAiView;
+    private readonly LocalAiViewModel _localAiViewModel;
     private readonly VirgilLinePicker _welcomeLines;
     private bool _welcomeGlanceShown;
     private readonly Virgil.App.ViewModels.VirgilReleaseViewModel _virgilRelease;
@@ -63,11 +65,14 @@ public partial class MainWindow : Window
         ResourcesView resourcesView, ApplicationsView applicationsView, ReportsHistoryView reportsHistoryView, DiagnosticView diagnosticView,
         VirgilReleaseView releaseView, Virgil.App.ViewModels.VirgilReleaseViewModel virgilRelease, BugReportPanel bugReportPanel,
         StartupView startupView, NetworkView networkView, ISystemStatusStore statusStore,
-        HomePrioritiesViewModel homePriorities, ConnectionStatusViewModel connectionStatus, TimeProvider clock)
+        HomePrioritiesViewModel homePriorities, ConnectionStatusViewModel connectionStatus, TimeProvider clock,
+        LocalAiView localAiView, LocalAiSettingsPanel localAiSettingsPanel, LocalAiViewModel localAiViewModel)
     {
         _statusStore = statusStore;
         HomePriorities = homePriorities;
         _connectionStatus = connectionStatus;
+        _localAiView = localAiView;
+        _localAiViewModel = localAiViewModel;
         _welcomeLines = new VirgilLinePicker(clock);
         _virgilRelease = virgilRelease;
         _systemScanService = systemScanService;
@@ -109,6 +114,21 @@ public partial class MainWindow : Window
         ApplySystemStatus();
         ReleasePanelHost.Children.Add(releaseView);
         ReleasePanelHost.Children.Add(bugReportPanel);
+        ReleasePanelHost.Children.Add(localAiSettingsPanel);
+        _localAiView.Visibility = Visibility.Collapsed;
+        ModuleHostGrid.Children.Add(_localAiView);
+        _localAiView.OpenSettingsRequested += (_, _) =>
+        {
+            ShowHome();
+            Dispatcher.InvokeAsync(() => localAiSettingsPanel.BringIntoView(), DispatcherPriority.Loaded);
+        };
+        _localAiViewModel.PropertyChanged += LocalAiViewModel_PropertyChanged;
+        Closed += (_, _) =>
+        {
+            _localAiViewModel.PropertyChanged -= LocalAiViewModel_PropertyChanged;
+            _localAiViewModel.CancelDownloadCommand.Execute(null);
+        };
+        UpdateLocalAiNavigation();
         ((BugReportViewModel)bugReportPanel.DataContext).ScreenSource = () => BugReportScreen.From(
             NavigationPanel.Children.OfType<Button>().Select(b => (AutomationProperties.GetName(b), Equals(b.Tag, "Active"))));
         DiagnosticModuleView.Visibility = Visibility.Collapsed;
@@ -345,6 +365,32 @@ public partial class MainWindow : Window
         ShowReports();
     }
 
+    private void LocalAi_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_localAiViewModel.CanTalkToVirgil || _scanInProgress) return;
+        ShowHome();
+        HomeContentGrid.Visibility = Visibility.Collapsed;
+        _localAiView.Visibility = Visibility.Visible;
+        HomeNavButton.Tag = null;
+        LocalAiNavButton.Tag = "Active";
+        StatusText.Text = "PARLER À VIRGIL — LECTURE SEULE SUR VOS RAPPORTS";
+    }
+
+    private void LocalAiViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LocalAiViewModel.CanTalkToVirgil)) UpdateLocalAiNavigation();
+    }
+
+    private void UpdateLocalAiNavigation()
+    {
+        var canTalk = _localAiViewModel.CanTalkToVirgil;
+        LocalAiNavButton.IsEnabled = canTalk;
+        LocalAiNavButton.ToolTip = canTalk
+            ? "Parler à Virgil en lecture seule à partir de vos rapports."
+            : "Activez le module IA local dans les réglages pour parler à Virgil.";
+        if (!canTalk && _localAiView.Visibility == Visibility.Visible) ShowHome();
+    }
+
     private void Diagnostic_Click(object sender, RoutedEventArgs e)
     {
         if (_scanInProgress) return;
@@ -538,9 +584,11 @@ public partial class MainWindow : Window
     {
         StartupModuleView.Visibility = Visibility.Collapsed;
         NetworkModuleView.Visibility = Visibility.Collapsed;
+        _localAiView.Visibility = Visibility.Collapsed;
         ScanNavButton.Tag = null;
         StartupNavButton.Tag = null;
         NetworkNavButton.Tag = null;
+        LocalAiNavButton.Tag = null;
     }
 
     private void Startup_Click(object sender, RoutedEventArgs e)
@@ -674,7 +722,7 @@ public partial class MainWindow : Window
             DiagnosticModuleView.Visibility == Visibility.Visible ||
             ResourcesModuleView.Visibility == Visibility.Visible ||
             ApplicationsModuleView.Visibility == Visibility.Visible ||
-            ReportsModuleView.Visibility == Visibility.Visible)
+            ReportsModuleView.Visibility == Visibility.Visible || _localAiView.Visibility == Visibility.Visible)
         {
             ShowHome();
         }

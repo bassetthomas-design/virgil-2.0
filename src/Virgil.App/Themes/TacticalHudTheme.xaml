@@ -14,6 +14,7 @@
     <system:String x:Key="Navigation.Network">RÉSEAU</system:String>
     <system:String x:Key="Navigation.Repair">RÉPARATION</system:String>
     <system:String x:Key="Navigation.Reports">RAPPORTS</system:String>
+    <system:String x:Key="Navigation.LocalAi">PARLER À VIRGIL</system:String>
 
     <system:String x:Key="Icon.Nav.Home">&#xE80F;</system:String>
     <system:String x:Key="Icon.Nav.Scan">&#xE721;</system:String>
@@ -26,6 +27,7 @@
     <system:String x:Key="Icon.Nav.Network">&#xE968;</system:String>
     <system:String x:Key="Icon.Nav.Repair">&#xE90F;</system:String>
     <system:String x:Key="Icon.Nav.Reports">&#xE9F9;</system:String>
+    <system:String x:Key="Icon.Nav.LocalAi">&#xE8BD;</system:String>
 
     <Color x:Key="VirgilColorBackground">#202020</Color>
     <Color x:Key="VirgilColorBackgroundSecondary">#1C1C1C</Color>
