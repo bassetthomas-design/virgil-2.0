@@ -88,15 +88,17 @@ public sealed class LocalAiPrecheckTests
         Assert.Equal(LocalAiPrecheck.LowRam, result.RamWarning);
     }
 
-    [Fact]
-    public void SixteenGiBOfRamAllowsActivationWithoutWarning()
+    [Theory]
+    [InlineData(15, null)]
+    [InlineData(14, LocalAiPrecheck.LowRam)]
+    public void PhysicalRamThresholdAllowsActivation(int gibibytes, string? warning)
     {
-        var facts = ReadyFacts with { TotalRamBytes = 16UL * 1024 * 1024 * 1024 };
+        var facts = ReadyFacts with { TotalRamBytes = (ulong)gibibytes * 1024 * 1024 * 1024 };
 
         var result = LocalAiPrecheck.Evaluate(facts);
 
         Assert.True(result.CanActivate);
-        Assert.Null(result.RamWarning);
+        Assert.Equal(warning, result.RamWarning);
     }
 
     [Fact]
@@ -133,12 +135,32 @@ public sealed class LocalAiPrecheckTests
 
     [Fact]
     [Trait("Category", "Windows")]
-    public void ProbeReturnsUnavailableForAMissingFolder()
+    public void ProbeUsesAnExistingParentForAMissingFolder()
     {
-        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var parent = Path.GetTempPath();
+        var folder = Path.Combine(parent, Guid.NewGuid().ToString("N"), "models");
+        var probe = new WindowsLocalAiStorageProbe();
 
-        var facts = new WindowsLocalAiStorageProbe().Read(folder);
+        var facts = probe.Read(folder);
 
-        Assert.False(facts.FolderReachable);
+        Assert.False(Directory.Exists(folder));
+        Assert.True(facts.FolderReachable);
+        Assert.Equal(probe.Read(parent).FileSystem, facts.FileSystem);
+        Assert.NotNull(facts.FreeBytes);
+    }
+
+    [Fact]
+    [Trait("Category", "Windows")]
+    public void ProbeReturnsUnavailableForAnInvalidPathOrAMissingDrive()
+    {
+        var probe = new WindowsLocalAiStorageProbe();
+        Assert.False(probe.Read("::invalid::").FolderReachable);
+
+        var drives = DriveInfo.GetDrives().Select(drive => drive.Name[0]).ToHashSet();
+        var unused = Enumerable.Range('D', 'Z' - 'D' + 1).Select(letter => (char)letter)
+            .FirstOrDefault(letter => !drives.Contains(letter));
+
+        if (unused != default)
+            Assert.False(probe.Read($@"{unused}:\Virgil\models").FolderReachable);
     }
 }
