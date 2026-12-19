@@ -5,7 +5,8 @@ public static class BugReportScreen
     public static IReadOnlyList<string> Known { get; } = Array.AsReadOnly(new[]
     {
         "Accueil", "Scan", "Nettoyage", "Diagnostic", "Ressources", "Applications",
-        "Mises à jour", "Démarrage", "Réseau", "Réparation", "Rapports"
+        "Mises à jour", "Démarrage", "Réseau", "Réparation", "Rapports",
+        "Parler à Virgil"
     });
 
     public static string From(IEnumerable<(string Name, bool IsActive)> buttons)

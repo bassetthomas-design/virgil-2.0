@@ -1,0 +1,93 @@
+<UserControl x:Class="Virgil.App.Views.LocalAiView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="Parler à Virgil"
+             IsVisibleChanged="View_IsVisibleChanged">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,12,0">
+                <TextBlock Text="Parler à Virgil"
+                           Style="{StaticResource VirgilPageTitle}" />
+                <TextBlock Text="Discussion locale en lecture seule à partir de vos rapports Virgil."
+                           Style="{StaticResource VirgilHudSecondaryText}"
+                           TextWrapping="Wrap" Margin="0,4,0,0" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Content="Ouvrir les réglages"
+                    VerticalAlignment="Top"
+                    Style="{StaticResource VirgilSecondaryButton}"
+                    Click="OpenSettings_Click" />
+        </Grid>
+
+        <Border Grid.Row="1" Style="{StaticResource VirgilHudCard}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          ScrollChanged="Conversation_ScrollChanged">
+                <ItemsControl ItemsSource="{Binding Messages}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,0,4,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="24" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="24" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="ChatTurn" Grid.ColumnSpan="2" Padding="12"
+                                        Background="{DynamicResource App.ControlFillBrush}"
+                                        CornerRadius="{StaticResource App.CornerRadius.Control}">
+                                    <TextBlock Text="{Binding Text}"
+                                               Style="{StaticResource VirgilBodyText}"
+                                               TextWrapping="Wrap" />
+                                </Border>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsUser}" Value="True">
+                                    <Setter TargetName="ChatTurn" Property="Grid.Column" Value="1" />
+                                    <Setter TargetName="ChatTurn" Property="Background"
+                                            Value="{DynamicResource App.SecondaryBackgroundBrush}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBox x:Name="QuestionInput"
+                     Text="{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}"
+                     MaxLength="1000"
+                     MinHeight="52"
+                     MaxHeight="110"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     VerticalScrollBarVisibility="Auto"
+                     AutomationProperties.Name="Parler à Virgil" />
+            <StackPanel Grid.Row="1" Orientation="Horizontal"
+                        HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button Content="Annuler" Command="{Binding CancelQuestionCommand}"
+                        Style="{StaticResource VirgilSecondaryButton}" Margin="0,0,8,0" />
+                <Button Content="Envoyer" Command="{Binding SendQuestionCommand}"
+                        Style="{StaticResource VirgilPrimaryButton}" />
+            </StackPanel>
+            <TextBlock Grid.Row="2" Text="{Binding StatusMessage}"
+                       Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" />
+        </Grid>
+    </Grid>
+</UserControl>

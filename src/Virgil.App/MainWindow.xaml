@@ -275,6 +275,20 @@
                                         <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.Reports}" />
                                     </Grid>
                                 </Button>
+                                <Button x:Name="LocalAiNavButton" Style="{StaticResource VirgilNavButton}"
+                                        AutomationProperties.Name="Parler à Virgil" IsEnabled="False"
+                                        ToolTipService.ShowOnDisabled="True"
+                                        ToolTip="Activez le module IA local dans les réglages pour parler à Virgil."
+                                        Click="LocalAi_Click">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.LocalAi}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.LocalAi}" />
+                                    </Grid>
+                                </Button>
                             </StackPanel>
                         </ScrollViewer>
                     </DockPanel>

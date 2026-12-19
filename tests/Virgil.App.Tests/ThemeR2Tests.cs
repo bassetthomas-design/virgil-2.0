@@ -13,7 +13,7 @@ public sealed class ThemeR2Tests(ITestOutputHelper output)
 {
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
     private static readonly string[] Navigation =
-        ["Home", "Scan", "Cleanup", "Diagnostic", "Resources", "Applications", "Updates", "Startup", "Network", "Repair", "Reports"];
+        ["Home", "Scan", "Cleanup", "Diagnostic", "Resources", "Applications", "Updates", "Startup", "Network", "Repair", "Reports", "LocalAi"];
 
     private static string AppPath(string path) => Path.Combine(TestRepositoryRoot.FindRepositoryRoot(), "src", "Virgil.App", path);
     private static XElement Load(string path) => XDocument.Load(AppPath(path)).Root!;
@@ -55,7 +55,7 @@ public sealed class ThemeR2Tests(ITestOutputHelper output)
         var resources = theme.Elements().ToArray();
         var icons = resources.Where(e => ((string?)e.Attribute(X + "Key"))?.StartsWith("Icon.Nav.", StringComparison.Ordinal) == true).ToArray();
         Assert.Equal(Navigation.Select(n => "Icon.Nav." + n), icons.Select(e => (string?)e.Attribute(X + "Key")));
-        Assert.Equal(["\uE80F", "\uE721", "\uEA99", "\uE9D9", "\uE950", "\uE71D", "\uE895", "\uE7E8", "\uE968", "\uE90F", "\uE9F9"], icons.Select(e => e.Value));
+        Assert.Equal(["\uE80F", "\uE721", "\uEA99", "\uE9D9", "\uE950", "\uE71D", "\uE895", "\uE7E8", "\uE968", "\uE90F", "\uE9F9", "\uE8BD"], icons.Select(e => e.Value));
         Assert.All(icons, e =>
         {
             Assert.Equal(XName.Get("String", "clr-namespace:System;assembly=mscorlib"), e.Name);
@@ -320,7 +320,7 @@ public sealed class ThemeR2Tests(ITestOutputHelper output)
         }
         var window = Load("MainWindow.xaml");
         Assert.Equal(["Accueil", "Scan", "Nettoyage", "Diagnostic", "Ressources", "Applications", "Mises à jour",
-            "Démarrage", "Réseau", "Réparation", "Rapports"],
+            "Démarrage", "Réseau", "Réparation", "Rapports", "Parler à Virgil"],
             Named(window, "NavigationPanel").Elements().Select(e => (string?)e.Attribute("AutomationProperties.Name")));
         (string? Name, string Click)[] expected = [
             ("HomeNavButton", "Home_Click"),
@@ -334,6 +334,7 @@ public sealed class ThemeR2Tests(ITestOutputHelper output)
             ("NetworkNavButton", "Network_Click"),
             ("InterventionsNavButton", "Interventions_Click"),
             ("ReportsNavButton", "Reports_Click"),
+            ("LocalAiNavButton", "LocalAi_Click"),
             ("MainScanButton", "OpenScanProtocol_Click"),
             ("LastReportButton", "LastReport_Click"),
             ("QuickScanButton", "RunQuickScan_Click"),
