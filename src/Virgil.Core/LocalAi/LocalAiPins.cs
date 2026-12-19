@@ -20,6 +20,7 @@ public static class LocalAiPins
         "33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761";
 
     public const long MinimumFreeBytes = 6L * 1024 * 1024 * 1024;
-    public const ulong RecommendedRamBytes = 16UL * 1024 * 1024 * 1024;
+    // Windows reserves some of the physical memory for hardware.
+    public const ulong RecommendedRamBytes = 15UL * 1024 * 1024 * 1024;
     public const int ContextSize = 8192;
 }
