@@ -99,7 +99,7 @@ public sealed class ThemeR1Tests(ITestOutputHelper output)
 
         var labels = keyed.Where(pair => pair.Key.StartsWith("Navigation.", StringComparison.Ordinal)).Select(pair => pair.Value.Value);
         Assert.Equal(new[] { "ACCUEIL", "SCAN", "NETTOYAGE", "DIAGNOSTIC", "RESSOURCES", "APPLICATIONS",
-            "MISES À JOUR", "DÉMARRAGE", "RÉSEAU", "RÉPARATION", "RAPPORTS" }, labels);
+            "MISES À JOUR", "DÉMARRAGE", "RÉSEAU", "RÉPARATION", "RAPPORTS", "PARLER À VIRGIL" }, labels);
     }
 
     [Fact]
