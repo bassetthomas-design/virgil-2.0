@@ -21,7 +21,7 @@ public sealed class LocalAiCoordinator(
     private bool _disposed;
 
     public LocalAiCoordinator(JsonLocalAiSettingsStore settings, IReportHistoryService history)
-        : this(settings, history, new WindowsLocalAiStorageProbe().Read, DownloadAsync,
+        : this(settings, history, new WindowsLocalAiStorageProbe().Read, FetchArtifactAsync,
             (runtime, model) => new RuntimeSession(new LocalAiServerHost(runtime, model)))
     {
     }
@@ -228,7 +228,7 @@ public sealed class LocalAiCoordinator(
     private static LocalAiAssistantReply Rejected(string message, LocalAiServerFailure failure = LocalAiServerFailure.None,
         LocalAiFilterReason reason = LocalAiFilterReason.None) => new(false, message, failure, reason);
 
-    private static async Task<LocalAiDownloadResult> DownloadAsync(string folder, LocalAiArtifact artifact,
+    private static async Task<LocalAiDownloadResult> FetchArtifactAsync(string folder, LocalAiArtifact artifact,
         IProgress<LocalAiDownloadProgress>? progress, CancellationToken ct)
     {
         using var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
