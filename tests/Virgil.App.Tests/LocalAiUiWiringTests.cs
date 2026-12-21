@@ -1,0 +1,162 @@
+using System.Xml.Linq;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Virgil.App.Hosting;
+using Virgil.App.ViewModels;
+using Virgil.App.Views;
+using Virgil.Core.LocalAi;
+using Virgil.Infrastructure.Storage;
+using Xunit;
+using static Virgil.Tests.TestRepositoryRoot;
+
+namespace Virgil.Tests;
+
+public sealed class LocalAiUiWiringTests
+{
+    private static readonly XNamespace Xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+    private static readonly TimeSpan TestDeadline = TimeSpan.FromSeconds(8);
+
+    [Fact]
+    public void Navigation_is_disabled_by_default_with_a_visible_tooltip()
+    {
+        var navigation = Load("MainWindow.xaml").Descendants().Single(element =>
+            (string?)element.Attribute(Xaml + "Name") == "NavigationPanel");
+        var button = Assert.Single(navigation.Elements(), element =>
+            (string?)element.Attribute(Xaml + "Name") == "LocalAiNavButton");
+
+        Assert.Equal("False", (string?)button.Attribute("IsEnabled"));
+        Assert.Equal("True", (string?)button.Attribute("ToolTipService.ShowOnDisabled"));
+        Assert.Equal("Activez le module IA local dans les réglages pour parler à Virgil.",
+            (string?)button.Attribute("ToolTip"));
+        Assert.Equal("Parler à Virgil", (string?)button.Attribute("AutomationProperties.Name"));
+        Assert.Equal("ReportsNavButton", (string?)Assert.IsType<XElement>(button.PreviousNode).Attribute(Xaml + "Name"));
+    }
+
+    [Fact]
+    public void Chat_limits_the_question_and_exposes_only_chat_commands()
+    {
+        var view = Load("Views/LocalAiView.xaml");
+        var input = Assert.Single(view.Descendants(), element => element.Name.LocalName == "TextBox");
+        Assert.Equal("1000", (string?)input.Attribute("MaxLength"));
+        Assert.Equal("{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}", (string?)input.Attribute("Text"));
+        var messages = Assert.Single(view.Descendants(), element => element.Name.LocalName == "ItemsControl");
+        Assert.Equal("{Binding Messages}", (string?)messages.Attribute("ItemsSource"));
+        Assert.Equal("ScrollViewer", messages.Parent?.Name.LocalName);
+        Assert.Equal(["{Binding CancelQuestionCommand}", "{Binding SendQuestionCommand}"],
+            view.Descendants().Attributes("Command").Select(attribute => attribute.Value));
+    }
+
+    [Fact]
+    public void Settings_display_explicit_consent_and_installation_controls()
+    {
+        var panel = Load("Views/LocalAiSettingsPanel.xaml");
+        Assert.Contains(panel.Descendants(), element => element.Name.LocalName == "CheckBox" &&
+            (string?)element.Attribute("IsChecked") == "{Binding HasDownloadConsent, Mode=TwoWay}");
+        Assert.Equal(["{Binding InstallCommand}", "{Binding CancelDownloadCommand}"],
+            panel.Descendants().Attributes("Command").Select(attribute => attribute.Value));
+        Assert.Contains(panel.Descendants(), element => element.Name.LocalName == "ProgressBar" &&
+            (string?)element.Attribute("Value") == "{Binding DownloadPercent, Mode=OneWay}");
+    }
+
+    [Fact]
+    public async Task Hosted_start_is_idle_and_stop_calls_the_coordinator()
+    {
+        var coordinator = new StubCoordinator(_ => Task.CompletedTask);
+        var hosted = new LocalAiHostedShutdownService(coordinator);
+
+        await hosted.StartAsync(default);
+        Assert.False(coordinator.StopToken.Task.IsCompleted);
+
+        await hosted.StopAsync(default).WaitAsync(TestDeadline);
+        var token = await coordinator.StopToken.Task.WaitAsync(TestDeadline);
+        Assert.True(token.CanBeCanceled);
+    }
+
+    [Fact]
+    public async Task Hosted_stop_returns_at_its_deadline_even_if_the_coordinator_ignores_cancellation()
+    {
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new StubCoordinator(_ => blocked.Task);
+        var hosted = new LocalAiHostedShutdownService(coordinator);
+
+        try
+        {
+            var stopping = hosted.StopAsync(default);
+            var token = await coordinator.StopToken.Task.WaitAsync(TestDeadline);
+            Assert.False(token.IsCancellationRequested);
+            await stopping.WaitAsync(TestDeadline);
+            Assert.True(token.IsCancellationRequested);
+            Assert.False(blocked.Task.IsCompleted);
+        }
+        finally
+        {
+            blocked.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Hosted_stop_ignores_cancellation_and_disposal()
+    {
+        var coordinator = new StubCoordinator(token => Task.Delay(Timeout.InfiniteTimeSpan, token));
+        using var hostCancellation = new CancellationTokenSource();
+        var stopping = new LocalAiHostedShutdownService(coordinator).StopAsync(hostCancellation.Token);
+        var token = await coordinator.StopToken.Task.WaitAsync(TestDeadline);
+        hostCancellation.Cancel();
+        await stopping.WaitAsync(TestDeadline);
+        Assert.True(token.IsCancellationRequested);
+
+        var disposed = new StubCoordinator(_ => throw new ObjectDisposedException(nameof(ILocalAiCoordinator)));
+        await new LocalAiHostedShutdownService(disposed).StopAsync(default).WaitAsync(TestDeadline);
+    }
+
+    [Fact]
+    [Trait("Category", "Windows")]
+    public Task Local_services_and_views_resolve_without_installing_or_starting_the_runtime() => ThemeContrastTests.OnSta(async () =>
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var services = new ServiceCollection().AddVirgilServices().AddVirgilViews();
+        services.AddSingleton(new VirgilPaths(root, root));
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
+
+        var coordinator = provider.GetRequiredService<ILocalAiCoordinator>();
+        var model = provider.GetRequiredService<LocalAiViewModel>();
+        var hosted = Assert.IsType<LocalAiHostedShutdownService>(provider.GetRequiredService<IHostedService>());
+        Assert.Same(model, provider.GetRequiredService<LocalAiView>().DataContext);
+        Assert.Same(model, provider.GetRequiredService<LocalAiSettingsPanel>().DataContext);
+        await hosted.StartAsync(default);
+        var snapshot = coordinator.GetSnapshot();
+        Assert.False(model.CanTalkToVirgil);
+        Assert.False(model.HasDownloadConsent);
+        Assert.False(snapshot.IsServerRunning);
+        Assert.False(snapshot.IsRuntimeInstalled);
+        Assert.False(snapshot.IsModelInstalled);
+        Assert.False(Directory.Exists(root));
+        await hosted.StopAsync(default);
+    });
+
+    private static XElement Load(string path) =>
+        XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "Virgil.App", path)).Root!;
+
+    private sealed class StubCoordinator(Func<CancellationToken, Task> stop) : ILocalAiCoordinator
+    {
+        public TaskCompletionSource<CancellationToken> StopToken { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task StopServerAsync(CancellationToken ct)
+        {
+            StopToken.SetResult(ct);
+            return stop(ct);
+        }
+
+        public LocalAiStateSnapshot GetSnapshot() => throw new InvalidOperationException();
+        public Task<LocalAiStateSnapshot> SetEnabledAsync(bool enabled, CancellationToken ct) => throw new InvalidOperationException();
+        public Task<LocalAiStateSnapshot> SetModelFolderAsync(string? folder, CancellationToken ct) => throw new InvalidOperationException();
+        public Task<LocalAiDownloadResult> InstallAsync(bool explicitDownloadConsent, IProgress<LocalAiDownloadProgress>? progress, CancellationToken ct) =>
+            throw new InvalidOperationException();
+        public Task<LocalAiAssistantReply> AskAsync(string question, CancellationToken ct) => throw new InvalidOperationException();
+        public ValueTask DisposeAsync() => throw new InvalidOperationException();
+    }
+}
