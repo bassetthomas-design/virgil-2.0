@@ -13,7 +13,7 @@ public sealed class LotGLinkTests
     internal const string Shortened = "(Texte raccourci : complétez directement sur GitHub.)";
     internal const string Failure = "Le navigateur ne s'est pas ouvert. Copiez ce lien dans votre navigateur pour signaler le problème :";
     internal static readonly string[] Screens = ["Accueil", "Scan", "Nettoyage", "Diagnostic", "Ressources", "Applications",
-        "Mises à jour", "Démarrage", "Réseau", "Réparation", "Rapports", "Parler à Virgil"];
+        "Mises à jour", "Démarrage", "Réseau", "Réparation", "Rapports", "Parler à Virgil", "Réglages IA"];
     internal static Type Type(string name)
     {
         var type = typeof(LongOperationViewModel).Assembly.GetType("Virgil.App.ViewModels." + name);

@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Globalization;
+using Virgil.Core.Processes;
 using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -9,58 +12,110 @@ namespace Virgil.App.ViewModels;
 
 public sealed partial class LocalAiViewModel : ObservableObject
 {
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private readonly IProcessRunner? _processRunner;
     private readonly ILocalAiCoordinator _coordinator;
     private CancellationTokenSource? _downloadCancellation;
     private CancellationTokenSource? _questionCancellation;
     private bool _changingSettings;
     private bool _shuttingDown;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanTalkToVirgil))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanTalkToVirgil), nameof(ActivationHelp))]
     [NotifyCanExecuteChangedFor(nameof(SendQuestionCommand))]
     private bool isEnabled;
     [ObservableProperty] private string modelFolder = string.Empty;
     [ObservableProperty] private string precheckMessage = string.Empty;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasRamWarning))]
     private string? ramWarning;
+    [NotifyPropertyChangedFor(nameof(CanEnableModule))]
+    [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand))]
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(InstallCommand))]
     private bool canActivate;
+    [NotifyPropertyChangedFor(nameof(CanEnableModule), nameof(CanTalkToVirgil), nameof(ActivationHelp), nameof(CanOpenFolder))]
+    [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand), nameof(OpenFolderCommand))]
     [ObservableProperty] private bool isRuntimeInstalled;
+    [NotifyPropertyChangedFor(nameof(CanEnableModule), nameof(CanTalkToVirgil), nameof(ActivationHelp), nameof(CanOpenFolder))]
+    [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand), nameof(OpenFolderCommand))]
     [ObservableProperty] private bool isModelInstalled;
     [ObservableProperty] private bool isServerRunning;
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(InstallCommand))]
     private bool hasDownloadConsent;
+    [NotifyPropertyChangedFor(nameof(CanEnableModule), nameof(CanOpenFolder))]
+    [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand), nameof(OpenFolderCommand))]
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CancelDownloadCommand))]
     private bool isDownloading;
     [ObservableProperty] private int downloadPercent;
     [ObservableProperty] private string downloadStatus = string.Empty;
+    [NotifyPropertyChangedFor(nameof(CanEnableModule))]
+    [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand))]
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CancelQuestionCommand))]
     private bool isAsking;
     [ObservableProperty] private string questionText = string.Empty;
     [ObservableProperty] private string statusMessage = string.Empty;
 
-    public bool CanTalkToVirgil => IsEnabled;
+    [ObservableProperty] private string driveSummary = string.Empty;
+    [ObservableProperty] private bool isDefaultSystemFolder;
+
+    public bool CanTalkToVirgil => IsEnabled && IsRuntimeInstalled && IsModelInstalled;
+    public bool CanEnableModule => CanChangeSettings() && !IsAsking && CanActivate && IsRuntimeInstalled && IsModelInstalled;
+    public bool CanOpenFolder => !IsDownloading && (IsRuntimeInstalled || IsModelInstalled);
+    public string DefaultFolderWarning =>
+        "Dossier par défaut sur le disque de l’ordinateur. Pour ne pas occuper 5,2 Go sur votre disque principal, cliquez sur « Parcourir… » et choisissez une clé USB (format NTFS ou exFAT).";
+    public string ActivationHelp => !IsRuntimeInstalled || !IsModelInstalled
+        ? "Disponible une fois le moteur et le modèle téléchargés et vérifiés à l’étape 3."
+        : IsEnabled ? "Module prêt : vous pouvez maintenant cliquer sur « Parler à Virgil » dans le menu." : string.Empty;
     public bool HasRamWarning => !string.IsNullOrEmpty(RamWarning);
     public int MaxQuestionLength => LocalAiCoordinatorMessages.MaxQuestionLength;
     public ObservableCollection<LocalAiChatTurn> Messages { get; } = [];
 
-    public LocalAiViewModel(ILocalAiCoordinator coordinator)
+    public LocalAiViewModel(ILocalAiCoordinator coordinator, IProcessRunner? processRunner = null)
     {
         _coordinator = coordinator;
+        _processRunner = processRunner;
         ApplySnapshot(coordinator.GetSnapshot());
     }
 
     private bool CanChangeSettings() => !_changingSettings && !_shuttingDown && !IsDownloading;
     private bool CanInstall() => CanChangeSettings() && !IsAsking && CanActivate && HasDownloadConsent;
-    private bool CanSendQuestion() => CanChangeSettings() && !IsAsking && IsEnabled;
+    private bool CanSendQuestion() => CanChangeSettings() && !IsAsking && CanTalkToVirgil;
     private bool CanCancelDownload() => IsDownloading;
     private bool CanCancelQuestion() => IsAsking;
 
     [RelayCommand(CanExecute = nameof(CanChangeSettings))]
-    private void RefreshPrecheck() => ApplySnapshot(_coordinator.GetSnapshot());
+    private void RefreshPrecheck()
+    {
+        ApplySnapshot(_coordinator.GetSnapshot());
+        NotifyWorkflowCommands();
+    }
 
-    [RelayCommand(CanExecute = nameof(CanChangeSettings))]
-    private Task SetEnabled(bool enabled) =>
-        ChangeSettingsAsync(() => _coordinator.SetEnabledAsync(enabled, default));
+    private bool CanSetEnabled(bool enabled) => enabled ? CanEnableModule : CanChangeSettings() && !IsAsking;
+
+    [RelayCommand(CanExecute = nameof(CanSetEnabled))]
+    private async Task SetEnabled(bool enabled)
+    {
+        if (!CanSetEnabled(enabled))
+        {
+            if (enabled && (!IsRuntimeInstalled || !IsModelInstalled))
+                DownloadStatus = InstallRequiredBeforeEnable;
+            return;
+        }
+        await ChangeSettingsAsync(() => _coordinator.SetEnabledAsync(enabled, default));
+    }
+
+    [RelayCommand(CanExecute = nameof(CanOpenFolder))]
+    private async Task OpenFolder()
+    {
+        if (IsDownloading) return;
+        if (!Directory.Exists(ModelFolder))
+        {
+            StatusMessage = DownloadStatus = OpenFolderUnavailable;
+            return;
+        }
+
+        if (_processRunner is null || !(await _processRunner.LaunchAsync(
+            new ProcessLaunchRequest("explorer.exe", [ModelFolder], UseShellExecute: true), default)).Started)
+            StatusMessage = DownloadStatus = OpenFolderFailed;
+    }
 
     [RelayCommand(CanExecute = nameof(CanChangeSettings))]
     private Task UpdateModelFolder(string? folder) =>
@@ -112,6 +167,8 @@ public sealed partial class LocalAiViewModel : ObservableObject
         NotifyWorkflowCommands();
 
         var downloadingRuntime = true;
+        var clock = new Stopwatch();
+        long baseline = 0, previous = 0;
         var progress = new Progress<LocalAiDownloadProgress>(update =>
         {
             if (!ReferenceEquals(_downloadCancellation, cancellation) || cancellation.IsCancellationRequested)
@@ -120,20 +177,42 @@ public sealed partial class LocalAiViewModel : ObservableObject
             if (downloadingRuntime && update.Phase == LocalAiDownloadPhase.Completed)
             {
                 downloadingRuntime = false;
+                clock.Reset();
                 DownloadStatus = DownloadingModel;
                 DownloadPercent = 0;
                 return;
             }
 
             DownloadPercent = update.Percent;
+            if (update.Phase == LocalAiDownloadPhase.Verifying)
+                DownloadStatus = VerifyingArtifact;
+            else if (update.Phase == LocalAiDownloadPhase.Extracting)
+                DownloadStatus = "Extraction du moteur local en cours…";
+            else if (update.Phase == LocalAiDownloadPhase.Downloading)
+            {
+                if (!clock.IsRunning || update.ReceivedBytes < previous)
+                {
+                    baseline = update.ReceivedBytes;
+                    clock.Restart();
+                }
+                previous = update.ReceivedBytes;
+                var seconds = clock.Elapsed.TotalSeconds;
+                var rate = seconds > 0 ? (previous - baseline) / seconds : 0;
+                var remaining = rate > 0 ? (update.TotalBytes - previous) / rate : double.PositiveInfinity;
+                var eta = rate <= 0 ? "calcul du temps restant…" : remaining < 60
+                    ? "moins d’une minute restante" : $"environ {Math.Ceiling(remaining / 60)} min restantes";
+                var label = downloadingRuntime ? DownloadingRuntime : DownloadingModel;
+                const double mo = 1_000_000;
+                DownloadStatus = string.Create(French,
+                    $"{label} {previous / mo:0.0} / {update.TotalBytes / mo:0.0} Mo ({update.Percent} %) — {rate / mo:0.0} Mo/s — {eta}");
+            }
         });
         try
         {
             var download = await _coordinator.InstallAsync(true, progress, cancellation.Token);
             if (download.Succeeded)
                 DownloadPercent = 100;
-            DownloadStatus = download.Failure == LocalAiDownloadFailure.Cancelled
-                ? DownloadCancelled : download.Message;
+            DownloadStatus = download.Message;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -158,9 +237,9 @@ public sealed partial class LocalAiViewModel : ObservableObject
             return;
 
         var question = QuestionText?.Trim() ?? string.Empty;
-        if (!IsEnabled || question.Length == 0 || question.Length > MaxQuestionLength)
+        if (!CanTalkToVirgil || question.Length == 0 || question.Length > MaxQuestionLength)
         {
-            StatusMessage = !IsEnabled ? ModuleDisabled
+            StatusMessage = !IsEnabled ? ModuleDisabled : !CanTalkToVirgil ? InstallRequiredBeforeEnable
                 : question.Length == 0 ? LocalAiAssistantService.EmptyQuestionMessage : QuestionTooLong;
             return;
         }
@@ -227,6 +306,11 @@ public sealed partial class LocalAiViewModel : ObservableObject
     {
         IsEnabled = snapshot.Enabled;
         ModelFolder = snapshot.ModelFolder;
+        IsDefaultSystemFolder = snapshot.IsDefaultFolder && !snapshot.IsRemovableDrive;
+        var driveType = snapshot.IsRemovableDrive ? "Clé USB / lecteur amovible" : "Disque de l’ordinateur";
+        var free = snapshot.FreeBytes is long bytes ? (bytes / 1073741824d).ToString("0.0", French) : "—";
+        DriveSummary = string.IsNullOrWhiteSpace(snapshot.DriveRoot) ? "Lecteur inconnu"
+            : $"Lecteur {snapshot.DriveRoot} — {driveType} — Format : {snapshot.FileSystem ?? "—"} — Espace libre : {free} Gio";
         PrecheckMessage = snapshot.Precheck.Message;
         RamWarning = snapshot.Precheck.RamWarning;
         CanActivate = snapshot.Precheck.CanActivate;
@@ -237,6 +321,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
 
     private void NotifyWorkflowCommands()
     {
+        OnPropertyChanged(nameof(CanEnableModule));
         RefreshPrecheckCommand.NotifyCanExecuteChanged();
         SetEnabledCommand.NotifyCanExecuteChanged();
         UpdateModelFolderCommand.NotifyCanExecuteChanged();

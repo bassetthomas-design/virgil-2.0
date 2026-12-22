@@ -6,29 +6,24 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </UserControl.Resources>
 
-    <Border Style="{StaticResource VirgilHudCard}"
-            Margin="0,8,0,0">
+    <Border Style="{StaticResource VirgilHudCard}" Margin="0,8,0,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel>
             <TextBlock Text="IA locale (optionnelle)"
                        Style="{StaticResource VirgilHudSectionTitle}" />
-            <TextBlock Text="Désactivée et hors ligne par défaut. Aucun fichier n’est téléchargé sans votre accord."
+            <TextBlock Text="Désactivée et hors ligne par défaut. Suivez les 4 étapes ci-dessous ; aucun fichier n’est téléchargé sans votre accord."
                        Style="{StaticResource VirgilHudSecondaryText}"
                        TextWrapping="Wrap"
                        Margin="0,4,0,0" />
-            <CheckBox x:Name="EnableModule"
-                      Content="Activer le module IA local"
-                      IsChecked="{Binding IsEnabled, Mode=OneWay}"
-                      Click="EnableModule_Click"
-                      Margin="0,12,0,0" />
-
             <TextBlock x:Name="FolderLabel"
-                       Text="Dossier du modèle (disque local ou clé USB) :"
-                       Style="{StaticResource VirgilBodyText}"
+                       Text="1. Choisir le dossier ou la clé USB"
+                       Style="{StaticResource VirgilHudSectionTitle}"
                        TextWrapping="Wrap"
                        Margin="0,12,0,4" />
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBox Text="{Binding ModelFolder, Mode=OneWay}"
@@ -36,15 +31,31 @@
                          AutomationProperties.LabeledBy="{Binding ElementName=FolderLabel}" />
                 <Button x:Name="BrowseButton"
                         Grid.Column="1"
-                        Content="Parcourir"
+                        Content="Parcourir…"
                         Style="{StaticResource VirgilSecondaryButton}"
                         Click="Browse_Click"
                         Margin="8,0,0,0" />
+                <Button Grid.Column="2" Content="Ouvrir le dossier"
+                        Command="{Binding OpenFolderCommand}"
+                        Style="{StaticResource VirgilSecondaryButton}" Margin="8,0,0,0" />
             </Grid>
+            <TextBlock Text="{Binding DriveSummary}" Style="{StaticResource VirgilBodyText}"
+                       TextWrapping="Wrap" Margin="0,6,0,0" />
             <TextBlock Text="{Binding PrecheckMessage}"
                        Style="{StaticResource VirgilHudSecondaryText}"
                        TextWrapping="Wrap"
                        Margin="0,6,0,0" />
+            <Border Visibility="{Binding IsDefaultSystemFolder, Converter={StaticResource BoolToVisibility}}"
+                    Background="{DynamicResource App.ControlFillBrush}"
+                    Padding="8"
+                    Margin="0,6,0,0"
+                    CornerRadius="{StaticResource App.CornerRadius.Control}">
+                <TextBlock Text="{Binding DefaultFolderWarning}"
+                           Style="{StaticResource VirgilBodyText}"
+                           Foreground="{DynamicResource App.AlertBrush}"
+                           TextWrapping="Wrap" />
+            </Border>
+
             <Border Visibility="{Binding HasRamWarning, Converter={StaticResource BoolToVisibility}}"
                     Background="{DynamicResource App.ControlFillBrush}"
                     Padding="8"
@@ -56,6 +67,8 @@
                            TextWrapping="Wrap" />
             </Border>
 
+            <TextBlock Text="2. Autoriser le téléchargement" Margin="0,16,0,0"
+                       Style="{StaticResource VirgilHudSectionTitle}" />
             <CheckBox IsChecked="{Binding HasDownloadConsent, Mode=TwoWay}"
                       Margin="0,12,0,0">
                 <CheckBox.Style>
@@ -67,9 +80,11 @@
                         </Style.Triggers>
                     </Style>
                 </CheckBox.Style>
-                <TextBlock Text="J’autorise le téléchargement depuis Internet (binaire ~28 Mo + modèle ~5,2 Go, empreintes SHA-256 vérifiées)."
+                <TextBlock Text="J’autorise le téléchargement depuis Internet (moteur ~28 Mo + modèle ~5,2 Go, empreintes SHA-256 vérifiées)."
                            TextWrapping="Wrap" />
             </CheckBox>
+            <TextBlock Text="3. Télécharger et vérifier" Margin="0,16,0,0"
+                       Style="{StaticResource VirgilHudSectionTitle}" />
             <WrapPanel Margin="0,8,0,0"
                        HorizontalAlignment="Left">
                 <Button Content="Télécharger et installer"
@@ -95,6 +110,16 @@
                        Style="{StaticResource VirgilHudSecondaryText}"
                        AutomationProperties.LiveSetting="Polite"
                        TextWrapping="Wrap" />
+            <TextBlock Text="4. Activer l’assistant local" Margin="0,16,0,0"
+                       Style="{StaticResource VirgilHudSectionTitle}" />
+            <CheckBox x:Name="EnableModule"
+                      Content="Activer le module IA local"
+                      IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                      Click="EnableModule_Click"
+                      Margin="0,12,0,0" />
+            <TextBlock Text="{Binding ActivationHelp}" Style="{StaticResource VirgilHudSecondaryText}"
+                       Margin="0,6,0,0" TextWrapping="Wrap" />
         </StackPanel>
+        </ScrollViewer>
     </Border>
 </UserControl>

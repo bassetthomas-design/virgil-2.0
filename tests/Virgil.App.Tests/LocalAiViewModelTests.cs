@@ -1,3 +1,5 @@
+using System.IO;
+using Virgil.Core.Processes;
 using Virgil.App.ViewModels;
 using Virgil.Core.LocalAi;
 using Xunit;
@@ -21,7 +23,7 @@ public sealed class LocalAiViewModelTests
     [Fact]
     public async Task EnablingAllowsChatAndDisplaysTheRamWarning()
     {
-        var coordinator = new StubCoordinator();
+        var coordinator = new StubCoordinator { Installed = true };
         var vm = new LocalAiViewModel(coordinator);
 
         await vm.SetEnabledCommand.ExecuteAsync(true);
@@ -87,7 +89,7 @@ public sealed class LocalAiViewModelTests
     [Fact]
     public async Task SendAddsTheTrimmedQuestionAndVirgilReply()
     {
-        var coordinator = new StubCoordinator { Enabled = true };
+        var coordinator = new StubCoordinator { Installed = true, Enabled = true };
         var vm = new LocalAiViewModel(coordinator) { QuestionText = "  Quel est le bilan ?  " };
 
         await vm.SendQuestionCommand.ExecuteAsync(null);
@@ -104,7 +106,7 @@ public sealed class LocalAiViewModelTests
     [InlineData(false, LocalAiCoordinatorMessages.QuestionTooLong)]
     public async Task InvalidQuestionsDoNotReachTheCoordinator(bool empty, string message)
     {
-        var coordinator = new StubCoordinator { Enabled = true };
+        var coordinator = new StubCoordinator { Installed = true, Enabled = true };
         var vm = new LocalAiViewModel(coordinator) { QuestionText = empty ? "  " : new string('q', 1_001) };
 
         await vm.SendQuestionCommand.ExecuteAsync(null);
@@ -117,7 +119,7 @@ public sealed class LocalAiViewModelTests
     [Fact]
     public async Task ShutdownStopsTheServerAndUpdatesState()
     {
-        var coordinator = new StubCoordinator { Enabled = true, Running = true };
+        var coordinator = new StubCoordinator { Installed = true, Enabled = true, Running = true };
         var vm = new LocalAiViewModel(coordinator);
 
         await vm.ShutdownCommand.ExecuteAsync(null);
@@ -127,10 +129,102 @@ public sealed class LocalAiViewModelTests
         Assert.Equal(LocalAiCoordinatorMessages.ServerStopped, vm.StatusMessage);
     }
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public void ChatRequiresActivationAndFiles(bool enabled, bool installed, bool expected)
+    {
+        var vm = new LocalAiViewModel(new StubCoordinator { Enabled = enabled, Installed = installed });
+        Assert.Equal(expected, vm.CanTalkToVirgil);
+        Assert.Equal(installed, vm.SetEnabledCommand.CanExecute(true));
+        Assert.True(vm.SetEnabledCommand.CanExecute(false));
+        vm.IsModelInstalled = false;
+        Assert.False(vm.CanTalkToVirgil);
+        Assert.False(vm.CanEnableModule);
+    }
+
+    [Fact]
+    public void RefreshDistinguishesDefaultDiskAndUsb()
+    {
+        var coordinator = new StubCoordinator();
+        var vm = new LocalAiViewModel(coordinator);
+        Assert.True(vm.IsDefaultSystemFolder);
+        Assert.Contains("Disque de l’ordinateur", vm.DriveSummary);
+        coordinator.Usb = true;
+        vm.RefreshPrecheckCommand.Execute(null);
+        Assert.False(vm.IsDefaultSystemFolder);
+        Assert.Equal("Lecteur E: — Clé USB / lecteur amovible — Format : exFAT — Espace libre : 16,0 Gio",
+            vm.DriveSummary);
+    }
+
+    [Fact]
+    public async Task OpensOnlyAnExistingFolder()
+    {
+        var runner = new Runner();
+        var coordinator = new StubCoordinator { Installed = true, Folder = Path.GetTempPath() };
+        var vm = new LocalAiViewModel(coordinator, runner);
+        await vm.OpenFolderCommand.ExecuteAsync(null);
+        Assert.Equal("explorer.exe", runner.Request?.FileName);
+        Assert.Equal(coordinator.Folder, Assert.Single(runner.Request!.Arguments));
+        Assert.True(runner.Request.UseShellExecute);
+        coordinator.Folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        vm.RefreshPrecheckCommand.Execute(null);
+        await vm.OpenFolderCommand.ExecuteAsync(null);
+        Assert.Equal(1, runner.Calls);
+        Assert.Equal(LocalAiCoordinatorMessages.OpenFolderUnavailable, vm.DownloadStatus);
+    }
+
+    private sealed class Runner : IProcessRunner
+    {
+        public ProcessLaunchRequest? Request { get; private set; }
+        public int Calls { get; private set; }
+        public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+        public Task<ProcessLaunchResult> LaunchAsync(ProcessLaunchRequest request, CancellationToken cancellationToken)
+        {
+            Request = request;
+            Calls++;
+            return Task.FromResult(new ProcessLaunchResult(true, null));
+        }
+    }
+
+    [Fact]
+    public async Task ProgressExcludesResumedBytesAndShowsVerification()
+    {
+        var coordinator = new StubCoordinator();
+        var vm = new LocalAiViewModel(coordinator) { HasDownloadConsent = true };
+        var changed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(vm.DownloadStatus)) changed.TrySetResult(vm.DownloadStatus);
+        };
+        coordinator.Download = async (progress, _) =>
+        {
+            async Task<string> Report(LocalAiDownloadPhase phase, long bytes)
+            {
+                changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                progress!.Report(new(phase, bytes, 10_000_000));
+                return await changed.Task.WaitAsync(TestTimeout);
+            }
+            var first = await Report(LocalAiDownloadPhase.Downloading, 5000000);
+            Assert.Contains("0,0 Mo/s — calcul du temps restant…", first);
+            var next = await Report(LocalAiDownloadPhase.Downloading, 9000000);
+            Assert.Contains("9,0 / 10,0 Mo (90 %) — ", next);
+            Assert.Contains("Mo/s — moins d’une minute restante", next);
+            Assert.Equal(LocalAiCoordinatorMessages.VerifyingArtifact,
+                await Report(LocalAiDownloadPhase.Verifying, 10000000));
+            return new(LocalAiDownloadFailure.None, false, null, LocalAiCoordinatorMessages.DownloadReady);
+        };
+        await vm.InstallCommand.ExecuteAsync(null);
+    }
+
     private sealed class StubCoordinator : ILocalAiCoordinator
     {
         public const string Reply = "Le rapport est disponible.";
-        private bool _installed;
+        public bool Installed { get; set; }
+        public bool Usb { get; set; }
+        public string Folder { get; set; } = "models";
         public bool Enabled { get; set; }
         public bool Running { get; set; }
         public int InstallCalls { get; private set; }
@@ -138,9 +232,9 @@ public sealed class LocalAiViewModelTests
         public List<string> Questions { get; } = [];
         public Func<IProgress<LocalAiDownloadProgress>?, CancellationToken, Task<LocalAiDownloadResult>>? Download { get; set; }
 
-        public LocalAiStateSnapshot GetSnapshot() => new(Enabled, "models",
+        public LocalAiStateSnapshot GetSnapshot() => new(Enabled, Folder,
             new(LocalAiPrecheckStatus.Ready, true, LocalAiPrecheck.Ready, LocalAiPrecheck.LowRam),
-            _installed, _installed, Running);
+            Installed, Installed, Running, Usb ? "E:" : "C:", Usb, "exFAT", 16L << 30, !Usb);
 
         public Task<LocalAiStateSnapshot> SetEnabledAsync(bool enabled, CancellationToken ct)
         {
@@ -157,7 +251,7 @@ public sealed class LocalAiViewModelTests
             Assert.True(explicitDownloadConsent);
             InstallCalls++;
             var download = await Download!(progress, ct);
-            _installed = download.Succeeded;
+            Installed = download.Succeeded;
             return download;
         }
 

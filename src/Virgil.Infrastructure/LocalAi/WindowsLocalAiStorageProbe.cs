@@ -51,7 +51,9 @@ public sealed class WindowsLocalAiStorageProbe : ILocalAiStorageProbe
                 FolderReachable: true,
                 FileSystem: drive.DriveFormat,
                 FreeBytes: drive.AvailableFreeSpace,
-                TotalRamBytes: ram);
+                TotalRamBytes: ram,
+                DriveRoot: root.TrimEnd('\\'),
+                IsRemovableDrive: drive.DriveType == DriveType.Removable);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or ArgumentException or NotSupportedException)

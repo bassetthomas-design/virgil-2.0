@@ -18,7 +18,13 @@ public static class LocalAiCoordinatorMessages
         "Le module IA local est installé et prêt.";
 
     public const string DownloadCancelled =
-        "Téléchargement annulé.";
+        LocalAiDownloadMessages.Cancelled;
+
+    public const string VerifyingArtifact = "Vérification de l’empreinte SHA-256 en cours…";
+    public const string InstallRequiredBeforeEnable =
+        "Téléchargez d’abord le moteur et le modèle (étape 3) avant d’activer le module IA local.";
+    public const string OpenFolderUnavailable = "Le dossier n’existe pas encore sur ce lecteur.";
+    public const string OpenFolderFailed = "Impossible d’ouvrir le dossier dans l’Explorateur Windows.";
 
     public const string DownloadingRuntime =
         "Téléchargement du moteur local en cours…";
@@ -49,7 +55,12 @@ public sealed record LocalAiStateSnapshot(
     LocalAiPrecheckResult Precheck,
     bool IsRuntimeInstalled,
     bool IsModelInstalled,
-    bool IsServerRunning);
+    bool IsServerRunning,
+    string? DriveRoot = null,
+    bool IsRemovableDrive = false,
+    string? FileSystem = null,
+    long? FreeBytes = null,
+    bool IsDefaultFolder = false);
 
 /// <summary>Reads the storage and memory facts used by the local AI precheck.</summary>
 public interface ILocalAiStorageProbe

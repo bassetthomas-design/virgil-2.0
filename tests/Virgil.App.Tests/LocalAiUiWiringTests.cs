@@ -26,9 +26,14 @@ public sealed class LocalAiUiWiringTests
 
         Assert.Equal("False", (string?)button.Attribute("IsEnabled"));
         Assert.Equal("True", (string?)button.Attribute("ToolTipService.ShowOnDisabled"));
-        Assert.Equal("Activez le module IA local dans les réglages pour parler à Virgil.",
+        Assert.Equal("Configurez et activez le module IA local dans « Réglages IA » pour parler à Virgil.",
             (string?)button.Attribute("ToolTip"));
         Assert.Equal("Parler à Virgil", (string?)button.Attribute("AutomationProperties.Name"));
+        var settings = Assert.IsType<XElement>(button.NextNode);
+        Assert.Equal("LocalAiSettingsNavButton", (string?)settings.Attribute(Xaml + "Name"));
+        Assert.Null(settings.Attribute("IsEnabled"));
+        Assert.Equal("Réglages IA", (string?)settings.Attribute("AutomationProperties.Name"));
+        Assert.Equal("LocalAiSettings_Click", (string?)settings.Attribute("Click"));
         Assert.Equal("ReportsNavButton", (string?)Assert.IsType<XElement>(button.PreviousNode).Attribute(Xaml + "Name"));
     }
 
@@ -52,7 +57,12 @@ public sealed class LocalAiUiWiringTests
         var panel = Load("Views/LocalAiSettingsPanel.xaml");
         Assert.Contains(panel.Descendants(), element => element.Name.LocalName == "CheckBox" &&
             (string?)element.Attribute("IsChecked") == "{Binding HasDownloadConsent, Mode=TwoWay}");
-        Assert.Equal(["{Binding InstallCommand}", "{Binding CancelDownloadCommand}"],
+        var scroll = Assert.Single(panel.Descendants(), e => e.Name.LocalName == "ScrollViewer");
+        Assert.Equal("Auto", (string?)scroll.Attribute("VerticalScrollBarVisibility"));
+        Assert.Equal(["1. Choisir le dossier ou la clé USB", "2. Autoriser le téléchargement",
+            "3. Télécharger et vérifier", "4. Activer l’assistant local"],
+            scroll.Descendants().Attributes("Text").Select(a => a.Value).Where(t => char.IsDigit(t[0])));
+        Assert.Equal(["{Binding OpenFolderCommand}", "{Binding InstallCommand}", "{Binding CancelDownloadCommand}"],
             panel.Descendants().Attributes("Command").Select(attribute => attribute.Value));
         Assert.Contains(panel.Descendants(), element => element.Name.LocalName == "ProgressBar" &&
             (string?)element.Attribute("Value") == "{Binding DownloadPercent, Mode=OneWay}");
