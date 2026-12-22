@@ -278,7 +278,7 @@
                                 <Button x:Name="LocalAiNavButton" Style="{StaticResource VirgilNavButton}"
                                         AutomationProperties.Name="Parler à Virgil" IsEnabled="False"
                                         ToolTipService.ShowOnDisabled="True"
-                                        ToolTip="Activez le module IA local dans les réglages pour parler à Virgil."
+                                        ToolTip="Configurez et activez le module IA local dans « Réglages IA » pour parler à Virgil."
                                         Click="LocalAi_Click">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -287,6 +287,19 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.LocalAi}" />
                                         <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.LocalAi}" />
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="LocalAiSettingsNavButton" Style="{StaticResource VirgilNavButton}"
+                                        AutomationProperties.Name="Réglages IA"
+                                        ToolTip="Configurer le dossier du modèle, la clé USB et le module IA local."
+                                        Click="LocalAiSettings_Click">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource VirgilNavIcon}" Text="{StaticResource Icon.Nav.LocalAiSettings}" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Navigation.LocalAiSettings}" />
                                     </Grid>
                                 </Button>
                             </StackPanel>

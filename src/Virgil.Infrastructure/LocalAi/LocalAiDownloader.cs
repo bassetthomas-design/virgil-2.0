@@ -6,11 +6,12 @@ using static Virgil.Core.LocalAi.LocalAiDownloadFailure;
 
 namespace Virgil.Infrastructure.LocalAi;
 
-public sealed class LocalAiDownloader(HttpClient client, string modelFolder)
+public sealed class LocalAiDownloader(HttpClient client, string modelFolder,
+    TimeSpan? inactivityTimeout = null, int maxRetries = 3, Func<int, TimeSpan>? retryDelay = null)
 {
     // All instances share the partial-file names and the runtime installation on disk.
     private static readonly SemaphoreSlim InstallGate = new(1, 1);
-    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromHours(2);
+    private readonly TimeSpan _inactivity = inactivityTimeout ?? TimeSpan.FromSeconds(60);
     private readonly HttpClient _client = client ?? throw new ArgumentNullException(nameof(client));
     private readonly string _modelFolder = modelFolder ?? throw new ArgumentNullException(nameof(modelFolder));
 
@@ -39,14 +40,10 @@ public sealed class LocalAiDownloader(HttpClient client, string modelFolder)
         try
         {
             var expectedHash = Convert.FromHexString(artifact.Sha256);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(DownloadTimeout);
-            var token = timeout.Token;
-
-            await InstallGate.WaitAsync(token).ConfigureAwait(false);
+            await InstallGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                return await EnsureInstalledAsync(artifact, expectedHash, progress, token).ConfigureAwait(false);
+                return await EnsureInstalledAsync(artifact, expectedHash, progress, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -65,47 +62,39 @@ public sealed class LocalAiDownloader(HttpClient client, string modelFolder)
         var partPath = finalPath + ".part";
         var isRuntime = artifact.Kind == LocalAiArtifactKind.RuntimeArchive;
         var installedPath = isRuntime ? RuntimeDirectory : finalPath;
-        var alreadyPresent = false;
+        token.ThrowIfCancellationRequested();
+        var alreadyPresent = isRuntime
+            ? File.Exists(Path.Combine(RuntimeDirectory, LocalAiZipExtractor.ServerFileName))
+                && File.Exists(RuntimeMarkerFile) && new FileInfo(RuntimeMarkerFile).Length == artifact.Sha256.Length
+                && await File.ReadAllTextAsync(RuntimeMarkerFile, token).ConfigureAwait(false) == artifact.Sha256
+            : await IsModelVerifiedAsync(finalPath, artifact.Bytes, expectedHash, progress, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (alreadyPresent)
+            return Completed(artifact, installedPath, alreadyPresent, progress);
 
-        try
+        Directory.CreateDirectory(_modelFolder);
+        var failure = await DownloadVerifiedAsync(artifact, expectedHash, partPath, progress, token).ConfigureAwait(false);
+        if (failure is SizeMismatch or HashMismatch)
+            File.Delete(partPath);
+        if (failure != None)
+            return Failed(failure);
+
+        token.ThrowIfCancellationRequested();
+        if (isRuntime)
         {
-            token.ThrowIfCancellationRequested();
-            alreadyPresent = isRuntime
-                ? File.Exists(Path.Combine(RuntimeDirectory, LocalAiZipExtractor.ServerFileName))
-                    && File.Exists(RuntimeMarkerFile) && new FileInfo(RuntimeMarkerFile).Length == artifact.Sha256.Length
-                    && await File.ReadAllTextAsync(RuntimeMarkerFile, token).ConfigureAwait(false) == artifact.Sha256
-                : await IsModelVerifiedAsync(finalPath, artifact.Bytes, expectedHash, progress, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            if (alreadyPresent)
-                return Completed(artifact, installedPath, alreadyPresent, progress);
-
-            Directory.CreateDirectory(_modelFolder);
-            File.Delete(partPath); // Discard any old partial file before opening a new stream.
-            var failure = await DownloadVerifiedAsync(artifact, expectedHash, partPath, progress, token).ConfigureAwait(false);
+            progress?.Report(new(LocalAiDownloadPhase.Extracting, artifact.Bytes, artifact.Bytes));
+            failure = LocalAiZipExtractor.Extract(partPath, RuntimeDirectory, token);
+            if (failure == Cancelled)
+                token.ThrowIfCancellationRequested();
             if (failure != None)
                 return Failed(failure);
 
-            token.ThrowIfCancellationRequested();
-            if (isRuntime)
-            {
-                progress?.Report(new(LocalAiDownloadPhase.Extracting, artifact.Bytes, artifact.Bytes));
-                failure = LocalAiZipExtractor.Extract(partPath, RuntimeDirectory, token);
-                if (failure == Cancelled)
-                    token.ThrowIfCancellationRequested();
-                if (failure != None)
-                    return Failed(failure);
-
-                File.WriteAllText(RuntimeMarkerFile, artifact.Sha256);
-            }
-            else
-            {
-                File.Move(partPath, finalPath, overwrite: true);
-            }
+            File.WriteAllText(RuntimeMarkerFile, artifact.Sha256);
+            File.Delete(partPath);
         }
-        finally
+        else
         {
-            if (!alreadyPresent && Directory.Exists(_modelFolder))
-                File.Delete(partPath);
+            File.Move(partPath, finalPath, overwrite: true);
         }
 
         return Completed(artifact, installedPath, alreadyPresent, progress);
@@ -114,25 +103,108 @@ public sealed class LocalAiDownloader(HttpClient client, string modelFolder)
     private async Task<LocalAiDownloadFailure> DownloadVerifiedAsync(LocalAiArtifact artifact, byte[] expectedHash,
         string partPath, IProgress<LocalAiDownloadProgress>? progress, CancellationToken token)
     {
-        using var response = await _client.GetAsync(artifact.Source, HttpCompletionOption.ResponseHeadersRead, token)
+        // Attempt zero is the initial request. Only subsequent requests count as retries.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await TransferVerifiedAsync(artifact, expectedHash, partPath, progress, token)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or HttpIOException or OperationCanceledException)
+            {
+                token.ThrowIfCancellationRequested();
+                if (attempt >= maxRetries)
+                    return File.Exists(partPath) && new FileInfo(partPath).Length > 0
+                        ? InterruptedResumable : OfflineOrTimeout;
+
+                var delay = retryDelay?.Invoke(attempt + 1) ?? TimeSpan.FromSeconds(Math.Min(15, 2 * (attempt + 1)));
+                await Task.Delay(delay, token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<LocalAiDownloadFailure> TransferVerifiedAsync(LocalAiArtifact artifact, byte[] expectedHash,
+        string partPath, IProgress<LocalAiDownloadProgress>? progress, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var part = new FileInfo(partPath);
+        if (part.LinkTarget is not null)
+            return FileSystemError;
+        if (part.Exists && (part.Length <= 0 || part.Length >= artifact.Bytes))
+            part.Delete();
+
+        long received = part.Exists ? part.Length : 0;
+        using var request = new HttpRequestMessage(HttpMethod.Get, artifact.Source);
+        if (received > 0)
+            request.Headers.Range = new(received, null);
+
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+        idle.CancelAfter(_inactivity);
+        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, idle.Token)
             .ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        idle.CancelAfter(Timeout.InfiniteTimeSpan);
         if (response.RequestMessage?.RequestUri is { } finalAddress && finalAddress.Scheme != Uri.UriSchemeHttps)
             return HostNotAllowed;
-        if (response.Content.Headers.ContentLength > artifact.Bytes)
+        if (received > 0 && response.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable)
+        {
+            response.Dispose();
+            File.Delete(partPath);
+            return await TransferVerifiedAsync(artifact, expectedHash, partPath, progress, token).ConfigureAwait(false);
+        }
+        response.EnsureSuccessStatusCode();
+        var headers = response.Content.Headers;
+        if (response.StatusCode == System.Net.HttpStatusCode.PartialContent)
+        {
+            var range = headers.ContentRange;
+            if (range is null || !string.Equals(range.Unit, "bytes", StringComparison.OrdinalIgnoreCase)
+                || range.From != received || range.To != artifact.Bytes - 1
+                || (range.Length.HasValue && range.Length != artifact.Bytes))
+                return SizeMismatch;
+        }
+        else if (response.StatusCode == System.Net.HttpStatusCode.OK)
+            received = 0;
+        else
+            return SizeMismatch;
+        if (headers.ContentLength > artifact.Bytes - received)
             return SizeMismatch;
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        await using var output = OpenAsyncFile(partPath, FileMode.Create, FileAccess.Write, FileShare.None);
         var buffer = new byte[81920];
-        long received = 0;
+        if (received > 0)
+        {
+            await using var prefix = OpenAsyncFile(partPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (prefix.Length != received)
+                return SizeMismatch;
+            int read;
+            while ((read = await prefix.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) > 0)
+                hash.AppendData(buffer, 0, read);
+        }
+
+        idle.CancelAfter(_inactivity);
+        await using var input = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
+        idle.CancelAfter(Timeout.InfiniteTimeSpan);
+        await using var output = OpenAsyncFile(partPath, received > 0 ? FileMode.Append : FileMode.Create,
+            FileAccess.Write, FileShare.None);
+        long lastReport = received;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var previousPercent = -1;
         ReportDownloadProgress();
 
         while (true)
         {
-            var count = await input.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
+            idle.CancelAfter(_inactivity);
+            int count;
+            try
+            {
+                count = await input.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
+            }
+            catch (IOException ex)
+            {
+                // A failed response read is retryable. Local file errors must propagate separately.
+                throw new HttpRequestException(null, ex);
+            }
+            idle.CancelAfter(Timeout.InfiniteTimeSpan);
             token.ThrowIfCancellationRequested();
             if (count == 0)
                 break;
@@ -158,9 +230,11 @@ public sealed class LocalAiDownloader(HttpClient client, string modelFolder)
 
             var update = new LocalAiDownloadProgress(LocalAiDownloadPhase.Downloading, received, artifact.Bytes);
             var percent = update.Percent;
-            if (percent == previousPercent)
+            if (percent == previousPercent && received - lastReport < 524288 && clock.ElapsedMilliseconds < 250)
                 return;
 
+            clock.Restart();
+            lastReport = received;
             previousPercent = percent;
             progress.Report(update);
         }
@@ -196,6 +270,7 @@ public sealed class LocalAiDownloader(HttpClient client, string modelFolder)
         var message = failure switch
         {
             HostNotAllowed => LocalAiDownloadMessages.HostNotAllowed,
+            InterruptedResumable => LocalAiDownloadMessages.InterruptedResumable,
             OfflineOrTimeout => LocalAiDownloadMessages.OfflineOrTimeout,
             SizeMismatch => LocalAiDownloadMessages.SizeMismatch,
             HashMismatch => LocalAiDownloadMessages.HashMismatch,

@@ -6,7 +6,7 @@ public static class BugReportScreen
     {
         "Accueil", "Scan", "Nettoyage", "Diagnostic", "Ressources", "Applications",
         "Mises à jour", "Démarrage", "Réseau", "Réparation", "Rapports",
-        "Parler à Virgil"
+        "Parler à Virgil", "Réglages IA"
     });
 
     public static string From(IEnumerable<(string Name, bool IsActive)> buttons)

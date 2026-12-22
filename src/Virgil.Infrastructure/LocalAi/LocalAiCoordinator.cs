@@ -35,7 +35,23 @@ public sealed class LocalAiCoordinator(
         return new(current.Enabled, folder, LocalAiPrecheck.Evaluate(facts),
             reachable && File.Exists(Path.Combine(RuntimeDirectory(folder), LocalAiServerArguments.ServerFileName)),
             reachable && File.Exists(ModelPath(folder)),
-            _session?.IsRunning == true);
+            _session?.IsRunning == true,
+            facts.DriveRoot, facts.IsRemovableDrive, facts.FileSystem, facts.FreeBytes,
+            IsDefaultFolder(folder));
+    }
+
+    private bool IsDefaultFolder(string folder)
+    {
+        try
+        {
+            return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(settings.DefaultModelFolder)),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     public async Task<LocalAiStateSnapshot> SetEnabledAsync(bool enabled, CancellationToken ct)
@@ -44,8 +60,12 @@ public sealed class LocalAiCoordinator(
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (enabled && GetSnapshot() is { Precheck.CanActivate: false } snapshot)
-                return snapshot;
+            if (enabled)
+            {
+                var snapshot = GetSnapshot();
+                if (!snapshot.Precheck.CanActivate || !snapshot.IsRuntimeInstalled || !snapshot.IsModelInstalled)
+                    return snapshot;
+            }
 
             if (!enabled)
                 await StopSessionAsync(ct).ConfigureAwait(false);

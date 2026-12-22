@@ -99,7 +99,7 @@ public sealed class LocalAiDownloaderTests : IDisposable
     }
 
     [Fact]
-    public async Task CancellationDuringDownloadRemovesPartialFile()
+    public async Task CancellationKeepsPrefixForNextCall()
     {
         using var stop = new CancellationTokenSource();
         using var client = Respond(() => new HttpResponseMessage(HttpStatusCode.OK)
@@ -112,7 +112,131 @@ public sealed class LocalAiDownloaderTests : IDisposable
             await Downloader(client).EnsureAsync(Model(ModelBytes), progress, stop.Token));
         Assert.Contains(progress.Updates, update => update.Phase == LocalAiDownloadPhase.Downloading
             && update.ReceivedBytes == 1);
-        Assert.Empty(Directory.GetFileSystemEntries(_folder));
+        Assert.Equal(ModelBytes[..1], File.ReadAllBytes(Part));
+        using var next = Respond(Partial, out var handler);
+        Assert.True((await Downloader(next).EnsureAsync(Model(ModelBytes), null, default)).Succeeded);
+        Assert.Equal(["bytes=1-"], handler.Ranges);
+        Assert.False(File.Exists(Part));
+    }
+
+    private string Part => Path.Combine(_folder, "model.gguf.part");
+
+    private static HttpResponseMessage Partial()
+    {
+        var response = Ok(ModelBytes[1..]);
+        response.StatusCode = HttpStatusCode.PartialContent;
+        response.Content.Headers.ContentRange = new(1, 3, 4);
+        return response;
+    }
+
+    [Fact]
+    public async Task ResumesAfterBrokenStreamAndVerifiesWholeDigest()
+    {
+        var calls = 0;
+        using var client = Respond(() => ++calls == 1
+            ? new(HttpStatusCode.OK) { Content = new StreamContent(new BrokenStream()) }
+            : Partial(), out var handler);
+        var result = await Downloader(client).EnsureAsync(Model(ModelBytes), null, default);
+        Assert.True(result.Succeeded);
+        Assert.Equal([null, "bytes=1-"], handler.Ranges);
+        Assert.Equal(ModelBytes, File.ReadAllBytes(Path.Combine(_folder, "model.gguf")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RestartsWhenRangeIgnoredOrRejected(bool rejected)
+    {
+        File.WriteAllBytes(Part, [0]);
+        var calls = 0;
+        using var client = Respond(() => rejected && ++calls == 1
+            ? new(HttpStatusCode.RequestedRangeNotSatisfiable) : Ok(ModelBytes), out var handler);
+        Assert.True((await Downloader(client).EnsureAsync(Model(ModelBytes), null, default)).Succeeded);
+        Assert.Equal(rejected ? new string?[] { "bytes=1-", null } : ["bytes=1-"], handler.Ranges);
+    }
+
+    [Fact]
+    public async Task RejectsMisalignedRange()
+    {
+        File.WriteAllBytes(Part, ModelBytes[..2]);
+        using var client = Respond(Partial, out _);
+        var result = await Downloader(client).EnsureAsync(Model(ModelBytes), null, default);
+        Assert.Equal(LocalAiDownloadFailure.SizeMismatch, result.Failure);
+        Assert.False(File.Exists(Part));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThreeRetriesKeepPrefixAfterInactivityOrNetworkFailure(bool stall)
+    {
+        File.WriteAllBytes(Part, ModelBytes[..1]);
+        using var client = Respond(() =>
+        {
+            if (!stall) throw new HttpRequestException();
+            var response = Partial();
+            response.Content = new StreamContent(new PacedStream(Timeout.Infinite));
+            response.Content.Headers.ContentRange = new(1, 3, 4);
+            response.Content.Headers.ContentLength = 3;
+            return response;
+        }, out var handler);
+        var downloader = new LocalAiDownloader(client, _folder, TimeSpan.FromMilliseconds(50),
+            retryDelay: _ => TimeSpan.Zero);
+        AssertFailure(LocalAiDownloadFailure.InterruptedResumable, LocalAiDownloadMessages.InterruptedResumable,
+            await downloader.EnsureAsync(Model(ModelBytes), null, default).WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(4, handler.Calls);
+        Assert.All(handler.Ranges, range => Assert.Equal("bytes=1-", range));
+        Assert.Equal(ModelBytes[..1], File.ReadAllBytes(Part));
+    }
+
+    [Fact]
+    public async Task RegularBytesCanExceedInactivityPeriod()
+    {
+        using var client = Respond(() => new(HttpStatusCode.OK)
+            { Content = new StreamContent(new PacedStream(100)) }, out _);
+        var downloader = new LocalAiDownloader(client, _folder, TimeSpan.FromMilliseconds(350), maxRetries: 0);
+        Assert.True((await downloader.EnsureAsync(Model(ModelBytes), null, default)).Succeeded);
+    }
+
+    [Fact]
+    public async Task HeaderTimeoutWithoutPrefixExhaustsRetriesOffline()
+    {
+        var handler = new StalledHeaders();
+        using var client = new HttpClient(handler);
+        var downloader = new LocalAiDownloader(client, _folder, TimeSpan.FromMilliseconds(50),
+            maxRetries: 1, retryDelay: _ => TimeSpan.Zero);
+        AssertFailure(LocalAiDownloadFailure.OfflineOrTimeout, LocalAiDownloadMessages.OfflineOrTimeout,
+            await downloader.EnsureAsync(Model(ModelBytes), null, default).WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, handler.Calls);
+        Assert.False(File.Exists(Part));
+    }
+
+    private sealed class StalledHeaders : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
+        }
+    }
+
+    private sealed class PacedStream(int delay) : MemoryStream(ModelBytes)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(delay, cancellationToken);
+            return await base.ReadAsync(buffer[..1], cancellationToken);
+        }
+    }
+
+    private sealed class BrokenStream() : MemoryStream(ModelBytes)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => Position == 0 ? base.ReadAsync(buffer[..1], cancellationToken)
+                : throw new HttpIOException(HttpRequestError.ResponseEnded);
+
     }
 
     [Fact]
@@ -200,7 +324,7 @@ public sealed class LocalAiDownloaderTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
-    private LocalAiDownloader Downloader(HttpClient client) => new(client, _folder);
+    private LocalAiDownloader Downloader(HttpClient client) => new(client, _folder, retryDelay: _ => TimeSpan.Zero);
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     private static LocalAiArtifact Model(byte[] bytes) => new(LocalAiArtifactKind.Model, "model.gguf",
         new Uri("https://huggingface.co/example/model.gguf"), bytes.LongLength, Digest(bytes));
@@ -229,10 +353,12 @@ public sealed class LocalAiDownloaderTests : IDisposable
 
     private sealed class Handler(Func<HttpResponseMessage> respond) : HttpMessageHandler
     {
+        public List<string?> Ranges { get; } = [];
         public int Calls { get; private set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
+            Ranges.Add(request.Headers.Range?.ToString());
             return Task.FromResult(respond());
         }
     }

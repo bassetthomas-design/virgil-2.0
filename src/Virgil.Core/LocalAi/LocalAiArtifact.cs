@@ -52,7 +52,8 @@ public enum LocalAiDownloadFailure
     HashMismatch,
     UnsafeArchive,
     FileSystemError,
-    Cancelled
+    Cancelled,
+    InterruptedResumable
 }
 
 /// <summary>Reports whether the artifact is ready and where to find it.</summary>
@@ -80,10 +81,13 @@ public static class LocalAiDownloadMessages
         "La taille du fichier téléchargé ne correspond pas à la taille attendue. Il a été supprimé ; vous pouvez réessayer.";
 
     public const string Cancelled =
-        "Téléchargement annulé. Aucun fichier incomplet n’a été conservé.";
+        "Téléchargement annulé. La partie déjà téléchargée est conservée pour reprendre plus tard.";
+
+    public const string InterruptedResumable =
+        "Connexion interrompue pendant le téléchargement. La partie déjà téléchargée est conservée : cliquez sur « Télécharger et installer » pour reprendre.";
 
     public const string OfflineOrTimeout =
-        "Connexion impossible ou trop lente. Vérifiez votre accès à Internet, puis réessayez.";
+        "Connexion impossible : vérifiez votre accès à Internet, puis réessayez.";
 
     public const string UnsafeArchive =
         "L’archive contient un chemin dangereux. Elle a été refusée et rien n’a été extrait.";

@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private readonly ISystemStatusStore _statusStore;
     private readonly HomePrioritiesViewModel HomePriorities;
     private readonly ConnectionStatusViewModel _connectionStatus;
+    private readonly LocalAiSettingsPanel _localAiSettingsPanel;
     private readonly LocalAiView _localAiView;
     private readonly LocalAiViewModel _localAiViewModel;
     private readonly VirgilLinePicker _welcomeLines;
@@ -114,14 +115,12 @@ public partial class MainWindow : Window
         ApplySystemStatus();
         ReleasePanelHost.Children.Add(releaseView);
         ReleasePanelHost.Children.Add(bugReportPanel);
-        ReleasePanelHost.Children.Add(localAiSettingsPanel);
+        _localAiSettingsPanel = localAiSettingsPanel;
+        _localAiSettingsPanel.Visibility = Visibility.Collapsed;
+        ModuleHostGrid.Children.Add(_localAiSettingsPanel);
         _localAiView.Visibility = Visibility.Collapsed;
         ModuleHostGrid.Children.Add(_localAiView);
-        _localAiView.OpenSettingsRequested += (_, _) =>
-        {
-            ShowHome();
-            Dispatcher.InvokeAsync(() => localAiSettingsPanel.BringIntoView(), DispatcherPriority.Loaded);
-        };
+        _localAiView.OpenSettingsRequested += (_, _) => ShowLocalAiSettings();
         _localAiViewModel.PropertyChanged += LocalAiViewModel_PropertyChanged;
         Closed += (_, _) =>
         {
@@ -365,6 +364,20 @@ public partial class MainWindow : Window
         ShowReports();
     }
 
+    private void LocalAiSettings_Click(object sender, RoutedEventArgs e) => ShowLocalAiSettings();
+
+    private void ShowLocalAiSettings()
+    {
+        if (_scanInProgress) return;
+        ShowHome();
+        HomeContentGrid.Visibility = Visibility.Collapsed;
+        _localAiSettingsPanel.Visibility = Visibility.Visible;
+        HomeNavButton.Tag = null;
+        LocalAiSettingsNavButton.Tag = "Active";
+        _localAiViewModel.RefreshPrecheckCommand.Execute(null);
+        StatusText.Text = "RÉGLAGES IA — CONFIGURATION DU MODULE LOCAL";
+    }
+
     private void LocalAi_Click(object sender, RoutedEventArgs e)
     {
         if (!_localAiViewModel.CanTalkToVirgil || _scanInProgress) return;
@@ -387,7 +400,7 @@ public partial class MainWindow : Window
         LocalAiNavButton.IsEnabled = canTalk;
         LocalAiNavButton.ToolTip = canTalk
             ? "Parler à Virgil en lecture seule à partir de vos rapports."
-            : "Activez le module IA local dans les réglages pour parler à Virgil.";
+            : "Configurez et activez le module IA local dans « Réglages IA » pour parler à Virgil.";
         if (!canTalk && _localAiView.Visibility == Visibility.Visible) ShowHome();
     }
 
@@ -588,6 +601,8 @@ public partial class MainWindow : Window
         ScanNavButton.Tag = null;
         StartupNavButton.Tag = null;
         NetworkNavButton.Tag = null;
+        _localAiSettingsPanel.Visibility = Visibility.Collapsed;
+        LocalAiSettingsNavButton.Tag = null;
         LocalAiNavButton.Tag = null;
     }
 
@@ -722,7 +737,8 @@ public partial class MainWindow : Window
             DiagnosticModuleView.Visibility == Visibility.Visible ||
             ResourcesModuleView.Visibility == Visibility.Visible ||
             ApplicationsModuleView.Visibility == Visibility.Visible ||
-            ReportsModuleView.Visibility == Visibility.Visible || _localAiView.Visibility == Visibility.Visible)
+            ReportsModuleView.Visibility == Visibility.Visible || _localAiView.Visibility == Visibility.Visible ||
+            _localAiSettingsPanel.Visibility == Visibility.Visible)
         {
             ShowHome();
         }

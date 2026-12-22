@@ -7,11 +7,15 @@ namespace Virgil.Core.LocalAi;
 /// <param name="FileSystem">Reported drive format, or null if unavailable.</param>
 /// <param name="FreeBytes">Bytes available on the drive, or null if unavailable.</param>
 /// <param name="TotalRamBytes">Total physical memory in bytes, or null if unavailable.</param>
+/// <param name="DriveRoot">Drive containing the model folder.</param>
+/// <param name="IsRemovableDrive">Whether the drive is removable.</param>
 public sealed record LocalAiStorageFacts(
     bool FolderReachable,
     string? FileSystem,
     long? FreeBytes,
-    ulong? TotalRamBytes);
+    ulong? TotalRamBytes,
+    string? DriveRoot = null,
+    bool IsRemovableDrive = false);
 
 /// <summary>
 /// Outcome of the storage checks for the model directory.

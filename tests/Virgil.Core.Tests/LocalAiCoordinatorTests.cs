@@ -148,8 +148,38 @@ public sealed class LocalAiCoordinatorTests : IDisposable
         Assert.False(coordinator.GetSnapshot().IsServerRunning);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ActivationRequiresBothFiles(bool runtime)
+    {
+        await using var coordinator = CreateCoordinator();
+        var folder = _settings.EffectiveModelFolder;
+        var directory = Directory.CreateDirectory(Path.Combine(folder, "runtime"));
+        File.WriteAllText(runtime ? Path.Combine(directory.FullName, LocalAiServerArguments.ServerFileName)
+            : Path.Combine(folder, LocalAiPins.ModelFileName), string.Empty);
+        var before = coordinator.GetSnapshot();
+        Assert.True(before.Precheck.CanActivate);
+        Assert.False(before.Enabled);
+        Assert.Equal(before, await coordinator.SetEnabledAsync(true, default));
+    }
+
+    [Fact]
+    public async Task SnapshotReportsStorageAndNormalizedDefault()
+    {
+        await using var coordinator = CreateCoordinator();
+        var snapshot = coordinator.GetSnapshot();
+        Assert.Equal("E:", snapshot.DriveRoot);
+        Assert.True(snapshot.IsRemovableDrive);
+        Assert.Equal("NTFS", snapshot.FileSystem);
+        Assert.Equal(LocalAiPins.MinimumFreeBytes, snapshot.FreeBytes);
+        Assert.True(snapshot.IsDefaultFolder);
+        Assert.True((await coordinator.SetModelFolderAsync(Path.Combine(snapshot.ModelFolder, "."), default)).IsDefaultFolder);
+        Assert.False((await coordinator.SetModelFolderAsync(Path.Combine(_root, "usb"), default)).IsDefaultFolder);
+    }
+
     private LocalAiCoordinator CreateCoordinator() => new(_settings, _history,
-        _ => new(_driveAvailable, "NTFS", LocalAiPins.MinimumFreeBytes, LocalAiPins.RecommendedRamBytes),
+        _ => new(_driveAvailable, "NTFS", LocalAiPins.MinimumFreeBytes, LocalAiPins.RecommendedRamBytes, "E:", true),
         (_, artifact, _, _) =>
         {
             _calls.Add(artifact.Kind.ToString());
