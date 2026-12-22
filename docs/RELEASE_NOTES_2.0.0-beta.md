@@ -2,7 +2,7 @@
 
 Ce fichier de notes sert à toutes les versions 2.0.0-beta.N.
 
-Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réussite des 33 tests de l’alpha.25 ; la bêta.2 détaille les conseils du scan et corrige l’avertissement de démarrage ; la bêta.3 ajoute un assistant IA local optionnel, coupé par défaut.
+Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réussite des 33 tests de l’alpha.25 ; la bêta.2 détaille les conseils du scan et corrige l’avertissement de démarrage ; la bêta.3 ajoute un assistant IA local optionnel, coupé par défaut ; la bêta.4 reprend le téléchargement de l’IA après une coupure et rend les réglages IA et le choix de la clé USB plus clairs.
 
 ## Contenu
 
@@ -13,6 +13,8 @@ Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réuss
 - Bêta.3 : l’entrée « Parler à Virgil » reste grisée tant que l’IA est coupée.
 - Bêta.3 : un panneau de réglages dédié vous permet de choisir le dossier du modèle, clé USB comprise. Sous 15 Gio de mémoire, un avertissement s’affiche sans rien bloquer. Rien n’est téléchargé sans votre permission explicite, et `llama-server` comme le modèle `Ministral-3-8B-Instruct-2512-Q4_K_M` (environ 5,2 Go au total) sont contrôlés par empreinte SHA-256.
 - Bêta.3 : l’assistant, au ton cynique, lit vos rapports sans jamais rien modifier, et il s’arrête automatiquement à la fermeture de Virgil.
+- Bêta.4 : le téléchargement du module IA reprend automatiquement là où il s’était arrêté après une coupure ou une annulation. La limite globale de 2 heures disparaît au profit d’une détection d’inactivité de 60 secondes, l’empreinte SHA-256 est recalculée et la progression affiche les Mo reçus, le débit et le temps restant.
+- Bêta.4 : un accès direct « Réglages IA » apparaît dans la barre latérale ; l’entrée « Parler à Virgil » reste grisée tant que le module n’est pas installé et activé. Le panneau suit 4 étapes numérotées et affiche le lecteur (clé USB ou disque de l’ordinateur), son format, son espace libre et un bouton « Ouvrir le dossier ».
 - Nettoyage : un dossier de plus de 500 fichiers est regroupé dans la revue, et la fenêtre de validation liste 20 cibles au plus.
 - Mise à jour de Virgil depuis l’application : « Mettre à jour » télécharge l’installateur et vérifie son empreinte SHA-256 avant de vous demander confirmation.
 
@@ -25,7 +27,7 @@ Cliquez sur **Vérifier les mises à jour de Virgil**, puis sur **Mettre à jour
 L’installateur officiel et son fichier `.sha256` sont joints à la même release GitHub de `bassetthomas-design/virgil-2.0`. L’installateur n’est pas signé ; Windows SmartScreen peut afficher « éditeur inconnu ». Vérifiez le fichier téléchargé avec PowerShell :
 
 ```powershell
-Get-FileHash .\Virgil-2.0.0-beta.3-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Virgil-2.0.0-beta.4-win-x64-setup.exe -Algorithm SHA256
 ```
 
 Comparez intégralement le résultat avec le fichier `.sha256`. En cas de différence, ne lancez pas le setup.
