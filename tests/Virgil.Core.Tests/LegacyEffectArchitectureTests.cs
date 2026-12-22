@@ -90,7 +90,7 @@ public sealed class LegacyEffectArchitectureTests
         var app = Sources("Virgil.App").Where(p => Regex.IsMatch(File.ReadAllText(p), @"\bIProcessRunner\b"))
             .Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(new[] { "ApplicationsViewModel.cs", "BugReportViewModel.cs", "CleanupEntryItems.cs", "CleanupViewModel.cs",
-            "HomePrioritiesViewModel.cs", "ServiceCollectionExtensions.cs", "UpdatesViewModel.cs", "VirgilReleaseViewModel.cs" }, app);
+            "HomePrioritiesViewModel.cs", "LocalAiViewModel.cs", "ServiceCollectionExtensions.cs", "UpdatesViewModel.cs", "VirgilReleaseViewModel.cs" }, app);
     }
 
     [Fact]
