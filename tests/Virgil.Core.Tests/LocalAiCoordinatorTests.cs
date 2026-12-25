@@ -98,6 +98,27 @@ public sealed class LocalAiCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task GreetingReachesBackendWithEmptyHistory()
+    {
+        await using var coordinator = CreateCoordinator();
+        await EnableWithArtifactsAsync(coordinator);
+        _history.Reports = [];
+        _session.OnAsk = _ => Task.FromResult(new LocalAiAnswer(
+            LocalAiServerFailure.None, "Bonjour. Que puis-je faire pour vous ?", string.Empty));
+
+        var reply = await coordinator.AskAsync("salut", CancellationToken.None);
+
+        Assert.True(reply.Succeeded);
+        Assert.Equal("Bonjour. Que puis-je faire pour vous ?", reply.Text);
+        Assert.NotEqual(LocalAiCoordinatorMessages.NoReportsYet, reply.Text);
+        Assert.Equal(["Create", "Start", "Ask"], _calls);
+        var system = Assert.Single(_session.Messages, message => message.Role == "system");
+        Assert.Equal(LocalAiPrompt.SystemPromptWithoutReports, system.Content);
+        var user = Assert.Single(_session.Messages, message => message.Role == "user");
+        Assert.Contains(LocalAiReportContextBuilder.EmptyReportsMessage, user.Content, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ReportsReachBackendNewestFirstWithoutWritingHistory()
     {
         await using var coordinator = CreateCoordinator();
@@ -111,6 +132,8 @@ public sealed class LocalAiCoordinatorTests : IDisposable
         var reply = await coordinator.AskAsync("Quel est le bilan ?", CancellationToken.None);
 
         Assert.True(reply.Succeeded);
+        var system = Assert.Single(_session.Messages, message => message.Role == "system");
+        Assert.Equal(LocalAiPrompt.SystemPrompt, system.Content);
         var user = Assert.Single(_session.Messages, message => message.Role == "user");
         var report = user.Content.Split(LocalAiPrompt.ReportCloseTag, StringSplitOptions.None)[0];
         Assert.StartsWith(LocalAiPrompt.ReportOpenTag, report, StringComparison.Ordinal);

@@ -53,6 +53,47 @@ public sealed class LocalAiAssistantServiceTests
             });
     }
 
+    [Fact]
+    public async Task Answers_a_greeting_without_reports()
+    {
+        const string greeting = "Bonjour. Que puis-je faire pour vous ?";
+        var backend = new RecordingBackend(Answer(greeting));
+        var assistant = new LocalAiAssistantService(backend);
+
+        var reply = await assistant.AskAsync([], "salut", CancellationToken.None);
+
+        Assert.Equal(new LocalAiAssistantReply(
+            true, greeting, LocalAiServerFailure.None, LocalAiFilterReason.None), reply);
+        Assert.Equal(1, backend.CallCount);
+        Assert.Collection(backend.Messages,
+            system =>
+            {
+                Assert.Equal("system", system.Role);
+                Assert.Equal(LocalAiPrompt.SystemPromptWithoutReports, system.Content);
+                Assert.StartsWith(LocalAiPrompt.SystemPrompt + "\n6. ", system.Content, StringComparison.Ordinal);
+            },
+            user =>
+            {
+                Assert.Equal("user", user.Role);
+                Assert.Equal(
+                    $"<RAPPORT>\n{LocalAiReportContextBuilder.EmptyReportsMessage}\n</RAPPORT>\n<QUESTION>\nsalut\n</QUESTION>",
+                    user.Content);
+            });
+    }
+
+    [Fact]
+    public async Task Rejects_an_invented_measurement_without_reports()
+    {
+        var backend = new RecordingBackend(Answer("La mémoire est utilisée à 72 %."));
+        var assistant = new LocalAiAssistantService(backend);
+
+        var reply = await assistant.AskAsync([], "Quel est le bilan ?", CancellationToken.None);
+
+        Assert.Equal(new LocalAiAssistantReply(
+            false, LocalAiFilterMessages.UnverifiedNumber, LocalAiServerFailure.None, LocalAiFilterReason.UnverifiedNumber), reply);
+        Assert.Equal(1, backend.CallCount);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" \t\r\n")]

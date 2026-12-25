@@ -70,7 +70,7 @@ public sealed class LocalAiAssistantService(
         }
 
         var context = LocalAiReportContextBuilder.Build(reports, _sanitizer);
-        var messages = LocalAiPrompt.BuildMessages(context, userQuestion);
+        var messages = LocalAiPrompt.BuildMessages(context, userQuestion, reports.Count == 0);
         var answer = await _backend.AskAsync(messages, ct).ConfigureAwait(false);
 
         if (!answer.Succeeded)

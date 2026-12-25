@@ -197,8 +197,6 @@ public sealed class LocalAiCoordinator(
         var loaded = await history.LoadAsync(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var reports = loaded.Index.Reports.OrderByDescending(report => report.Date).ToList();
-        if (reports.Count == 0)
-            return Rejected(NoReportsYet);
 
         var reply = await new LocalAiAssistantService(session, sanitizer).AskAsync(reports, question, ct)
             .ConfigureAwait(false);

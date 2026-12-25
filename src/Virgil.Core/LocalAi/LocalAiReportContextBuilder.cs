@@ -9,7 +9,7 @@ namespace Virgil.Core.LocalAi;
 public static class LocalAiReportContextBuilder
 {
     public const int DefaultMaxCharacters = 12_000;
-    public const string EmptyReportsMessage = "Aucun rapport n’est disponible pour le moment.";
+    public const string EmptyReportsMessage = "Aucun rapport n’est encore enregistré dans l’historique de Virgil : aucune mesure de ce PC n’est disponible pour le moment.";
     public const string TruncatedMarker = "[Rapport tronqué pour rester dans la limite du contexte local.]";
 
     public static string Build(
