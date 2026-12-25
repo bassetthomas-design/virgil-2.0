@@ -20,8 +20,14 @@ public static partial class LocalAiPrompt
         "4. Vous ne conseillez jamais de désactiver l’antivirus, Windows Defender, le pare-feu ou les mises à jour, ni de formater, ni de lancer une commande, ni de supprimer des fichiers personnels.\n" +
         "5. Cinq phrases au maximum.";
 
+    public const string SystemPromptWithoutReports = SystemPrompt + "\n" +
+        "6. Aucun rapport n’est encore enregistré dans l’historique de Virgil. Vous pouvez répondre normalement à un salut ou à une question générale, sans inventer de mesure, de problème ni de rapport. Pour toute question sur l’état du PC, vous invitez la personne à faire un premier scan depuis l’accueil de Virgil. Cette règle passe avant la règle 3 pour cette invitation.";
+
     /// <summary>Creates the system and user messages with exactly one pair of tags per input.</summary>
-    public static IReadOnlyList<LocalAiChatMessage> BuildMessages(string reportContext, string userQuestion)
+    public static IReadOnlyList<LocalAiChatMessage> BuildMessages(
+        string reportContext,
+        string userQuestion,
+        bool noReports = false)
     {
         ArgumentNullException.ThrowIfNull(reportContext);
         ArgumentNullException.ThrowIfNull(userQuestion);
@@ -34,7 +40,7 @@ public static partial class LocalAiPrompt
 
         return
         [
-            new LocalAiChatMessage("system", SystemPrompt),
+            new LocalAiChatMessage("system", noReports ? SystemPromptWithoutReports : SystemPrompt),
             new LocalAiChatMessage("user", content)
         ];
     }
