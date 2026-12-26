@@ -80,7 +80,7 @@ public sealed class LotH1HistoryComparisonTests
             Assert.Equal(["Action proposée : A", "Action proposée : Z"], comparison.ResolvedOrGone);
             Assert.Equal(["Action passée : Z", "Erreur : Nouvelle"], comparison.Added);
             Assert.Equal(["Action exécutée : B", "Erreur : Persistante"], comparison.Unchanged);
-            Assert.Equal(
+            const string expected =
                 """
                 COMPARAISON DE DEUX RAPPORTS
                 Avant : 2026-12-25 09:15 - ANALYSE APPROFONDIE - Premier
@@ -102,7 +102,8 @@ public sealed class LotH1HistoryComparisonTests
                 Inchangés
                 - Action exécutée : B
                 - Erreur : Persistante
-                """, comparison.SummaryText);
+                """;
+            Assert.Equal(expected.ReplaceLineEndings("\n"), comparison.SummaryText);
             Assert.DoesNotContain('\r', comparison.SummaryText);
         }
         finally
