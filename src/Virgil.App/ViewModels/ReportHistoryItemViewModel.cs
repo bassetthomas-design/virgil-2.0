@@ -5,12 +5,13 @@ namespace Virgil.App.ViewModels;
 
 public sealed class ReportHistoryItemViewModel
 {
-    public ReportHistoryItemViewModel(ReportEntry report, string header, Action open, Func<Task> export)
+    public ReportHistoryItemViewModel(ReportEntry report, string header, Action open, Func<Task> export, Action compare)
     {
         Report = report;
         Header = header;
         OpenCommand = new RelayCommand(open);
         ExportCommand = new AsyncRelayCommand(export);
+        CompareCommand = new RelayCommand(compare);
     }
 
     public string Header { get; }
@@ -20,4 +21,5 @@ public sealed class ReportHistoryItemViewModel
     public ReportEntry Report { get; }
     public IRelayCommand OpenCommand { get; }
     public IAsyncRelayCommand ExportCommand { get; }
+    public IRelayCommand CompareCommand { get; }
 }

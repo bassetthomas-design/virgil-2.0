@@ -30,7 +30,7 @@ public sealed class ThemeR9Tests(ITestOutputHelper output)
         Assert.Equal("WrapPanel", header.Name.LocalName);
         Assert.Equal(new[] { "LastPersistentReportButton", "RefreshHistoryButton", "ExportSelectedReportButton" },
             header.Elements().Select(button => (string?)button.Attribute(Xaml + "Name")));
-        Assert.Equal(9, Elements(root, "Button").Count());
+        Assert.Equal(10, Elements(root, "Button").Count());
         Assert.DoesNotContain(root.DescendantsAndSelf().Attributes(), attribute =>
             attribute.Value.Contains("ReturnHome", StringComparison.OrdinalIgnoreCase) ||
             attribute.Value.Contains("retour", StringComparison.OrdinalIgnoreCase));
@@ -92,8 +92,10 @@ public sealed class ThemeR9Tests(ITestOutputHelper output)
             "ACTIONS PROPOSÉES",
             "Actualiser l historique local",
             "Afficher ou masquer les détails techniques",
+            "COMPARAISON DE DEUX RAPPORTS",
+            "COMPARER",
             "CONFIDENTIALITÉ",
-            "Comparer deux scans : prévu en V2",
+            "Comparer deux rapports : cliquez sur COMPARER sur un premier rapport, puis sur un second. Lecture seule.",
             "DERNIER RAPPORT",
             "DÉTAILS TECHNIQUES",
             "ENREGISTRER DANS L HISTORIQUE",
@@ -141,7 +143,7 @@ public sealed class ThemeR9Tests(ITestOutputHelper output)
         var card = Assert.Single(template.Elements());
         Assert.Equal("Border", card.Name.LocalName);
         var cardActions = Assert.Single(Elements(card, "WrapPanel"));
-        Assert.Equal(new[] { "OUVRIR", "EXPORTER" }, cardActions.Elements().Select(button => (string?)button.Attribute("Content")));
+        Assert.Equal(new[] { "OUVRIR", "EXPORTER", "COMPARER" }, cardActions.Elements().Select(button => (string?)button.Attribute("Content")));
         Assert.All(cardActions.Elements(), button => Assert.Equal("Button", button.Name.LocalName));
 
         var notice = Assert.IsType<XElement>(WithAttribute(root, "Text", "{Binding HistoryNotice}").Parent);
@@ -278,8 +280,8 @@ public sealed class ThemeR9Tests(ITestOutputHelper output)
             "Style={StaticResource VirgilHudSecondaryText}",
             "TextWrapping=Wrap",
             "Margin=0,4,0,8");
-        AssertAttributes(WithAttribute(privacy, "Text", "Comparer deux scans : prévu en V2"),
-            "Text=Comparer deux scans : prévu en V2",
+        AssertAttributes(WithAttribute(privacy, "Text", "Comparer deux rapports : cliquez sur COMPARER sur un premier rapport, puis sur un second. Lecture seule."),
+            "Text=Comparer deux rapports : cliquez sur COMPARER sur un premier rapport, puis sur un second. Lecture seule.",
             "Style={StaticResource VirgilHudSecondaryText}");
         AssertAttributesExceptBackground(overlay,
             "x:Name=ReportDetailsOverlay",
