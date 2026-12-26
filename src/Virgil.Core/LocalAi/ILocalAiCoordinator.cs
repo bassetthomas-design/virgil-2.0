@@ -38,6 +38,11 @@ public static class LocalAiCoordinatorMessages
     public const string ServerStopped =
         "Le moteur IA local est arrêté.";
 
+    public const string EngineRunning = "Moteur IA en mémoire";
+    public const string EngineSleeping = "Moteur IA en veille";
+    public const string EngineStoppedManually =
+        "Moteur IA arrêté. Le module reste activé et la conversation est conservée.";
+
     public const string FolderMissing =
         "Le dossier du modèle est introuvable. Vérifiez que la clé USB ou le disque est bien branché.";
 
@@ -84,6 +89,10 @@ public interface ILocalAiRuntimeSession : ILocalAiChatBackend, IAsyncDisposable
 /// <summary>Coordinates the local AI settings, installation and read-only report assistant.</summary>
 public interface ILocalAiCoordinator : IAsyncDisposable
 {
+    bool IsServerRunning { get; }
+
+    event EventHandler? ServerStateChanged;
+
     LocalAiStateSnapshot GetSnapshot();
 
     Task<LocalAiStateSnapshot> SetEnabledAsync(bool enabled, CancellationToken ct);

@@ -215,6 +215,70 @@ public sealed class LocalAiViewModelTests
         Assert.Equal(LocalAiCoordinatorMessages.ServerStopped, vm.StatusMessage);
     }
 
+    [Fact]
+    public async Task EngineStateChangesFromABackgroundThreadAreDispatchedToTheUi()
+    {
+        var coordinator = new StubCoordinator { Installed = true, Enabled = true };
+        var dispatched = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = new LocalAiViewModel(coordinator) { DispatchToUi = action => dispatched.SetResult(action) };
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        Assert.Equal("Moteur IA en veille", vm.EngineStateText);
+        Assert.False(vm.StopEngineCommand.CanExecute(null));
+        await Task.Run(() => coordinator.SetRunning(true)).WaitAsync(TestTimeout);
+        var update = await dispatched.Task.WaitAsync(TestTimeout);
+        Assert.Empty(changed);
+        update();
+
+        Assert.Contains(nameof(vm.EngineStateText), changed);
+        Assert.Equal("Moteur IA en mémoire", vm.EngineStateText);
+        Assert.True(vm.StopEngineCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ManualStopKeepsTheModuleAndChatAvailable()
+    {
+        var coordinator = new StubCoordinator { Installed = true, Enabled = true, Running = true };
+        var vm = new LocalAiViewModel(coordinator) { QuestionText = "Quel est le bilan ?" };
+        await vm.SendQuestionCommand.ExecuteAsync(null);
+        var messages = vm.Messages.ToArray();
+
+        await vm.StopEngineCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, coordinator.StopCalls);
+        Assert.True(vm.IsEnabled);
+        Assert.True(vm.CanTalkToVirgil);
+        Assert.True(vm.SendQuestionCommand.CanExecute(null));
+        Assert.Equal(messages, vm.Messages);
+        Assert.Equal(LocalAiCoordinatorMessages.EngineStoppedManually, vm.StatusMessage);
+        Assert.Equal("Moteur IA en veille", vm.EngineStateText);
+        Assert.False(vm.StopEngineCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task EngineCannotBeStoppedWhileAQuestionIsInProgress()
+    {
+        var answer = new TaskCompletionSource<LocalAiAssistantReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new StubCoordinator { Installed = true, Enabled = true, Running = true, Ask = () => answer.Task };
+        var vm = new LocalAiViewModel(coordinator) { QuestionText = "Quel est le bilan ?" };
+        var asking = vm.SendQuestionCommand.ExecuteAsync(null);
+        try
+        {
+            Assert.True(vm.IsAsking);
+            Assert.False(vm.StopEngineCommand.CanExecute(null));
+            await vm.StopEngineCommand.ExecuteAsync(null);
+            Assert.Equal(0, coordinator.StopCalls);
+        }
+        finally
+        {
+            answer.TrySetResult(new(true, StubCoordinator.Reply, LocalAiServerFailure.None, LocalAiFilterReason.None));
+        }
+
+        await asking.WaitAsync(TestTimeout);
+        Assert.True(vm.StopEngineCommand.CanExecute(null));
+    }
+
     [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
@@ -313,6 +377,16 @@ public sealed class LocalAiViewModelTests
         public string Folder { get; set; } = "models";
         public bool Enabled { get; set; }
         public bool Running { get; set; }
+        public bool IsServerRunning => Running;
+        public event EventHandler? ServerStateChanged;
+
+        public void SetRunning(bool running)
+        {
+            if (Running == running)
+                return;
+            Running = running;
+            ServerStateChanged?.Invoke(this, EventArgs.Empty);
+        }
         public int InstallCalls { get; private set; }
         public int StopCalls { get; private set; }
         public int ClearCalls { get; private set; }
@@ -347,7 +421,7 @@ public sealed class LocalAiViewModelTests
         public Task<LocalAiAssistantReply> AskAsync(string question, CancellationToken ct)
         {
             Questions.Add(question);
-            Running = true;
+            SetRunning(true);
             return Ask?.Invoke() ?? Task.FromResult(
                 new LocalAiAssistantReply(true, Reply, LocalAiServerFailure.None, LocalAiFilterReason.None));
         }
@@ -359,7 +433,7 @@ public sealed class LocalAiViewModelTests
         public Task StopServerAsync(CancellationToken ct)
         {
             StopCalls++;
-            Running = false;
+            SetRunning(false);
             return Task.CompletedTask;
         }
 

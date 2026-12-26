@@ -11,14 +11,24 @@ public sealed class LocalAiCoordinator(
     Func<string, LocalAiStorageFacts> probe,
     Func<string, LocalAiArtifact, IProgress<LocalAiDownloadProgress>?, CancellationToken, Task<LocalAiDownloadResult>> downloadArtifact,
     Func<string, string, ILocalAiRuntimeSession> createSession,
-    IReportSanitizer? sanitizer = null) : ILocalAiCoordinator
+    IReportSanitizer? sanitizer = null,
+    TimeSpan? idleTimeout = null, TimeProvider? timeProvider = null) : ILocalAiCoordinator
 {
+    public static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromMinutes(10);
     private const int MaxConversationExchanges = 3;
     private const int MaxConversationCharacters = 3_000;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _requestLock = new();
     private readonly object _conversationLock = new();
     private readonly List<LocalAiConversationExchange> _conversation = [];
+    private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+    private readonly TimeSpan _idleTimeout = idleTimeout ?? DefaultIdleTimeout;
+    private readonly CancellationTokenSource _idleShutdown = new();
+    private ITimer? _idleTimer;
+    private long? _idleArmedAt;
+    private long _activityVersion;
+    private int _pendingQuestions;
+    private bool _publishedServerRunning;
     private long _conversationVersion;
     private CancellationTokenSource? _question;
     private long _stopVersion;
@@ -31,6 +41,9 @@ public sealed class LocalAiCoordinator(
     {
     }
 
+    public bool IsServerRunning => _session?.IsRunning == true;
+    public event EventHandler? ServerStateChanged;
+
     public LocalAiStateSnapshot GetSnapshot()
     {
         var current = settings.Current;
@@ -40,7 +53,7 @@ public sealed class LocalAiCoordinator(
         return new(current.Enabled, folder, LocalAiPrecheck.Evaluate(facts),
             reachable && File.Exists(Path.Combine(RuntimeDirectory(folder), LocalAiServerArguments.ServerFileName)),
             reachable && File.Exists(ModelPath(folder)),
-            _session?.IsRunning == true,
+            IsServerRunning,
             facts.DriveRoot, facts.IsRemovableDrive, facts.FileSystem, facts.FreeBytes,
             IsDefaultFolder(folder));
     }
@@ -79,7 +92,7 @@ public sealed class LocalAiCoordinator(
                 await settings.SaveAsync(settings.Current with { Enabled = enabled }, ct).ConfigureAwait(false);
             return GetSnapshot();
         }
-        finally { _gate.Release(); }
+        finally { ReleaseAndPublishServerState(); }
     }
 
     public async Task<LocalAiStateSnapshot> SetModelFolderAsync(string? folder, CancellationToken ct)
@@ -94,7 +107,7 @@ public sealed class LocalAiCoordinator(
                 await settings.SaveAsync(settings.Current with { ModelFolder = folder }, ct).ConfigureAwait(false);
             return GetSnapshot();
         }
-        finally { _gate.Release(); }
+        finally { ReleaseAndPublishServerState(); }
     }
 
     public async Task<LocalAiDownloadResult> InstallAsync(bool explicitDownloadConsent,
@@ -124,7 +137,7 @@ public sealed class LocalAiCoordinator(
                     .ConfigureAwait(false);
                 return model.Succeeded ? model with { Message = DownloadReady } : model;
             }
-            finally { _gate.Release(); }
+            finally { ReleaseAndPublishServerState(); }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -135,7 +148,13 @@ public sealed class LocalAiCoordinator(
     public async Task<LocalAiAssistantReply> AskAsync(string question, CancellationToken ct)
     {
         long version;
-        lock (_requestLock) { version = _stopVersion; }
+        lock (_requestLock)
+        {
+            version = _stopVersion;
+            _activityVersion++;
+            _pendingQuestions++;
+            DisarmIdleTimer();
+        }
         long conversationVersion;
         lock (_conversationLock) { conversationVersion = _conversationVersion; }
 
@@ -167,11 +186,25 @@ public sealed class LocalAiCoordinator(
                     lock (_requestLock) { _question = null; }
                 }
             }
-            finally { _gate.Release(); }
+            finally { ReleaseAndPublishServerState(); }
         }
         catch (OperationCanceledException)
         {
             return Rejected(LocalAiServerMessages.Cancelled, LocalAiServerFailure.Cancelled);
+        }
+        finally
+        {
+            lock (_requestLock)
+            {
+                if (--_pendingQuestions == 0 && !_disposed && IsServerRunning)
+                {
+                    _idleTimer ??= _clock.CreateTimer(state => { _ = StopWhenIdleAsync(); }, null,
+                        Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                    _activityVersion++;
+                    _idleArmedAt = _clock.GetTimestamp();
+                    _idleTimer.Change(_idleTimeout, Timeout.InfiniteTimeSpan);
+                }
+            }
         }
     }
 
@@ -253,7 +286,7 @@ public sealed class LocalAiCoordinator(
     {
         await EnterForStopAsync(ct).ConfigureAwait(false);
         try { await StopSessionAsync(ct).ConfigureAwait(false); }
-        finally { _gate.Release(); }
+        finally { ReleaseAndPublishServerState(); }
     }
 
     public async ValueTask DisposeAsync()
@@ -261,10 +294,56 @@ public sealed class LocalAiCoordinator(
         await EnterForStopAsync(default).ConfigureAwait(false);
         try
         {
-            _disposed = true;
+            lock (_requestLock)
+            {
+                if (_disposed)
+                    return;
+                _disposed = true;
+                DisarmIdleTimer();
+                _idleShutdown.Cancel();
+                _idleShutdown.Dispose();
+                _idleTimer?.Dispose();
+            }
             await StopSessionAsync(default).ConfigureAwait(false);
         }
-        finally { _gate.Release(); }
+        finally { ReleaseAndPublishServerState(); }
+    }
+
+    private void DisarmIdleTimer()
+    {
+        if (_idleArmedAt is null)
+            return;
+        _idleArmedAt = null;
+        _idleTimer!.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task StopWhenIdleAsync()
+    {
+        try
+        {
+            long version;
+            Task enter;
+            lock (_requestLock)
+            {
+                // A callback queued before a timer change may run during a later arm.
+                if (_idleArmedAt is not long armedAt)
+                    return;
+                var remaining = _idleTimeout - _clock.GetElapsedTime(armedAt);
+                if (remaining > TimeSpan.Zero)
+                {
+                    _activityVersion++;
+                    _idleTimer!.Change(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)),
+                        Timeout.InfiniteTimeSpan);
+                    return;
+                }
+                version = _activityVersion;
+                enter = _gate.WaitAsync(_idleShutdown.Token);
+            }
+            await enter.ConfigureAwait(false);
+            try { await StopSessionAsync(default, version).ConfigureAwait(false); }
+            finally { ReleaseAndPublishServerState(); }
+        }
+        catch (Exception) { }
     }
 
     private Task EnterForStopAsync(CancellationToken ct)
@@ -278,14 +357,39 @@ public sealed class LocalAiCoordinator(
         }
     }
 
-    private async Task StopSessionAsync(CancellationToken ct)
+    private async Task StopSessionAsync(CancellationToken ct, long? idleVersion = null)
     {
-        var session = _session;
+        ILocalAiRuntimeSession? session;
+        lock (_requestLock)
+        {
+            if (idleVersion is long version && (_disposed || _pendingQuestions != 0 ||
+                _idleArmedAt is null || version != _activityVersion || !IsServerRunning))
+                return;
+
+            DisarmIdleTimer();
+            session = _session;
+            _session = null;
+        }
         if (session is null)
             return;
-        _session = null;
         try { await session.StopAsync(ct).ConfigureAwait(false); }
         finally { await session.DisposeAsync().ConfigureAwait(false); }
+    }
+
+    private void ReleaseAndPublishServerState()
+    {
+        var running = IsServerRunning;
+        var handlers = running != _publishedServerRunning ? ServerStateChanged : null;
+        _publishedServerRunning = running;
+        _gate.Release();
+
+        if (handlers is null)
+            return;
+        foreach (EventHandler handler in handlers.GetInvocationList())
+        {
+            try { handler(this, EventArgs.Empty); }
+            catch (Exception) { }
+        }
     }
 
     private static LocalAiAssistantReply Rejected(string message, LocalAiServerFailure failure = LocalAiServerFailure.None,

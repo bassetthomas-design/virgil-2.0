@@ -49,16 +49,28 @@ public sealed class LocalAiUiWiringTests
         var messages = Assert.Single(view.Descendants(), element => element.Name.LocalName == "ItemsControl");
         Assert.Equal("{Binding Messages}", (string?)messages.Attribute("ItemsSource"));
         Assert.Equal("ScrollViewer", messages.Parent?.Name.LocalName);
-        Assert.Equal(["{Binding NewConversationCommand}", "{Binding CopyLastReplyCommand}",
+        Assert.Equal(["{Binding NewConversationCommand}", "{Binding StopEngineCommand}", "{Binding CopyLastReplyCommand}",
                 "{Binding CancelQuestionCommand}", "{Binding SendQuestionCommand}"],
             view.Descendants().Attributes("Command").Select(attribute => attribute.Value));
         var labels = view.Descendants().Attributes("Content").Select(attribute => attribute.Value).ToArray();
         Assert.Contains("Nouvelle conversation", labels);
         Assert.Contains("Copier la réponse", labels);
         Assert.Contains("Aller à l’accueil", labels);
+        Assert.Contains("Arrêter le moteur IA", labels);
+        Assert.Contains("{Binding EngineStateText}", view.Descendants().Attributes("Text").Select(a => a.Value));
         Assert.Contains("_localAiView.ReturnHomeRequested += (_, _) => ShowHome();",
             File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "Virgil.App", "MainWindow.xaml.cs")),
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Hosted_coordinator_forwards_engine_state_changes()
+    {
+        var source = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "Virgil.App", "Hosting",
+            "LocalAiHostedShutdownService.cs"));
+        Assert.Contains("public bool IsServerRunning => inner.IsServerRunning;", source, StringComparison.Ordinal);
+        Assert.Contains("add => inner.ServerStateChanged += value;", source, StringComparison.Ordinal);
+        Assert.Contains("remove => inner.ServerStateChanged -= value;", source, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -163,6 +175,8 @@ public sealed class LocalAiUiWiringTests
 
     private sealed class StubCoordinator(Func<CancellationToken, Task> stop) : ILocalAiCoordinator
     {
+        public bool IsServerRunning => false;
+        public event EventHandler? ServerStateChanged { add { } remove { } }
         public TaskCompletionSource<CancellationToken> StopToken { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task StopServerAsync(CancellationToken ct)

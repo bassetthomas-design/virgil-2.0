@@ -329,8 +329,163 @@ public sealed class LocalAiCoordinatorTests : IDisposable
         Assert.False((await coordinator.SetModelFolderAsync(Path.Combine(_root, "usb"), default)).IsDefaultFolder);
     }
 
-    private LocalAiCoordinator CreateCoordinator() => new(_settings, _history,
-        _ => new(_driveAvailable, "NTFS", LocalAiPins.MinimumFreeBytes, LocalAiPins.RecommendedRamBytes, "E:", true),
+    [Fact]
+    public async Task ManualStopPublishesOutsideTheGateAndKeepsTheConversation()
+    {
+        var clock = new TestClock();
+        await using var coordinator = await CreateRunningCoordinatorAsync(clock);
+        var observed = new List<(bool Running, bool Enabled, bool GateAvailable)>();
+        coordinator.ServerStateChanged += (_, _) => throw new InvalidOperationException();
+        coordinator.ServerStateChanged += (_, _) => observed.Add((coordinator.IsServerRunning,
+            coordinator.GetSnapshot().Enabled, coordinator.SetEnabledAsync(true, default).IsCompletedSuccessfully));
+
+        await coordinator.StopServerAsync(default).WaitAsync(TestTimeout);
+        await coordinator.StopServerAsync(default).WaitAsync(TestTimeout);
+
+        Assert.False(coordinator.IsServerRunning);
+        Assert.Equal((false, true, true), Assert.Single(observed));
+        Assert.Null(clock.Advance(IdleTimeout));
+        _calls.Clear();
+        Assert.True((await coordinator.AskAsync("Et ensuite ?", default)).Succeeded);
+        Assert.Equal(["Create", "Start", "Ask"], _calls);
+        Assert.Contains(_session.Messages, message => message.Content == "Quel est le bilan ?");
+        Assert.Equal([(false, true, true), (true, true, true)], observed);
+    }
+
+    [Fact]
+    public async Task EngineSleepsAtTheDeadlineAndRestartsOnTheNextQuestion()
+    {
+        var clock = new TestClock();
+        await using var coordinator = await CreateRunningCoordinatorAsync(clock);
+        var states = new List<bool>();
+        coordinator.ServerStateChanged += (_, _) => states.Add(coordinator.IsServerRunning);
+
+        Assert.Null(clock.Advance(IdleTimeout - TimeSpan.FromTicks(1)));
+        Assert.True(coordinator.IsServerRunning);
+        clock.Advance(TimeSpan.FromTicks(1))!();
+
+        Assert.Equal([false], states);
+        Assert.True(coordinator.GetSnapshot().Enabled);
+        Assert.Equal(["Stop", "Dispose"], _calls);
+        _calls.Clear();
+        Assert.True((await coordinator.AskAsync("Et ensuite ?", default)).Succeeded);
+        Assert.Equal(["Create", "Start", "Ask"], _calls);
+        Assert.Equal([false, true], states);
+    }
+
+    [Fact]
+    public async Task TimerStaysDisarmedUntilGenerationFinishes()
+    {
+        var clock = new TestClock();
+        await using var coordinator = await CreateRunningCoordinatorAsync(clock);
+        var answer = new TaskCompletionSource<LocalAiAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _session.OnAsk = token =>
+        {
+            entered.SetResult(token);
+            return answer.Task.WaitAsync(token);
+        };
+
+        var asking = coordinator.AskAsync("Et ensuite ?", default);
+        try
+        {
+            var token = await entered.Task.WaitAsync(TestTimeout);
+            Assert.Null(clock.Advance(IdleTimeout * 3));
+            Assert.True(coordinator.IsServerRunning);
+            Assert.False(token.IsCancellationRequested);
+        }
+        finally
+        {
+            answer.TrySetResult(new(LocalAiServerFailure.None, "Le rapport est disponible.", string.Empty));
+        }
+
+        Assert.True((await asking.WaitAsync(TestTimeout)).Succeeded);
+        clock.Advance(IdleTimeout)!();
+        Assert.False(coordinator.IsServerRunning);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdleCallbackCannotStopTheEngineWhenAQuestionQueues(bool callbackRunsLate)
+    {
+        var clock = new TestClock();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseProbe = new ManualResetEventSlim();
+        var blockProbe = false;
+        await using var coordinator = await CreateRunningCoordinatorAsync(clock, () =>
+        {
+            if (!blockProbe)
+                return;
+            entered.TrySetResult();
+            if (!releaseProbe.Wait(TestTimeout))
+                throw new TimeoutException();
+        });
+        blockProbe = true;
+        var holdingGate = Task.Run(() => coordinator.SetEnabledAsync(true, default));
+        Task<LocalAiAssistantReply> asking;
+        try
+        {
+            await entered.Task.WaitAsync(TestTimeout);
+            var callback = clock.Advance(IdleTimeout);
+            Assert.NotNull(callback);
+            if (!callbackRunsLate)
+                callback();
+            asking = coordinator.AskAsync("Et ensuite ?", default);
+            if (callbackRunsLate)
+                callback();
+        }
+        finally
+        {
+            releaseProbe.Set();
+        }
+
+        await holdingGate.WaitAsync(TestTimeout);
+        Assert.True((await asking.WaitAsync(TestTimeout)).Succeeded);
+        Assert.True(coordinator.IsServerRunning);
+        Assert.Equal(["Ask"], _calls);
+        clock.Advance(IdleTimeout)!();
+        Assert.False(coordinator.IsServerRunning);
+    }
+
+    [Fact]
+    public async Task RejectedQuestionRearmsTheTimerAndAnOldCallbackCannotShortenTheNewDelay()
+    {
+        var clock = new TestClock();
+        await using var coordinator = await CreateRunningCoordinatorAsync(clock);
+        var oldCallback = clock.Advance(IdleTimeout);
+        Assert.NotNull(oldCallback);
+
+        Assert.False((await coordinator.AskAsync(" ", default)).Succeeded);
+        oldCallback();
+        Assert.True(coordinator.IsServerRunning);
+        clock.Advance(IdleTimeout)!();
+        Assert.False(coordinator.IsServerRunning);
+    }
+
+    [Fact]
+    public async Task DisposalDisarmsAndDisposesTheTimerAndNeutralizesAnAlreadyQueuedCallback()
+    {
+        var clock = new TestClock();
+        await using var coordinator = await CreateRunningCoordinatorAsync(clock);
+        var callback = clock.Advance(IdleTimeout);
+        Assert.NotNull(callback);
+
+        await coordinator.DisposeAsync().AsTask().WaitAsync(TestTimeout);
+        callback();
+        Assert.Null(clock.Advance(IdleTimeout));
+        Assert.True(clock.TimerDisposed);
+        Assert.False(coordinator.IsServerRunning);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => coordinator.AskAsync("Et ensuite ?", default));
+        Assert.Equal(["Stop", "Dispose"], _calls);
+    }
+
+    private LocalAiCoordinator CreateCoordinator(TestClock? clock = null, Action? onProbe = null) => new(_settings, _history,
+        _ =>
+        {
+            onProbe?.Invoke();
+            return new(_driveAvailable, "NTFS", LocalAiPins.MinimumFreeBytes, LocalAiPins.RecommendedRamBytes, "E:", true);
+        },
         (_, artifact, _, _) =>
         {
             _calls.Add(artifact.Kind.ToString());
@@ -340,7 +495,7 @@ public sealed class LocalAiCoordinatorTests : IDisposable
         {
             _calls.Add("Create");
             return _session;
-        });
+        }, idleTimeout: clock is null ? null : IdleTimeout, timeProvider: clock);
 
     private async Task EnableWithArtifactsAsync(LocalAiCoordinator coordinator)
     {
@@ -352,13 +507,63 @@ public sealed class LocalAiCoordinatorTests : IDisposable
         await coordinator.SetEnabledAsync(true, CancellationToken.None);
     }
 
-    private async Task<LocalAiCoordinator> CreateRunningCoordinatorAsync()
+    private async Task<LocalAiCoordinator> CreateRunningCoordinatorAsync(TestClock? clock = null, Action? onProbe = null)
     {
-        var coordinator = CreateCoordinator();
+        var coordinator = CreateCoordinator(clock, onProbe);
         await EnableWithArtifactsAsync(coordinator);
         Assert.True((await coordinator.AskAsync("Quel est le bilan ?", CancellationToken.None)).Succeeded);
         _calls.Clear();
         return coordinator;
+    }
+
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
+
+    private sealed class TestClock : TimeProvider
+    {
+        private TestTimer? _timer;
+        private long _timestamp;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _timestamp;
+        public bool TimerDisposed => _timer?.Disposed == true;
+
+        public Action? Advance(TimeSpan elapsed)
+        {
+            _timestamp += elapsed.Ticks;
+            return _timer?.TakeDueCallback();
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Assert.Null(_timer);
+            Assert.Equal(Timeout.InfiniteTimeSpan, dueTime);
+            _timer = new(this, callback, state);
+            _timer.Change(dueTime, period);
+            return _timer;
+        }
+
+        private sealed class TestTimer(TestClock clock, TimerCallback callback, object? state) : ITimer
+        {
+            private long? _dueAt;
+            public bool Disposed { get; private set; }
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                Assert.False(Disposed);
+                Assert.Equal(Timeout.InfiniteTimeSpan, period);
+                _dueAt = dueTime == Timeout.InfiniteTimeSpan ? null : clock.GetTimestamp() + dueTime.Ticks;
+                return true;
+            }
+
+            public Action? TakeDueCallback()
+            {
+                if (_dueAt is not long dueAt || dueAt > clock.GetTimestamp())
+                    return null;
+                _dueAt = null;
+                return () => callback(state);
+            }
+
+            public void Dispose() { Disposed = true; _dueAt = null; }
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+        }
     }
 
     public void Dispose()

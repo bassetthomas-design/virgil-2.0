@@ -38,6 +38,10 @@
                         Click="OpenSettings_Click" />
                 <Button Content="Nouvelle conversation" Command="{Binding NewConversationCommand}"
                         Style="{StaticResource VirgilSecondaryButton}" Margin="0,4,0,0" />
+                <TextBlock Text="{Binding EngineStateText}" Style="{StaticResource VirgilHudSecondaryText}"
+                           Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite" />
+                <Button Content="Arrêter le moteur IA" Command="{Binding StopEngineCommand}"
+                        Style="{StaticResource VirgilSecondaryButton}" Margin="0,4,0,0" />
             </StackPanel>
         </Grid>
 
