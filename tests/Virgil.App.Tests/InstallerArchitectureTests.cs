@@ -51,7 +51,13 @@ public sealed class InstallerArchitectureTests
         Assert.Contains("%LOCALAPPDATA%\\Virgil\\Quarantine", source);
         var targets = Regex.Matches(source, @"(?:DeleteFile|DelTree)\(ExpandConstant\('([^']+)'\)")
             .Cast<Match>().Select(m => m.Groups[1].Value).Order().ToArray();
-        Assert.Equal(new[] { "{localappdata}\\Virgil\\logs", "{userappdata}\\Virgil\\reports", "{userappdata}\\Virgil\\settings.json" }, targets);
+        Assert.Equal(new[] { "{localappdata}\\Virgil\\ia", "{localappdata}\\Virgil\\logs",
+            "{userappdata}\\Virgil\\reports", "{userappdata}\\Virgil\\settings.json" }, targets);
+        var optedIn = Regex.Match(source, @"if \(CurUninstallStep = usPostUninstall\) and DeleteUserData then\s+begin\s+(?<body>[\s\S]*?)\s+end;");
+        Assert.True(optedIn.Success);
+        Assert.Contains(@"DelTree(ExpandConstant('{localappdata}\Virgil\ia'), True, True, True);", optedIn.Groups["body"].Value);
+        Assert.Contains("Supprimer explicitement mes paramètres, rapports, logs et le module IA du dossier par défaut", source);
+        Assert.Contains(@"Le module IA du dossier par défaut (%LOCALAPPDATA%\Virgil\ia) est aussi supprimé si cette case est cochée.", source);
         Assert.Contains("\"Virgil\", \"logs\"", Read("src/Virgil.Infrastructure/Storage/VirgilPaths.cs"));
         Assert.Contains("\"Virgil\", \"settings.json\"", Read("src/Virgil.Infrastructure/Storage/VirgilPaths.cs"));
         Assert.Contains("\"reports\"", Read("src/Virgil.Core/Reports/ReportHistoryService.cs"));

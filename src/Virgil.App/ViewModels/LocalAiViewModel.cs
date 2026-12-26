@@ -21,6 +21,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
     private bool _changingSettings;
     private bool _stoppingEngine;
     private bool _shuttingDown;
+    private bool _uninstalling;
     private int _reportRefreshVersion;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanTalkToVirgil), nameof(ActivationHelp))]
@@ -66,11 +67,15 @@ public sealed partial class LocalAiViewModel : ObservableObject
 
     [ObservableProperty] private string driveSummary = string.Empty;
     [ObservableProperty] private bool isDefaultSystemFolder;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RequestUninstallCommand), nameof(ConfirmUninstallCommand), nameof(CancelUninstallCommand))]
+    private bool isUninstallConfirmationVisible;
 
     public bool CanTalkToVirgil => IsEnabled && IsRuntimeInstalled && IsModelInstalled;
+    public bool IsUninstalling => _uninstalling;
     public string EngineStateText => IsServerRunning ? EngineRunning : EngineSleeping;
     public bool CanEnableModule => CanChangeSettings() && !IsAsking && CanActivate && IsRuntimeInstalled && IsModelInstalled;
-    public bool CanOpenFolder => !IsDownloading && (IsRuntimeInstalled || IsModelInstalled);
+    public bool CanOpenFolder => !_uninstalling && !IsDownloading && (IsRuntimeInstalled || IsModelInstalled);
     public string DefaultFolderWarning =>
         "Dossier par défaut sur le disque de l’ordinateur. Pour ne pas occuper 5,2 Go sur votre disque principal, cliquez sur « Parcourir… » et choisissez une clé USB (format NTFS ou exFAT).";
     public string ActivationHelp => !IsRuntimeInstalled || !IsModelInstalled
@@ -109,7 +114,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
             RefreshState();
     }
 
-    private bool CanChangeSettings() => !_changingSettings && !_stoppingEngine && !_shuttingDown && !IsDownloading;
+    private bool CanChangeSettings() => !_changingSettings && !_stoppingEngine && !_shuttingDown && !IsDownloading && !_uninstalling;
     private bool CanInstall() => CanChangeSettings() && !IsAsking && CanActivate && HasDownloadConsent;
     private bool CanSendQuestion() => CanChangeSettings() && !IsAsking && CanTalkToVirgil;
     private bool CanCancelDownload() => IsDownloading;
@@ -200,7 +205,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanOpenFolder))]
     private async Task OpenFolder()
     {
-        if (IsDownloading) return;
+        if (IsDownloading || _uninstalling) return;
         if (!Directory.Exists(ModelFolder))
         {
             StatusMessage = DownloadStatus = OpenFolderUnavailable;
@@ -325,6 +330,58 @@ public sealed partial class LocalAiViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanCancelDownload))]
     private void CancelDownload() => _downloadCancellation?.Cancel();
 
+    private bool CanRequestUninstall() => CanChangeSettings() && !IsAsking && !IsUninstallConfirmationVisible
+        && (IsRuntimeInstalled || IsModelInstalled || IsEnabled || Directory.Exists(ModelFolder));
+
+    private bool CanConfirmUninstall() => IsUninstallConfirmationVisible && CanChangeSettings() && !IsAsking;
+
+    [RelayCommand(CanExecute = nameof(CanRequestUninstall))]
+    private void RequestUninstall()
+    {
+        if (CanRequestUninstall())
+            IsUninstallConfirmationVisible = true;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConfirmUninstall))]
+    private void CancelUninstall()
+    {
+        if (!CanConfirmUninstall())
+            return;
+        IsUninstallConfirmationVisible = false;
+        DownloadStatus = "Suppression annulée. Rien n’a été supprimé.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConfirmUninstall))]
+    private async Task ConfirmUninstall()
+    {
+        if (!CanConfirmUninstall())
+            return;
+
+        _uninstalling = true;
+        IsUninstallConfirmationVisible = false;
+        DownloadStatus = "Suppression du module IA en cours…";
+        NotifyWorkflowCommands();
+        try
+        {
+            var result = await _coordinator.UninstallAsync(default);
+            ApplySnapshot(result.Snapshot);
+            Messages.Clear();
+            StatusMessage = string.Empty;
+            DownloadStatus = result.Message;
+        }
+        catch (Exception)
+        {
+            DownloadStatus = UninstallFailed;
+            try { ApplySnapshot(_coordinator.GetSnapshot()); }
+            catch (Exception) { }
+        }
+        finally
+        {
+            _uninstalling = false;
+            NotifyWorkflowCommands();
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanSendQuestion))]
     private async Task SendQuestion()
     {
@@ -446,6 +503,10 @@ public sealed partial class LocalAiViewModel : ObservableObject
 
     private void NotifyWorkflowCommands()
     {
+        if (!CanChangeSettings() || IsAsking)
+            IsUninstallConfirmationVisible = false;
+        OnPropertyChanged(nameof(IsUninstalling));
+        OnPropertyChanged(nameof(CanOpenFolder));
         OnPropertyChanged(nameof(CanEnableModule));
         RefreshPrecheckCommand.NotifyCanExecuteChanged();
         SetEnabledCommand.NotifyCanExecuteChanged();
@@ -454,5 +515,9 @@ public sealed partial class LocalAiViewModel : ObservableObject
         SendQuestionCommand.NotifyCanExecuteChanged();
         NewConversationCommand.NotifyCanExecuteChanged();
         StopEngineCommand.NotifyCanExecuteChanged();
+        OpenFolderCommand.NotifyCanExecuteChanged();
+        RequestUninstallCommand.NotifyCanExecuteChanged();
+        ConfirmUninstallCommand.NotifyCanExecuteChanged();
+        CancelUninstallCommand.NotifyCanExecuteChanged();
     }
 }

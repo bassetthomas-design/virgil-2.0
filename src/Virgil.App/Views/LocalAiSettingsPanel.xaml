@@ -77,6 +77,9 @@
                             <DataTrigger Binding="{Binding IsDownloading}" Value="True">
                                 <Setter Property="IsEnabled" Value="False" />
                             </DataTrigger>
+                            <DataTrigger Binding="{Binding IsUninstalling}" Value="True">
+                                <Setter Property="IsEnabled" Value="False" />
+                            </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </CheckBox.Style>
@@ -119,6 +122,24 @@
                       Margin="0,12,0,0" />
             <TextBlock Text="{Binding ActivationHelp}" Style="{StaticResource VirgilHudSecondaryText}"
                        Margin="0,6,0,0" TextWrapping="Wrap" />
+            <Button Content="Supprimer le module IA"
+                    Command="{Binding RequestUninstallCommand}"
+                    Style="{StaticResource VirgilSecondaryButton}" Margin="0,16,0,0" HorizontalAlignment="Left" />
+            <Border Visibility="{Binding IsUninstallConfirmationVisible, Converter={StaticResource BoolToVisibility}}"
+                    Background="{DynamicResource App.ControlFillBrush}"
+                    Padding="8" Margin="0,6,0,0" CornerRadius="{StaticResource App.CornerRadius.Control}">
+                <StackPanel>
+                    <TextBlock Text="Cette action supprime le modèle, le moteur et les téléchargements partiels du dossier du module IA. Les autres fichiers de ce dossier sont conservés."
+                               Style="{StaticResource VirgilBodyText}" TextWrapping="Wrap" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="Confirmer la suppression"
+                                Command="{Binding ConfirmUninstallCommand}"
+                                Style="{StaticResource VirgilSecondaryButton}" Margin="0,0,8,0" />
+                        <Button Content="Annuler" Command="{Binding CancelUninstallCommand}"
+                                Style="{StaticResource VirgilSecondaryButton}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
         </StackPanel>
         </ScrollViewer>
     </Border>

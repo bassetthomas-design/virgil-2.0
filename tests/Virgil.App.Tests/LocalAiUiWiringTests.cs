@@ -71,12 +71,14 @@ public sealed class LocalAiUiWiringTests
         Assert.Contains("public bool IsServerRunning => inner.IsServerRunning;", source, StringComparison.Ordinal);
         Assert.Contains("add => inner.ServerStateChanged += value;", source, StringComparison.Ordinal);
         Assert.Contains("remove => inner.ServerStateChanged -= value;", source, StringComparison.Ordinal);
+        Assert.Contains("UninstallAsync(CancellationToken ct) => inner.UninstallAsync(ct);", source, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Settings_display_explicit_consent_and_installation_controls()
     {
         var panel = Load("Views/LocalAiSettingsPanel.xaml");
+        var presentation = panel.Name.Namespace;
         Assert.Contains(panel.Descendants(), element => element.Name.LocalName == "CheckBox" &&
             (string?)element.Attribute("IsChecked") == "{Binding HasDownloadConsent, Mode=TwoWay}");
         var scroll = Assert.Single(panel.Descendants(), e => e.Name.LocalName == "ScrollViewer");
@@ -84,8 +86,17 @@ public sealed class LocalAiUiWiringTests
         Assert.Equal(["1. Choisir le dossier ou la clé USB", "2. Autoriser le téléchargement",
             "3. Télécharger et vérifier", "4. Activer l’assistant local"],
             scroll.Descendants().Attributes("Text").Select(a => a.Value).Where(t => char.IsDigit(t[0])));
-        Assert.Equal(["{Binding OpenFolderCommand}", "{Binding InstallCommand}", "{Binding CancelDownloadCommand}"],
+        Assert.Equal(["{Binding OpenFolderCommand}", "{Binding InstallCommand}", "{Binding CancelDownloadCommand}",
+            "{Binding RequestUninstallCommand}", "{Binding ConfirmUninstallCommand}", "{Binding CancelUninstallCommand}"],
             panel.Descendants().Attributes("Command").Select(attribute => attribute.Value));
+        Assert.Contains(panel.Descendants(presentation + "Button"), button => (string?)button.Attribute("Content") == "Supprimer le module IA"
+            && (string?)button.Attribute("Command") == "{Binding RequestUninstallCommand}");
+        var confirmation = Assert.Single(panel.Descendants(presentation + "Border"), e => (string?)e.Attribute("Visibility") ==
+            "{Binding IsUninstallConfirmationVisible, Converter={StaticResource BoolToVisibility}}");
+        Assert.Equal(["Confirmer la suppression", "Annuler"], confirmation.Descendants(presentation + "Button")
+            .Attributes("Content").Select(a => a.Value));
+        Assert.Equal(["{Binding ConfirmUninstallCommand}", "{Binding CancelUninstallCommand}"],
+            confirmation.Descendants(presentation + "Button").Attributes("Command").Select(a => a.Value));
         Assert.Contains(panel.Descendants(), element => element.Name.LocalName == "ProgressBar" &&
             (string?)element.Attribute("Value") == "{Binding DownloadPercent, Mode=OneWay}");
     }
@@ -191,6 +202,7 @@ public sealed class LocalAiUiWiringTests
         public Task<LocalAiDownloadResult> InstallAsync(bool explicitDownloadConsent, IProgress<LocalAiDownloadProgress>? progress, CancellationToken ct) =>
             throw new InvalidOperationException();
         public Task<LocalAiAssistantReply> AskAsync(string question, CancellationToken ct) => throw new InvalidOperationException();
+        public Task<LocalAiUninstallResult> UninstallAsync(CancellationToken ct) => throw new InvalidOperationException();
         public void ClearConversation() => throw new InvalidOperationException();
         public Task<LocalAiReportAvailability> GetReportAvailabilityAsync(CancellationToken ct) =>
             throw new InvalidOperationException();
