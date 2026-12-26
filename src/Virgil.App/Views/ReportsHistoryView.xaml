@@ -67,8 +67,17 @@
                                    Style="{StaticResource VirgilHudSecondaryText}"
                                    TextWrapping="Wrap"
                                    Margin="0,4,0,8" />
-                        <TextBlock Text="Comparer deux scans : prévu en V2"
+                        <TextBlock Text="Comparer deux rapports : cliquez sur COMPARER sur un premier rapport, puis sur un second. Lecture seule."
                                    Style="{StaticResource VirgilHudSecondaryText}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource VirgilHudCard}" Margin="0,0,0,8"
+                        Visibility="{Binding IsComparisonVisible, Converter={StaticResource BooleanToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="COMPARAISON DE DEUX RAPPORTS" Style="{StaticResource VirgilMicroLabel}" />
+                        <TextBlock Text="{Binding ComparisonText}" Style="{StaticResource VirgilHudSecondaryText}"
+                                   TextWrapping="Wrap" Margin="0,4,0,0" />
                     </StackPanel>
                 </Border>
 
@@ -106,6 +115,7 @@
                                     <WrapPanel Margin="0,8,0,0">
                                         <Button Content="OUVRIR" Command="{Binding OpenCommand}" Style="{StaticResource VirgilPrimaryButton}" MinWidth="100" Margin="0,0,8,0" />
                                         <Button Content="EXPORTER" Command="{Binding ExportCommand}" Style="{StaticResource VirgilSecondaryButton}" MinWidth="100" Margin="0,0,8,0" />
+                                        <Button Content="COMPARER" Command="{Binding CompareCommand}" Style="{StaticResource VirgilSecondaryButton}" MinWidth="100" Margin="0,0,8,0" />
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>

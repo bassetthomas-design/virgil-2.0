@@ -14,6 +14,7 @@ public partial class ReportsHistoryViewModel : ObservableObject
     private readonly IReportExportService _exportService;
     private readonly IFileSaveDialog _fileSaveDialog;
     private IReadOnlyList<ReportEntry> _reports = Array.Empty<ReportEntry>();
+    private ReportEntry? _comparisonReference;
     private ReportEntry? _selectedReport;
     private bool _selectedReportIsPersistent;
 
@@ -39,6 +40,10 @@ public partial class ReportsHistoryViewModel : ObservableObject
     [ObservableProperty] private string latestSummaryText = "Aucun rapport local disponible.";
 
     [ObservableProperty] private string historyNotice = "Aucun historique local. Les futurs rapports resteront uniquement sur cet appareil.";
+
+    [ObservableProperty] private string comparisonText = string.Empty;
+
+    [ObservableProperty] private bool isComparisonVisible;
 
     [ObservableProperty] private string detailsTitle = "RAPPORT";
 
@@ -129,6 +134,9 @@ public partial class ReportsHistoryViewModel : ObservableObject
 
     private void RenderHistory(ReportHistoryLoadResult result)
     {
+        _comparisonReference = null;
+        ComparisonText = string.Empty;
+        IsComparisonVisible = false;
         Items.Clear();
         HistoryCountText = $"{result.Index.TotalCount} rapport(s) local(aux), limite {result.Index.AppliedLimit}.";
         var latest = result.Index.Reports.FirstOrDefault();
@@ -141,12 +149,34 @@ public partial class ReportsHistoryViewModel : ObservableObject
         {
             Items.Add(new ReportHistoryItemViewModel(report,
                 $"{report.Date:yyyy-MM-dd HH:mm} - {KindLabel(report.Kind)} - {SeverityLabel(report.Severity)}",
-                () => OpenReport(report, isPersistent: true), () => ExportReportAsync(report)));
+                () => OpenReport(report, isPersistent: true), () => ExportReportAsync(report),
+                () => CompareReport(report)));
         }
 
         HistoryNotice = !HasReports
             ? "Aucun historique local. Les futurs rapports resteront uniquement sur cet appareil."
             : string.Join("\n", result.Errors.Take(4));
+    }
+
+    private void CompareReport(ReportEntry report)
+    {
+        if (_reports.Count < 2)
+        {
+            ComparisonText = HistoryReportComparer.Compare(null, report).SummaryText;
+        }
+        else if (_comparisonReference is null)
+        {
+            _comparisonReference = report;
+            ComparisonText = "Rapport de référence choisi. Cliquez sur COMPARER sur un second rapport.";
+        }
+        else
+        {
+            var comparison = HistoryReportComparer.Compare(_comparisonReference, report);
+            _comparisonReference = null;
+            ComparisonText = comparison.SummaryText;
+        }
+
+        IsComparisonVisible = true;
     }
 
     [RelayCommand]
