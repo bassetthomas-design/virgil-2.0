@@ -15,15 +15,18 @@ public sealed partial class DiagnosticViewModel : ObservableObject
     private readonly DiagnosticModule _module;
     private readonly TimeProvider _clock;
     private readonly ISystemStatusStore? _statusStore;
+    private readonly IHardwareSensorProbe? _sensors;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private CancellationTokenSource? _presentation;
     private bool _visible, _minimized;
     private DiagnosticSnapshot? _snapshot;
+    private IReadOnlyList<string> _sensorLines = Array.Empty<string>();
     private string _status = "Prêt à observer.";
     private DiagnosticProcessSort _sort = DiagnosticProcessSort.Cpu;
     private bool _descending = true;
     private IReadOnlyList<DiagnosticProcessRow> _processes = Array.Empty<DiagnosticProcessRow>();
-    public DiagnosticViewModel(DiagnosticModule module, TimeProvider clock, IConfirmationService? confirmation = null, ISystemStatusStore? statusStore = null)
+    public DiagnosticViewModel(DiagnosticModule module, TimeProvider clock, IConfirmationService? confirmation = null,
+        ISystemStatusStore? statusStore = null, IHardwareSensorProbe? sensors = null)
     {
         Operation = new LongOperationViewModel(() => _refreshCancellation?.Cancel(), clock);
         _module = module;
@@ -31,6 +34,7 @@ public sealed partial class DiagnosticViewModel : ObservableObject
         _clock = clock;
         _confirmation = confirmation;
         _statusStore = statusStore;
+        _sensors = sensors;
         RefreshCommand = new AsyncRelayCommand(() => { _module.InvalidateSignals(); return RefreshAsync(); });
     }
     private CancellationTokenSource? _refreshCancellation;
@@ -49,7 +53,7 @@ public sealed partial class DiagnosticViewModel : ObservableObject
         "Température : " + DiagnosticDisplay.Number(_snapshot.Cpu.TemperatureCelsius, "°C")
     }.Concat(_snapshot.Cpu.CorePercent.Select((v, i) => v.IsAvailable
         ? $"Cœur logique {i + 1} : {DiagnosticDisplay.Percent(v)}"
-        : "Charge par cœur : " + v.Reason).Distinct()).ToArray();
+        : "Charge par cœur : " + v.Reason).Distinct()).Concat(_sensorLines).ToArray();
     public IReadOnlyList<string> MemoryDetails => _snapshot is null ? Array.Empty<string>() : new[]
     {
         "Totale : " + DiagnosticDisplay.Bytes(_snapshot.Memory.TotalBytes),
@@ -120,6 +124,10 @@ public sealed partial class DiagnosticViewModel : ObservableObject
             var findings = (DiagnosticFindings)await _module.ScanAsync(token);
             token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(session, _presentation)) return;
+            var sensors = await ReadSensorsAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(session, _presentation)) return;
+            _sensorLines = HardwareSensorEvaluator.Describe(sensors);
             _snapshot = findings.Snapshot;
             ApplyFindings(findings);
             _statusStore?.PublishDiagnostic(findings);
@@ -138,6 +146,16 @@ public sealed partial class DiagnosticViewModel : ObservableObject
             IsRefreshing = false;
             OnPropertyChanged(nameof(IsRefreshing));
             _refreshGate.Release();
+        }
+    }
+    private async Task<HardwareSensorRaw?> ReadSensorsAsync(CancellationToken token)
+    {
+        if (_sensors is null) return null;
+        try { return await _sensors.ReadAsync(token).WaitAsync(token); }
+        catch (Exception)
+        {
+            token.ThrowIfCancellationRequested();
+            return null;
         }
     }
     private readonly IConfirmationService? _confirmation;

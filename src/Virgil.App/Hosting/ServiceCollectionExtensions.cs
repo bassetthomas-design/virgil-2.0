@@ -246,7 +246,9 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<ApplicationVersionService>(), sp.GetRequiredService<Virgil.Core.Settings.ISettingsService>(), sp.GetRequiredService<IProcessRunner>(),
             sp.GetRequiredService<IVirgilInstallerDownloader>(), sp.GetRequiredService<IVirgilUpdateDialog>()));
         services.AddSingleton<VirgilReleaseView>(sp => new VirgilReleaseView(sp.GetRequiredService<VirgilReleaseViewModel>()));
-        services.AddSingleton<DiagnosticViewModel>(sp => new DiagnosticViewModel(sp.GetRequiredService<DiagnosticModule>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IConfirmationService>(), sp.GetRequiredService<ISystemStatusStore>()));
+        services.AddSingleton<IHardwareSensorProbe>(_ => new WindowsHardwareSensorProbe());
+        services.AddSingleton<DiagnosticViewModel>(sp => new DiagnosticViewModel(sp.GetRequiredService<DiagnosticModule>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IConfirmationService>(), sp.GetRequiredService<ISystemStatusStore>(), sp.GetRequiredService<IHardwareSensorProbe>()));
         services.AddSingleton<DiagnosticView>(sp => new DiagnosticView(sp.GetRequiredService<DiagnosticViewModel>()));
         services.AddSingleton<CleanupViewModel>(sp => new CleanupViewModel(
             sp.GetRequiredService<CleanupMaintenanceModule>(),
