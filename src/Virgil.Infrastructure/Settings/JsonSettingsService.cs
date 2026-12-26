@@ -57,6 +57,10 @@ public sealed class JsonSettingsService : ISettingsService
     {
         string[] levels = ["Verbose", "Debug", "Information", "Warning", "Error", "Fatal"];
         var level = levels.FirstOrDefault(value => string.Equals(value, settings.MinimumLogLevel, StringComparison.OrdinalIgnoreCase));
-        return settings with { MinimumLogLevel = level ?? "Information" };
+        return settings with
+        {
+            MinimumLogLevel = level ?? "Information",
+            VirgilTone = VirgilTone.Normalize(settings.VirgilTone)
+        };
     }
 }
