@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http;
 using Virgil.Core.LocalAi;
 using Virgil.Core.Reports;
@@ -144,6 +145,129 @@ public sealed class LocalAiCoordinator(
             return new(LocalAiDownloadFailure.Cancelled, false, null, DownloadCancelled);
         }
     }
+
+    public async Task<LocalAiUninstallResult> UninstallAsync(CancellationToken ct)
+    {
+        try { await EnterForStopAsync(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await EnterForStopAsync(default).ConfigureAwait(false);
+        }
+
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            // Cancellation can prevent deletion, but stopping and disabling must finish.
+            await StopSessionAsync(default).ConfigureAwait(false);
+            var saved = true;
+            try
+            {
+                if (settings.Current.Enabled)
+                    await settings.SaveAsync(settings.Current with { Enabled = false }, default).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                saved = false;
+            }
+            ClearConversation();
+
+            var folder = settings.EffectiveModelFolder;
+            var (files, bytes, error) = await Task.Run(() => DeleteUninstallArtifacts(folder, ct), ct).ConfigureAwait(false);
+            var french = CultureInfo.GetCultureInfo("fr-FR");
+            var space = bytes >= 1_000_000_000 ? string.Create(french, $"{bytes / 1_000_000_000d:0.0} Go")
+                : string.Create(french, $"{bytes / 1_000_000d:0.0} Mo");
+            var message = error ?? (!saved ? UninstallFailed : bytes == 0 ? UninstallComplete
+                : string.Format(french, UninstallFreedSpace, space));
+            return new(saved && error is null, files, bytes, message, GetSnapshot());
+        }
+        finally { ReleaseAndPublishServerState(); }
+    }
+
+    private static (int Files, long Bytes, string? Error) DeleteUninstallArtifacts(string folder, CancellationToken ct)
+    {
+        var files = 0;
+        var bytes = 0L;
+        var failed = false;
+        try
+        {
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+            // Do not traverse a redirected model folder, including a link in its parent path.
+            for (DirectoryInfo? directory = new(root); directory is not null; directory = directory.Parent)
+            {
+                if (File.GetAttributes(directory.FullName).HasFlag(FileAttributes.ReparsePoint))
+                    return (0, 0, UninstallFailed);
+            }
+
+            // Enumerating actual names also enforces exact case on Windows filesystems.
+            var entries = Directory.GetFileSystemEntries(root);
+            ct.ThrowIfCancellationRequested();
+            foreach (var entry in entries)
+            {
+                var name = Path.GetFileName(entry);
+                if (name == LocalAiPins.ModelFileName || name == LocalAiPins.ModelFileName + ".part"
+                    || name == LocalAiPins.LlamaArchiveName || name == LocalAiPins.LlamaArchiveName + ".part")
+                    DeleteEntry(entry, prefix, expectDirectory: false);
+                else if (name == "runtime" || IsTemporaryRuntime(name))
+                    DeleteEntry(entry, prefix, expectDirectory: true);
+            }
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return (0, 0, UninstallFolderMissing);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            failed = true;
+        }
+        return (files, bytes, failed ? UninstallFailed : null);
+
+        void DeleteEntry(string path, string prefix, bool? expectDirectory = null)
+        {
+            try
+            {
+                path = Path.GetFullPath(path);
+                if (!path.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    failed = true;
+                    return;
+                }
+
+                var attributes = File.GetAttributes(path);
+                var isDirectory = attributes.HasFlag(FileAttributes.Directory);
+                var isLink = attributes.HasFlag(FileAttributes.ReparsePoint);
+                if (expectDirectory.HasValue && expectDirectory.Value != isDirectory)
+                {
+                    failed |= !expectDirectory.Value;
+                    return;
+                }
+                if (isDirectory)
+                {
+                    if (!isLink)
+                    {
+                        foreach (var child in Directory.GetFileSystemEntries(path))
+                            DeleteEntry(child, prefix);
+                    }
+                    Directory.Delete(path, recursive: false);
+                }
+                else
+                {
+                    var length = isLink ? 0 : new FileInfo(path).Length;
+                    File.Delete(path);
+                    files++;
+                    bytes += length;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed = true;
+            }
+        }
+    }
+
+    private static bool IsTemporaryRuntime(string name) => name.Length == "runtime.tmp-".Length + 32
+        && name.StartsWith("runtime.tmp-", StringComparison.Ordinal)
+        && name.AsSpan("runtime.tmp-".Length).IndexOfAnyExcept("0123456789abcdef") < 0;
 
     public async Task<LocalAiAssistantReply> AskAsync(string question, CancellationToken ct)
     {

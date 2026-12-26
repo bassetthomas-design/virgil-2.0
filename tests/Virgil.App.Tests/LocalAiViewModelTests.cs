@@ -369,6 +369,83 @@ public sealed class LocalAiViewModelTests
         await vm.InstallCommand.ExecuteAsync(null);
     }
 
+    [Fact]
+    public void RequestAndCancelUninstallNeverCallTheCoordinator()
+    {
+        var coordinator = new StubCoordinator { Installed = true };
+        var vm = new LocalAiViewModel(coordinator);
+        Assert.False(vm.ConfirmUninstallCommand.CanExecute(null));
+        Assert.True(vm.RequestUninstallCommand.CanExecute(null));
+        vm.RequestUninstallCommand.Execute(null);
+        Assert.True(vm.IsUninstallConfirmationVisible);
+        Assert.False(vm.RequestUninstallCommand.CanExecute(null));
+        Assert.True(vm.ConfirmUninstallCommand.CanExecute(null));
+        Assert.Equal(0, coordinator.UninstallCalls);
+
+        Assert.True(vm.CancelUninstallCommand.CanExecute(null));
+        vm.CancelUninstallCommand.Execute(null);
+        Assert.False(vm.IsUninstallConfirmationVisible);
+        Assert.Equal(0, coordinator.UninstallCalls);
+        Assert.Equal("Suppression annulée. Rien n’a été supprimé.", vm.DownloadStatus);
+    }
+
+    [Fact]
+    public async Task ConfirmUninstallBlocksOperationsAndAppliesTheReturnedSnapshot()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new StubCoordinator { Installed = true, Enabled = true, Uninstall = () => release.Task.WaitAsync(TestTimeout) };
+        var vm = new LocalAiViewModel(coordinator) { QuestionText = "Quel est le bilan ?", HasDownloadConsent = true };
+        await vm.SendQuestionCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.Messages);
+        vm.RequestUninstallCommand.Execute(null);
+        var uninstall = vm.ConfirmUninstallCommand.ExecuteAsync(null);
+
+        Assert.False(vm.IsUninstallConfirmationVisible);
+        Assert.False(vm.InstallCommand.CanExecute(null));
+        Assert.False(vm.SendQuestionCommand.CanExecute(null));
+        Assert.False(vm.StopEngineCommand.CanExecute(null));
+        Assert.False(vm.UpdateModelFolderCommand.CanExecute("models"));
+        Assert.False(vm.RequestUninstallCommand.CanExecute(null));
+        release.SetResult();
+        await uninstall.WaitAsync(TestTimeout);
+
+        Assert.Equal(1, coordinator.UninstallCalls);
+        Assert.False(vm.IsEnabled);
+        Assert.False(vm.IsModelInstalled);
+        Assert.False(vm.IsRuntimeInstalled);
+        Assert.False(vm.CanTalkToVirgil);
+        Assert.Empty(vm.Messages);
+        Assert.True(vm.HasDownloadConsent);
+        Assert.Equal(LocalAiCoordinatorMessages.UninstallComplete, vm.DownloadStatus);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartingAnInstallOrQuestionClosesAndDisablesUninstallConfirmation(bool install)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new StubCoordinator { Installed = true, Enabled = true };
+        coordinator.Download = async (_, _) => { await release.Task.WaitAsync(TestTimeout); return new(LocalAiDownloadFailure.None, false, null, "ready"); };
+        coordinator.Ask = async () => { await release.Task.WaitAsync(TestTimeout); return new(true, StubCoordinator.Reply, LocalAiServerFailure.None, LocalAiFilterReason.None); };
+        var vm = new LocalAiViewModel(coordinator) { QuestionText = "Quel est le bilan ?", HasDownloadConsent = true };
+        vm.RequestUninstallCommand.Execute(null);
+        var operation = install ? vm.InstallCommand.ExecuteAsync(null) : vm.SendQuestionCommand.ExecuteAsync(null);
+        Assert.False(vm.IsUninstallConfirmationVisible);
+        Assert.False(vm.RequestUninstallCommand.CanExecute(null));
+        Assert.False(vm.CancelUninstallCommand.CanExecute(null));
+        release.SetResult();
+        await operation.WaitAsync(TestTimeout);
+        Assert.Equal(0, coordinator.UninstallCalls);
+    }
+
+    [Fact]
+    public void UninstallIsDisabledWhenTheFolderAndArtifactsAreMissing()
+    {
+        var vm = new LocalAiViewModel(new StubCoordinator { Folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")) });
+        Assert.False(vm.RequestUninstallCommand.CanExecute(null));
+    }
+
     private sealed class StubCoordinator : ILocalAiCoordinator
     {
         public const string Reply = "Le rapport est disponible.";
@@ -388,6 +465,8 @@ public sealed class LocalAiViewModelTests
             ServerStateChanged?.Invoke(this, EventArgs.Empty);
         }
         public int InstallCalls { get; private set; }
+        public int UninstallCalls { get; private set; }
+        public Func<Task>? Uninstall { get; set; }
         public int StopCalls { get; private set; }
         public int ClearCalls { get; private set; }
         public LocalAiReportAvailability? Availability { get; set; } = new(0, false);
@@ -424,6 +503,15 @@ public sealed class LocalAiViewModelTests
             SetRunning(true);
             return Ask?.Invoke() ?? Task.FromResult(
                 new LocalAiAssistantReply(true, Reply, LocalAiServerFailure.None, LocalAiFilterReason.None));
+        }
+
+        public async Task<LocalAiUninstallResult> UninstallAsync(CancellationToken ct)
+        {
+            UninstallCalls++;
+            await (Uninstall?.Invoke() ?? Task.CompletedTask);
+            Enabled = Installed = false;
+            SetRunning(false);
+            return new(true, 2, 0, LocalAiCoordinatorMessages.UninstallComplete, GetSnapshot());
         }
 
         public void ClearConversation() => ClearCalls++;

@@ -74,30 +74,31 @@ begin
   Result := True;
   DeleteUserData := False;
   if UninstallSilent then exit;
-  Form := CreateCustomForm(540, 220, False, True);
+  Form := CreateCustomForm(660, 255, False, True);
   try
     Form.Caption := 'Désinstallation de Virgil';
     Info := TNewStaticText.Create(Form);
     Info.Parent := Form;
-    Info.SetBounds(ScaleX(16), ScaleY(16), ScaleX(508), ScaleY(100));
+    Info.SetBounds(ScaleX(16), ScaleY(16), ScaleX(628), ScaleY(130));
     Info.AutoSize := False;
     Info.WordWrap := True;
     Info.Caption := 'Les paramètres, rapports et logs sont conservés par défaut.' + #13#10 +
       'La quarantaine contient vos fichiers et ne sera JAMAIS supprimée. Emplacement pour chaque compte : %LOCALAPPDATA%\Virgil\Quarantine.' + #13#10 +
-      'La suppression optionnelle concerne uniquement le compte exécutant ce désinstalleur, pas les autres utilisateurs.';
+      'La suppression optionnelle concerne uniquement le compte exécutant ce désinstalleur, pas les autres utilisateurs.' + #13#10 +
+      'Le module IA du dossier par défaut (%LOCALAPPDATA%\Virgil\ia) est aussi supprimé si cette case est cochée. Un dossier personnalisé ou une clé USB n’est jamais supprimé.';
     Choice := TNewCheckBox.Create(Form);
     Choice.Parent := Form;
-    Choice.SetBounds(ScaleX(16), ScaleY(122), ScaleX(508), ScaleY(36));
-    Choice.Caption := 'Supprimer explicitement mes paramètres, rapports et logs';
+    Choice.SetBounds(ScaleX(16), ScaleY(150), ScaleX(628), ScaleY(36));
+    Choice.Caption := 'Supprimer explicitement mes paramètres, rapports, logs et le module IA du dossier par défaut';
     Choice.Checked := False;
     ContinueButton := TNewButton.Create(Form);
     ContinueButton.Parent := Form;
-    ContinueButton.SetBounds(ScaleX(310), ScaleY(178), ScaleX(105), ScaleY(28));
+    ContinueButton.SetBounds(ScaleX(430), ScaleY(213), ScaleX(105), ScaleY(28));
     ContinueButton.Caption := 'Continuer';
     ContinueButton.ModalResult := mrOk;
     CancelButton := TNewButton.Create(Form);
     CancelButton.Parent := Form;
-    CancelButton.SetBounds(ScaleX(425), ScaleY(178), ScaleX(100), ScaleY(28));
+    CancelButton.SetBounds(ScaleX(545), ScaleY(213), ScaleX(100), ScaleY(28));
     CancelButton.Caption := 'Annuler';
     CancelButton.ModalResult := mrCancel;
     Result := Form.ShowModal = mrOk;
@@ -115,5 +116,6 @@ begin
     DeleteFile(ExpandConstant('{userappdata}\Virgil\settings.json'));
     DelTree(ExpandConstant('{userappdata}\Virgil\reports'), True, True, True);
     DelTree(ExpandConstant('{localappdata}\Virgil\logs'), True, True, True);
+    DelTree(ExpandConstant('{localappdata}\Virgil\ia'), True, True, True);
   end;
 end;

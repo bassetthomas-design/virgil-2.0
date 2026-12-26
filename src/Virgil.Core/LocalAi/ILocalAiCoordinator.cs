@@ -20,6 +20,13 @@ public static class LocalAiCoordinatorMessages
     public const string DownloadCancelled =
         LocalAiDownloadMessages.Cancelled;
 
+    public const string UninstallFreedSpace = "Module IA supprimé. Place libérée : {0}";
+    public const string UninstallComplete = "Module IA supprimé.";
+    public const string UninstallFolderMissing =
+        "Le dossier du module IA est introuvable. Le module est désactivé, mais les fichiers n’ont pas pu être supprimés. Vérifiez que la clé USB ou le disque est bien branché.";
+    public const string UninstallFailed =
+        "Certains fichiers du module IA n’ont pas pu être supprimés. Le module est désactivé.";
+
     public const string VerifyingArtifact = "Vérification de l’empreinte SHA-256 en cours…";
     public const string InstallRequiredBeforeEnable =
         "Téléchargez d’abord le moteur et le modèle (étape 3) avant d’activer le module IA local.";
@@ -70,6 +77,9 @@ public sealed record LocalAiStateSnapshot(
     long? FreeBytes = null,
     bool IsDefaultFolder = false);
 
+public sealed record LocalAiUninstallResult(
+    bool Succeeded, int DeletedFiles, long FreedBytes, string Message, LocalAiStateSnapshot Snapshot);
+
 /// <summary>Reads the storage and memory facts used by the local AI precheck.</summary>
 public interface ILocalAiStorageProbe
 {
@@ -103,6 +113,8 @@ public interface ILocalAiCoordinator : IAsyncDisposable
     /// <summary>Installs the runtime and model after explicit consent for this request.</summary>
     Task<LocalAiDownloadResult> InstallAsync(bool explicitDownloadConsent,
         IProgress<LocalAiDownloadProgress>? progress, CancellationToken ct);
+
+    Task<LocalAiUninstallResult> UninstallAsync(CancellationToken ct);
 
     Task<LocalAiAssistantReply> AskAsync(string question, CancellationToken ct);
 

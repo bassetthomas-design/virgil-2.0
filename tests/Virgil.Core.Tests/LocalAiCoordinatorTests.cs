@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Virgil.Contracts;
 using Virgil.Core.LocalAi;
 using Virgil.Core.Reports;
@@ -478,6 +479,176 @@ public sealed class LocalAiCoordinatorTests : IDisposable
         Assert.False(coordinator.IsServerRunning);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => coordinator.AskAsync("Et ensuite ?", default));
         Assert.Equal(["Stop", "Dispose"], _calls);
+    }
+
+    [Fact]
+    public async Task UninstallDeletesOnlyAllowlistedArtifactsAndPublishesAfterReleasingTheGate()
+    {
+        var folder = Path.Combine(_root, "custom");
+        await _settings.SaveAsync(_settings.Current with { ModelFolder = folder, AllowNetwork = true }, default);
+        await using var coordinator = await CreateRunningCoordinatorAsync();
+        var known = new[] { LocalAiPins.ModelFileName, LocalAiPins.ModelFileName + ".part", LocalAiPins.LlamaArchiveName,
+            LocalAiPins.LlamaArchiveName + ".part", "runtime/llama-server.exe", "runtime/.virgil-runtime.sha256",
+            "runtime/sub/library.dll", $"runtime.tmp-{new string('a', 32)}/extracting" };
+        var foreign = new[] { "notes.txt", "MesPhotos/photo.jpg", "autre.gguf", "autre.part", "runtime.tmp-xyz/peer",
+            $"runtime.tmp-{new string('C', 32)}/peer", $"Runtime.tmp-{new string('b', 32)}/peer", $"runtime.tmp-{new string('d', 32)}" };
+        foreach (var name in known.Concat(foreign))
+        {
+            var path = Path.Combine(folder, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, name);
+        }
+        File.WriteAllBytes(Path.Combine(folder, LocalAiPins.ModelFileName), new byte[1_200_000]);
+        var expectedBytes = known.Sum(name => new FileInfo(Path.Combine(folder, name)).Length);
+        var observed = new List<(bool Running, bool Enabled, bool GateAvailable)>();
+        coordinator.ServerStateChanged += (_, _) => observed.Add((coordinator.IsServerRunning,
+            coordinator.GetSnapshot().Enabled, coordinator.SetEnabledAsync(false, default).IsCompletedSuccessfully));
+
+        var result = await coordinator.UninstallAsync(default).WaitAsync(TestTimeout);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(known.Length, result.DeletedFiles);
+        Assert.Equal(expectedBytes, result.FreedBytes);
+        Assert.Equal("Module IA supprimé. Place libérée : 1,2 Mo", result.Message);
+        Assert.Equal(["Stop", "Dispose"], _calls);
+        Assert.Equal((false, false, true), Assert.Single(observed));
+        Assert.False(result.Snapshot.Enabled);
+        Assert.False(result.Snapshot.IsServerRunning);
+        Assert.False(result.Snapshot.IsModelInstalled);
+        Assert.False(result.Snapshot.IsRuntimeInstalled);
+        var saved = new JsonLocalAiSettingsStore(new VirgilPaths(_root, _root)).Current;
+        Assert.False(saved.Enabled);
+        Assert.True(saved.AllowNetwork);
+        Assert.Equal(folder, saved.ModelFolder);
+        Assert.True(Directory.Exists(folder));
+        Assert.All(known, name => Assert.False(File.Exists(Path.Combine(folder, name))));
+        Assert.False(Directory.Exists(Path.Combine(folder, "runtime")));
+        Assert.False(Directory.Exists(Path.Combine(folder, $"runtime.tmp-{new string('a', 32)}")));
+        Assert.All(foreign, name => Assert.Equal(name, File.ReadAllText(Path.Combine(folder, name))));
+    }
+
+    [Fact]
+    public async Task UninstallForgetsTheConversationAcrossReinstallation()
+    {
+        await using var coordinator = await CreateRunningCoordinatorAsync();
+        Assert.True((await coordinator.UninstallAsync(default)).Succeeded);
+        Assert.True((await coordinator.InstallAsync(true, null, default)).Succeeded);
+        await EnableWithArtifactsAsync(coordinator);
+
+        Assert.True((await coordinator.AskAsync("Et ensuite ?", default)).Succeeded);
+        Assert.DoesNotContain(_session.Messages, message => message.Content == "Quel est le bilan ?");
+    }
+
+    [Fact]
+    public async Task UninstallCancelsTheCurrentQuestionBeforeRemovingTheArtifacts()
+    {
+        await using var coordinator = CreateCoordinator();
+        await EnableWithArtifactsAsync(coordinator);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _session.OnAsk = async token =>
+        {
+            entered.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token).WaitAsync(TestTimeout);
+            throw new InvalidOperationException("The question should have been cancelled.");
+        };
+
+        var question = coordinator.AskAsync("Quel est le bilan ?", default);
+        await entered.Task.WaitAsync(TestTimeout);
+        var result = await coordinator.UninstallAsync(default).WaitAsync(TestTimeout);
+
+        Assert.Equal(LocalAiServerFailure.Cancelled, (await question.WaitAsync(TestTimeout)).ServerFailure);
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, result.DeletedFiles);
+        Assert.Equal(["Create", "Start", "Ask", "Stop", "Dispose"], _calls);
+    }
+
+    [Theory]
+    [InlineData("runtime")]
+    [InlineData("runtime/sub")]
+    public async Task UninstallRemovesDirectoryLinksWithoutTraversingThem(string relativeLink)
+    {
+        var target = Directory.CreateDirectory(Path.Combine(_root, "outside-model")).FullName;
+        var witness = Path.Combine(target, "witness.txt");
+        File.WriteAllText(witness, "outside");
+        var link = Path.Combine(_settings.EffectiveModelFolder, relativeLink);
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        if (OperatingSystem.IsWindows())
+        {
+            using var command = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{link}\" \"{target}\"")
+                { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true })!;
+            var errors = command.StandardError.ReadToEndAsync();
+            await command.WaitForExitAsync().WaitAsync(TestTimeout);
+            Assert.True(command.ExitCode == 0, await errors);
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(link, target);
+        }
+
+        await using var coordinator = CreateCoordinator();
+        var result = await coordinator.UninstallAsync(default);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(0, result.DeletedFiles);
+        Assert.Equal(0L, result.FreedBytes);
+        Assert.False(Directory.Exists(link));
+        Assert.Equal("outside", File.ReadAllText(witness));
+    }
+
+    [Fact]
+    public async Task UninstallDisablesTheModuleWhenTheModelDirectoryIsMissing()
+    {
+        await using var coordinator = CreateCoordinator();
+        await _settings.SaveAsync(_settings.Current with { Enabled = true }, default);
+        var result = await coordinator.UninstallAsync(default);
+
+        Assert.False(result.Succeeded);
+        Assert.False(result.Snapshot.Enabled);
+        Assert.Equal(0, result.DeletedFiles);
+        Assert.Equal(0L, result.FreedBytes);
+        Assert.Equal(LocalAiCoordinatorMessages.UninstallFolderMissing, result.Message);
+    }
+
+    [Fact]
+    public async Task UninstallIsIdempotentWhenTheFolderRemainsPresent()
+    {
+        await using var coordinator = CreateCoordinator();
+        Directory.CreateDirectory(_settings.EffectiveModelFolder);
+        var empty = await coordinator.UninstallAsync(default);
+        Assert.True(empty.Succeeded);
+        Assert.Equal(LocalAiCoordinatorMessages.UninstallComplete, empty.Message);
+        await EnableWithArtifactsAsync(coordinator);
+        Assert.Equal(2, (await coordinator.UninstallAsync(default)).DeletedFiles);
+        Assert.Equal(empty, await coordinator.UninstallAsync(default));
+    }
+
+    [Fact]
+    public async Task UninstallPreservesADirectoryNamedLikeAnArtifactAndContinues()
+    {
+        await using var coordinator = CreateCoordinator();
+        var collision = Directory.CreateDirectory(Path.Combine(_settings.EffectiveModelFolder, LocalAiPins.ModelFileName));
+        var partial = collision.FullName + ".part";
+        File.WriteAllText(partial, "part");
+        var result = await coordinator.UninstallAsync(default);
+        Assert.False(result.Succeeded);
+        Assert.Equal(LocalAiCoordinatorMessages.UninstallFailed, result.Message);
+        Assert.Equal((1, 4L), (result.DeletedFiles, result.FreedBytes));
+        Assert.True(collision.Exists);
+        Assert.False(File.Exists(partial));
+    }
+
+    [Fact]
+    public async Task CancelledUninstallDisablesTheModuleButKeepsItsFiles()
+    {
+        await using var coordinator = await CreateRunningCoordinatorAsync();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => coordinator.UninstallAsync(cancellation.Token));
+        var snapshot = coordinator.GetSnapshot();
+        Assert.False(snapshot.Enabled);
+        Assert.False(snapshot.IsServerRunning);
+        Assert.True(snapshot.IsModelInstalled);
+        Assert.True(snapshot.IsRuntimeInstalled);
     }
 
     private LocalAiCoordinator CreateCoordinator(TestClock? clock = null, Action? onProbe = null) => new(_settings, _history,
