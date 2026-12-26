@@ -9,10 +9,15 @@ public partial class LocalAiSettingsPanel : UserControl
 {
     private readonly LocalAiViewModel _viewModel;
 
-    public LocalAiSettingsPanel(LocalAiViewModel viewModel)
+    public LocalAiSettingsPanel(LocalAiViewModel viewModel, ToneSettingsPanel tonePanel)
     {
         _viewModel = viewModel;
         InitializeComponent();
+        if (Content is Border { Child: ScrollViewer { Content: StackPanel content } })
+        {
+            content.Children.Insert(0, tonePanel);
+        }
+
         DataContext = viewModel;
         viewModel.SetEnabledCommand.CanExecuteChanged += SettingsCommands_CanExecuteChanged;
         viewModel.UpdateModelFolderCommand.CanExecuteChanged += SettingsCommands_CanExecuteChanged;

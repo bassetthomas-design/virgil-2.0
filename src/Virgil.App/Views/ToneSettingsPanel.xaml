@@ -1,0 +1,29 @@
+<UserControl x:Class="Virgil.App.Views.ToneSettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:contracts="clr-namespace:Virgil.Contracts;assembly=Virgil.Contracts"
+             AutomationProperties.Name="Ton de Virgil">
+    <Border Style="{StaticResource VirgilHudCard}">
+        <StackPanel>
+            <TextBlock Text="Ton de Virgil" Style="{StaticResource VirgilHudSectionTitle}" />
+            <TextBlock Text="Choisissez la façon dont Virgil vous parle. Ce choix est enregistré sur ce PC."
+                       Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap" />
+            <StackPanel IsEnabled="{Binding CanSelectTone}">
+                <RadioButton Content="Sobre" GroupName="VirgilTone" Tag="{x:Static contracts:VirgilTone.Sobre}"
+                             IsChecked="{Binding IsSobre, Mode=OneWay}" Click="Tone_Click" />
+                <TextBlock Text="Sobre : phrases neutres, sans humour."
+                           Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap" />
+                <RadioButton Content="Taquin" GroupName="VirgilTone" Tag="{x:Static contracts:VirgilTone.Taquin}"
+                             IsChecked="{Binding IsTaquin, Mode=OneWay}" Click="Tone_Click" />
+                <TextBlock Text="Taquin : humour léger et poli."
+                           Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap" />
+                <RadioButton Content="Cynique" GroupName="VirgilTone" Tag="{x:Static contracts:VirgilTone.Cynique}"
+                             IsChecked="{Binding IsCynique, Mode=OneWay}" Click="Tone_Click" />
+                <TextBlock Text="Cynique : ton actuel, pince-sans-rire."
+                           Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBlock Text="{Binding Status}" Style="{StaticResource VirgilHudSecondaryText}"
+                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+        </StackPanel>
+    </Border>
+</UserControl>

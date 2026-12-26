@@ -211,18 +211,23 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddVirgilViews(this IServiceCollection services)
     {
         services.TryAddSingleton<VirgilPaths>();
+        services.TryAddSingleton<Virgil.Core.Settings.ISettingsService>(sp =>
+            new Virgil.Infrastructure.Settings.JsonSettingsService(sp.GetRequiredService<VirgilPaths>()));
         services.AddSingleton<JsonLocalAiSettingsStore>();
         services.AddSingleton<ILocalAiCoordinator>(sp =>
         {
             var coordinator = new LocalAiCoordinator(
                 sp.GetRequiredService<JsonLocalAiSettingsStore>(),
-                sp.GetRequiredService<IReportHistoryService>());
+                sp.GetRequiredService<IReportHistoryService>(),
+                () => sp.GetRequiredService<Virgil.Core.Settings.ISettingsService>().Current.VirgilTone);
             // Hosted shutdown takes ownership of disposal so Host.Dispose() cannot wait a second time.
             return new HostedLocalAiCoordinator(coordinator);
         });
         services.AddHostedService<LocalAiHostedShutdownService>();
         services.AddSingleton<LocalAiViewModel>();
         services.AddSingleton<LocalAiView>();
+        services.AddSingleton<ToneSettingsViewModel>();
+        services.AddSingleton<ToneSettingsPanel>();
         services.AddSingleton<LocalAiSettingsPanel>();
         services.AddSingleton<BugReportViewModel>(sp => new BugReportViewModel(sp.GetRequiredService<IProcessRunner>(),
             BugReportContext.From(sp.GetRequiredService<ApplicationVersionService>(), sp.GetRequiredService<IWindowsVersionSource>().Read())));

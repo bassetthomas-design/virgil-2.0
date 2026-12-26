@@ -30,9 +30,11 @@ public sealed record LocalAiAssistantReply(
 /// </summary>
 /// <param name="backend">The transport used to submit the prepared conversation.</param>
 /// <param name="sanitizer">The report sanitizer. The context builder supplies the default when omitted.</param>
+/// <param name="toneSource">Reads the current tone when a question is submitted.</param>
 public sealed class LocalAiAssistantService(
     ILocalAiChatBackend backend,
-    IReportSanitizer? sanitizer = null)
+    IReportSanitizer? sanitizer = null,
+    Func<string?>? toneSource = null)
 {
     /// <summary>The reply shown when the question contains only whitespace.</summary>
     public const string EmptyQuestionMessage = "Veuillez saisir une question avant d’interroger Virgil.";
@@ -72,7 +74,7 @@ public sealed class LocalAiAssistantService(
         }
 
         var context = LocalAiReportContextBuilder.Build(reports, _sanitizer);
-        var messages = LocalAiPrompt.BuildMessages(context, userQuestion, reports.Count == 0, previousTurns);
+        var messages = LocalAiPrompt.BuildMessages(context, userQuestion, reports.Count == 0, previousTurns, toneSource?.Invoke());
         var answer = await _backend.AskAsync(messages, ct).ConfigureAwait(false);
 
         if (!answer.Succeeded)

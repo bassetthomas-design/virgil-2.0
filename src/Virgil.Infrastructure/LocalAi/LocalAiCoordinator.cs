@@ -13,7 +13,8 @@ public sealed class LocalAiCoordinator(
     Func<string, LocalAiArtifact, IProgress<LocalAiDownloadProgress>?, CancellationToken, Task<LocalAiDownloadResult>> downloadArtifact,
     Func<string, string, ILocalAiRuntimeSession> createSession,
     IReportSanitizer? sanitizer = null,
-    TimeSpan? idleTimeout = null, TimeProvider? timeProvider = null) : ILocalAiCoordinator
+    TimeSpan? idleTimeout = null, TimeProvider? timeProvider = null,
+    Func<string?>? toneSource = null) : ILocalAiCoordinator
 {
     public static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromMinutes(10);
     private const int MaxConversationExchanges = 3;
@@ -24,6 +25,7 @@ public sealed class LocalAiCoordinator(
     private readonly List<LocalAiConversationExchange> _conversation = [];
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly TimeSpan _idleTimeout = idleTimeout ?? DefaultIdleTimeout;
+    private readonly Func<string?>? _toneSource = toneSource;
     private readonly CancellationTokenSource _idleShutdown = new();
     private ITimer? _idleTimer;
     private long? _idleArmedAt;
@@ -40,6 +42,12 @@ public sealed class LocalAiCoordinator(
         : this(settings, history, new WindowsLocalAiStorageProbe().Read, FetchArtifactAsync,
             (runtime, model) => new RuntimeSession(new LocalAiServerHost(runtime, model)))
     {
+    }
+
+    public LocalAiCoordinator(JsonLocalAiSettingsStore settings, IReportHistoryService history, Func<string?> toneSource)
+        : this(settings, history)
+    {
+        _toneSource = toneSource;
     }
 
     public bool IsServerRunning => _session?.IsRunning == true;
@@ -371,7 +379,7 @@ public sealed class LocalAiCoordinator(
             previousTurns = conversationVersion == _conversationVersion ? _conversation.ToArray() : [];
         }
 
-        var reply = await new LocalAiAssistantService(session, sanitizer).AskAsync(reports, question, ct, previousTurns)
+        var reply = await new LocalAiAssistantService(session, sanitizer, _toneSource).AskAsync(reports, question, ct, previousTurns)
             .ConfigureAwait(false);
         lock (_conversationLock)
         {
