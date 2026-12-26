@@ -2,7 +2,7 @@
 
 Ce fichier de notes sert à toutes les versions 2.0.0-beta.N.
 
-Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réussite des 33 tests de l’alpha.25 ; la bêta.2 détaille les conseils du scan et corrige l’avertissement de démarrage ; la bêta.3 ajoute un assistant IA local optionnel, coupé par défaut ; la bêta.4 reprend le téléchargement de l’IA après une coupure et rend les réglages IA et le choix de la clé USB plus clairs ; la bêta.5 permet à « Parler à Virgil » de répondre même lorsqu’aucun rapport n’est encore enregistré.
+Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réussite des 33 tests de l’alpha.25 ; la bêta.2 détaille les conseils du scan et corrige l’avertissement de démarrage ; la bêta.3 ajoute un assistant IA local optionnel, coupé par défaut ; la bêta.4 reprend le téléchargement de l’IA après une coupure et rend les réglages IA et le choix de la clé USB plus clairs ; la bêta.5 permet à « Parler à Virgil » de répondre même lorsqu’aucun rapport n’est encore enregistré ; la bêta.6 fait de « Parler à Virgil » une vraie conversation, met le moteur IA en veille après 10 minutes d’inactivité et permet de supprimer le module IA.
 
 ## Contenu
 
@@ -16,6 +16,9 @@ Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réuss
 - Bêta.4 : le téléchargement du module IA reprend automatiquement là où il s’était arrêté après une coupure ou une annulation. La limite globale de 2 heures disparaît au profit d’une détection d’inactivité de 60 secondes, l’empreinte SHA-256 est recalculée et la progression affiche les Mo reçus, le débit et le temps restant.
 - Bêta.4 : un accès direct « Réglages IA » apparaît dans la barre latérale ; l’entrée « Parler à Virgil » reste grisée tant que le module n’est pas installé et activé. Le panneau suit 4 étapes numérotées et affiche le lecteur (clé USB ou disque de l’ordinateur), son format, son espace libre et un bouton « Ouvrir le dossier ».
 - Bêta.5 : « Parler à Virgil » répond désormais même lorsqu’aucun rapport n’est encore enregistré dans l’historique, sans inventer de mesure, et invite à lancer un premier scan depuis l’accueil pour toute question sur l’état du PC.
+- Bêta.6 : « Parler à Virgil » devient une vraie conversation et se souvient des derniers échanges. Les boutons « Nouvelle conversation » et « Copier la réponse » apparaissent ; `Entrée` envoie la question et `Maj+Entrée` passe à la ligne. Si l’historique des rapports est illisible, un message dédié le signale.
+- Bêta.6 : l’état « Moteur IA en mémoire » ou « Moteur IA en veille » est affiché. « Arrêter le moteur IA » libère la mémoire sans désactiver le module ni effacer la conversation, et le moteur se met en veille tout seul après 10 minutes d’inactivité.
+- Bêta.6 : dans « Réglages IA », « Supprimer le module IA » demande une confirmation avant d’effacer le modèle, le moteur et les téléchargements partiels, sans toucher aux autres fichiers du dossier. À la désinstallation, le module IA du dossier par défaut n’est supprimé que si vous cochez la case de suppression des données ; un dossier personnalisé ou une clé USB n’est jamais supprimé.
 - Nettoyage : un dossier de plus de 500 fichiers est regroupé dans la revue, et la fenêtre de validation liste 20 cibles au plus.
 - Mise à jour de Virgil depuis l’application : « Mettre à jour » télécharge l’installateur et vérifie son empreinte SHA-256 avant de vous demander confirmation.
 
@@ -28,7 +31,7 @@ Cliquez sur **Vérifier les mises à jour de Virgil**, puis sur **Mettre à jour
 L’installateur officiel et son fichier `.sha256` sont joints à la même release GitHub de `bassetthomas-design/virgil-2.0`. L’installateur n’est pas signé ; Windows SmartScreen peut afficher « éditeur inconnu ». Vérifiez le fichier téléchargé avec PowerShell :
 
 ```powershell
-Get-FileHash .\Virgil-2.0.0-beta.5-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Virgil-2.0.0-beta.6-win-x64-setup.exe -Algorithm SHA256
 ```
 
 Comparez intégralement le résultat avec le fichier `.sha256`. En cas de différence, ne lancez pas le setup.
