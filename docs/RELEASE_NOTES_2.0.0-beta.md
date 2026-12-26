@@ -2,7 +2,7 @@
 
 Ce fichier de notes sert à toutes les versions 2.0.0-beta.N.
 
-Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réussite des 33 tests de l’alpha.25 ; la bêta.2 détaille les conseils du scan et corrige l’avertissement de démarrage ; la bêta.3 ajoute un assistant IA local optionnel, coupé par défaut ; la bêta.4 reprend le téléchargement de l’IA après une coupure et rend les réglages IA et le choix de la clé USB plus clairs ; la bêta.5 permet à « Parler à Virgil » de répondre même lorsqu’aucun rapport n’est encore enregistré ; la bêta.6 fait de « Parler à Virgil » une vraie conversation, met le moteur IA en veille après 10 minutes d’inactivité et permet de supprimer le module IA.
+Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réussite des 33 tests de l’alpha.25 ; la bêta.2 détaille les conseils du scan et corrige l’avertissement de démarrage ; la bêta.3 ajoute un assistant IA local optionnel, coupé par défaut ; la bêta.4 reprend le téléchargement de l’IA après une coupure et rend les réglages IA et le choix de la clé USB plus clairs ; la bêta.5 permet à « Parler à Virgil » de répondre même lorsqu’aucun rapport n’est encore enregistré ; la bêta.6 fait de « Parler à Virgil » une vraie conversation, met le moteur IA en veille après 10 minutes d’inactivité et permet de supprimer le module IA ; la bêta.7 ajoute des recommandations prudentes au Démarrage, la comparaison de deux rapports dans l’Historique, le choix du ton de Virgil et des capteurs matériels dans le Diagnostic.
 
 ## Contenu
 
@@ -19,6 +19,10 @@ Bêta de Virgil 2.0 pour Windows 10/11 x64. La première bêta a suivi la réuss
 - Bêta.6 : « Parler à Virgil » devient une vraie conversation et se souvient des derniers échanges. Les boutons « Nouvelle conversation » et « Copier la réponse » apparaissent ; `Entrée` envoie la question et `Maj+Entrée` passe à la ligne. Si l’historique des rapports est illisible, un message dédié le signale.
 - Bêta.6 : l’état « Moteur IA en mémoire » ou « Moteur IA en veille » est affiché. « Arrêter le moteur IA » libère la mémoire sans désactiver le module ni effacer la conversation, et le moteur se met en veille tout seul après 10 minutes d’inactivité.
 - Bêta.6 : dans « Réglages IA », « Supprimer le module IA » demande une confirmation avant d’effacer le modèle, le moteur et les téléchargements partiels, sans toucher aux autres fichiers du dossier. À la désinstallation, le module IA du dossier par défaut n’est supprimé que si vous cochez la case de suppression des données ; un dossier personnalisé ou une clé USB n’est jamais supprimé.
+- Bêta.7 : sur l’écran Démarrage, les colonnes « Recommandation » et « Impact estimé » indiquent, pour chaque entrée, « À conserver », « Sensible », « Désactivation possible » ou « À vérifier ». Rien n’est modifié automatiquement.
+- Bêta.7 : dans l’Historique, le bouton `COMPARER` compare deux rapports en deux clics : un premier clic choisit le rapport de référence, un second affiche la comparaison, en lecture seule.
+- Bêta.7 : dans « Réglages IA », « Ton de Virgil » permet de choisir Sobre, Taquin ou Cynique (Cynique par défaut). Ce choix s’applique aux répliques de Virgil et à l’assistant local, sans humour sur une confirmation ou un risque.
+- Bêta.7 : dans l’onglet Processeur du Diagnostic, le bloc « Capteurs matériels (lecture seule) » affiche la batterie, la santé SMART des disques et la température des zones thermiques. Quand la mesure ne s’applique pas ou n’est pas fournie, il affiche « Non applicable (poste fixe) » ou « Non disponible ».
 - Nettoyage : un dossier de plus de 500 fichiers est regroupé dans la revue, et la fenêtre de validation liste 20 cibles au plus.
 - Mise à jour de Virgil depuis l’application : « Mettre à jour » télécharge l’installateur et vérifie son empreinte SHA-256 avant de vous demander confirmation.
 
@@ -31,7 +35,7 @@ Cliquez sur **Vérifier les mises à jour de Virgil**, puis sur **Mettre à jour
 L’installateur officiel et son fichier `.sha256` sont joints à la même release GitHub de `bassetthomas-design/virgil-2.0`. L’installateur n’est pas signé ; Windows SmartScreen peut afficher « éditeur inconnu ». Vérifiez le fichier téléchargé avec PowerShell :
 
 ```powershell
-Get-FileHash .\Virgil-2.0.0-beta.6-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Virgil-2.0.0-beta.7-win-x64-setup.exe -Algorithm SHA256
 ```
 
 Comparez intégralement le résultat avec le fichier `.sha256`. En cas de différence, ne lancez pas le setup.
