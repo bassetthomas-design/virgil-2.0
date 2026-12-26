@@ -329,7 +329,7 @@ public sealed class ThemeR1Tests(ITestOutputHelper output)
             "Activer", "Actualiser", "Annuler",
             "Confirmer", "Confirmer la modification du démarrage",
             "Démarrage", "Désactiver",
-            "J’ai compris les effets et je confirme cette modification.", "Nom", "Restaurer la dernière modification",
+            "Impact estimé", "J’ai compris les effets et je confirme cette modification.", "Nom", "Recommandation", "Restaurer la dernière modification",
             "Sélectionnez une entrée pour modifier son autorisation. Les tâches planifiées restent en lecture seule. Toute modification nécessite votre confirmation, une sauvegarde vérifiée et un point de restauration.",
             "État",
         ]);

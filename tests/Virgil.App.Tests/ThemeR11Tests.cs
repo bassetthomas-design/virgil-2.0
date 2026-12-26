@@ -173,7 +173,8 @@ public sealed class ThemeR11Tests(ITestOutputHelper output)
             ]);
             var columns = Assert.Single(dataGrid.Elements(Wpf + "DataGrid.Columns")).Elements().ToArray();
             Assert.All(columns, column => Assert.Equal(Wpf + "DataGridTextColumn", column.Name));
-            Assert.Equal(new[] { "Nom|{Binding Name}|*", "État|{Binding StateText}|2*" },
+            Assert.Equal(new[] { "Nom|{Binding Name}|*", "État|{Binding StateText}|2*",
+                    "Recommandation|{Binding RecommendationText}|*", "Impact estimé|{Binding ImpactText}|*" },
                 columns.Select(c => string.Join("|", Value(c, "Header"), Value(c, "Binding"), Value(c, "Width"))));
         }
 
@@ -190,7 +191,7 @@ public sealed class ThemeR11Tests(ITestOutputHelper output)
 
         string[] labels = [
             "Activer", "Actualiser", "Annuler", "Confirmer", "Confirmer la modification du démarrage",
-            "Démarrage", "Désactiver", Acceptance, "Nom", "Restaurer la dernière modification",
+            "Démarrage", "Désactiver", "Impact estimé", Acceptance, "Nom", "Recommandation", "Restaurer la dernière modification",
             Help, "État"
         ];
         Assert.Equal(labels.OrderBy(s => s, StringComparer.Ordinal), attributes
