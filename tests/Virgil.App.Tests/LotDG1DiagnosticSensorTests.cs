@@ -1,8 +1,11 @@
 using System.IO;
 using System.Xml.Linq;
+using Microsoft.Extensions.DependencyInjection;
+using Virgil.App.Hosting;
 using Virgil.App.ViewModels;
 using Virgil.Contracts.Diagnostic;
 using Virgil.Core.Diagnostic;
+using Virgil.Infrastructure.Windows.Diagnostic;
 using Xunit;
 
 namespace Virgil.Tests;
@@ -127,6 +130,12 @@ public sealed class LotDG1DiagnosticSensorTests
         var start = composition.IndexOf(factory, StringComparison.Ordinal);
         var end = composition.IndexOf("));", start, StringComparison.Ordinal);
         Assert.Contains("sp.GetRequiredService<IHardwareSensorProbe>()", composition[start..(end + 3)]);
+
+        var services = new ServiceCollection().AddVirgilServices().AddVirgilViews();
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var probe = Assert.IsType<WindowsHardwareSensorProbe>(provider.GetRequiredService<IHardwareSensorProbe>());
+        Assert.Same(probe, provider.GetRequiredService<IHardwareSensorProbe>());
+        Assert.NotNull(provider.GetRequiredService<DiagnosticViewModel>());
     }
 
     private static DiagnosticViewModel CreateViewModel(IHardwareSensorProbe? probe = null)
