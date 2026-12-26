@@ -19,6 +19,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
     private CancellationTokenSource? _downloadCancellation;
     private CancellationTokenSource? _questionCancellation;
     private bool _changingSettings;
+    private bool _stoppingEngine;
     private bool _shuttingDown;
     private int _reportRefreshVersion;
 
@@ -39,12 +40,15 @@ public sealed partial class LocalAiViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanEnableModule), nameof(CanTalkToVirgil), nameof(ActivationHelp), nameof(CanOpenFolder))]
     [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand), nameof(OpenFolderCommand))]
     [ObservableProperty] private bool isModelInstalled;
-    [ObservableProperty] private bool isServerRunning;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(EngineStateText))]
+    [NotifyCanExecuteChangedFor(nameof(StopEngineCommand))]
+    private bool isServerRunning;
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(InstallCommand))]
     private bool hasDownloadConsent;
     [NotifyPropertyChangedFor(nameof(CanEnableModule), nameof(CanOpenFolder))]
     [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand), nameof(OpenFolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(NewConversationCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StopEngineCommand))]
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CancelDownloadCommand))]
     private bool isDownloading;
     [ObservableProperty] private int downloadPercent;
@@ -52,6 +56,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanEnableModule))]
     [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand))]
     [NotifyCanExecuteChangedFor(nameof(NewConversationCommand), nameof(CopyLastReplyCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StopEngineCommand))]
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CancelQuestionCommand))]
     private bool isAsking;
     [ObservableProperty] private string questionText = string.Empty;
@@ -63,6 +68,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
     [ObservableProperty] private bool isDefaultSystemFolder;
 
     public bool CanTalkToVirgil => IsEnabled && IsRuntimeInstalled && IsModelInstalled;
+    public string EngineStateText => IsServerRunning ? EngineRunning : EngineSleeping;
     public bool CanEnableModule => CanChangeSettings() && !IsAsking && CanActivate && IsRuntimeInstalled && IsModelInstalled;
     public bool CanOpenFolder => !IsDownloading && (IsRuntimeInstalled || IsModelInstalled);
     public string DefaultFolderWarning =>
@@ -74,11 +80,15 @@ public sealed partial class LocalAiViewModel : ObservableObject
     public int MaxQuestionLength => LocalAiCoordinatorMessages.MaxQuestionLength;
     public ObservableCollection<LocalAiChatTurn> Messages { get; } = [];
     public Action<string>? CopyToClipboard { get; set; }
+    public Action<Action>? DispatchToUi { get; set; }
+    public SynchronizationContext? UiContext { get; set; }
 
     public LocalAiViewModel(ILocalAiCoordinator coordinator, IProcessRunner? processRunner = null)
     {
         _coordinator = coordinator;
         _processRunner = processRunner;
+        UiContext = SynchronizationContext.Current;
+        _coordinator.ServerStateChanged += OnServerStateChanged;
         Messages.CollectionChanged += (_, _) =>
         {
             NewConversationCommand.NotifyCanExecuteChanged();
@@ -87,11 +97,24 @@ public sealed partial class LocalAiViewModel : ObservableObject
         ApplySnapshot(coordinator.GetSnapshot());
     }
 
-    private bool CanChangeSettings() => !_changingSettings && !_shuttingDown && !IsDownloading;
+    private void OnServerStateChanged(object? sender, EventArgs args)
+    {
+        void RefreshState() => IsServerRunning = _coordinator.IsServerRunning;
+
+        if (DispatchToUi is { } dispatch)
+            dispatch(RefreshState);
+        else if (UiContext is { } context && !ReferenceEquals(SynchronizationContext.Current, context))
+            context.Post(_ => RefreshState(), null);
+        else
+            RefreshState();
+    }
+
+    private bool CanChangeSettings() => !_changingSettings && !_stoppingEngine && !_shuttingDown && !IsDownloading;
     private bool CanInstall() => CanChangeSettings() && !IsAsking && CanActivate && HasDownloadConsent;
     private bool CanSendQuestion() => CanChangeSettings() && !IsAsking && CanTalkToVirgil;
     private bool CanCancelDownload() => IsDownloading;
     private bool CanCancelQuestion() => IsAsking;
+    private bool CanStopEngine() => CanChangeSettings() && !IsAsking && IsServerRunning;
 
     private bool CanStartNewConversation() => CanChangeSettings() && !IsAsking && Messages.Count > 0;
     private bool CanCopyLastReply() => !IsAsking && Messages.Any(message => !message.IsUser);
@@ -320,6 +343,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
         _questionCancellation = cancellation;
         IsAsking = true;
         NotifyWorkflowCommands();
+        IsServerRunning = _coordinator.IsServerRunning;
         StatusMessage = IsServerRunning ? Thinking : StartingServer;
         Messages.Add(new(true, question, DateTimeOffset.UtcNow));
         QuestionText = string.Empty;
@@ -344,6 +368,34 @@ public sealed partial class LocalAiViewModel : ObservableObject
 
     [RelayCommand(CanExecute = nameof(CanCancelQuestion))]
     private void CancelQuestion() => _questionCancellation?.Cancel();
+
+    [RelayCommand(CanExecute = nameof(CanStopEngine))]
+    private async Task StopEngine()
+    {
+        if (!CanStopEngine())
+            return;
+
+        _stoppingEngine = true;
+        NotifyWorkflowCommands();
+        var stopped = false;
+        try
+        {
+            await _coordinator.StopServerAsync(default);
+            stopped = true;
+        }
+        catch (Exception)
+        {
+            // The engine state is refreshed even if stopping fails.
+        }
+        finally
+        {
+            IsServerRunning = _coordinator.IsServerRunning;
+            if (stopped)
+                StatusMessage = EngineStoppedManually;
+            _stoppingEngine = false;
+            NotifyWorkflowCommands();
+        }
+    }
 
     [RelayCommand]
     private async Task Shutdown()
@@ -389,7 +441,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
         CanActivate = snapshot.Precheck.CanActivate;
         IsRuntimeInstalled = snapshot.IsRuntimeInstalled;
         IsModelInstalled = snapshot.IsModelInstalled;
-        IsServerRunning = snapshot.IsServerRunning;
+        IsServerRunning = _coordinator.IsServerRunning;
     }
 
     private void NotifyWorkflowCommands()
@@ -401,5 +453,6 @@ public sealed partial class LocalAiViewModel : ObservableObject
         InstallCommand.NotifyCanExecuteChanged();
         SendQuestionCommand.NotifyCanExecuteChanged();
         NewConversationCommand.NotifyCanExecuteChanged();
+        StopEngineCommand.NotifyCanExecuteChanged();
     }
 }

@@ -24,6 +24,13 @@ public sealed class LocalAiHostedShutdownService(ILocalAiCoordinator coordinator
 internal sealed class HostedLocalAiCoordinator(ILocalAiCoordinator inner) : ILocalAiCoordinator
 {
     private Task? _shutdown;
+    public bool IsServerRunning => inner.IsServerRunning;
+    public event EventHandler? ServerStateChanged
+    {
+        add => inner.ServerStateChanged += value;
+        remove => inner.ServerStateChanged -= value;
+    }
+
     public LocalAiStateSnapshot GetSnapshot() => inner.GetSnapshot();
     public Task<LocalAiStateSnapshot> SetEnabledAsync(bool enabled, CancellationToken ct) => inner.SetEnabledAsync(enabled, ct);
     public Task<LocalAiStateSnapshot> SetModelFolderAsync(string? folder, CancellationToken ct) => inner.SetModelFolderAsync(folder, ct);
