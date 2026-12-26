@@ -46,6 +46,7 @@ public sealed class LocalAiAssistantService(
     /// <param name="reports">The report history available to the assistant.</param>
     /// <param name="userQuestion">The question to submit alongside the report context.</param>
     /// <param name="ct">The cancellation token forwarded to the local backend.</param>
+    /// <param name="previousTurns">The approved prior exchanges, oldest first.</param>
     /// <returns>
     /// An approved answer, a localized server failure, or the safe fallback for a rejected question or answer.
     /// </returns>
@@ -57,7 +58,8 @@ public sealed class LocalAiAssistantService(
     public async Task<LocalAiAssistantReply> AskAsync(
         IReadOnlyList<ReportEntry> reports,
         string userQuestion,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<LocalAiConversationExchange>? previousTurns = null)
     {
         ArgumentNullException.ThrowIfNull(reports);
         if (string.IsNullOrWhiteSpace(userQuestion))
@@ -70,7 +72,7 @@ public sealed class LocalAiAssistantService(
         }
 
         var context = LocalAiReportContextBuilder.Build(reports, _sanitizer);
-        var messages = LocalAiPrompt.BuildMessages(context, userQuestion, reports.Count == 0);
+        var messages = LocalAiPrompt.BuildMessages(context, userQuestion, reports.Count == 0, previousTurns);
         var answer = await _backend.AskAsync(messages, ct).ConfigureAwait(false);
 
         if (!answer.Succeeded)

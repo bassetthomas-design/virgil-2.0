@@ -43,12 +43,22 @@ public sealed class LocalAiUiWiringTests
         var view = Load("Views/LocalAiView.xaml");
         var input = Assert.Single(view.Descendants(), element => element.Name.LocalName == "TextBox");
         Assert.Equal("1000", (string?)input.Attribute("MaxLength"));
+        Assert.Equal("True", (string?)input.Attribute("AcceptsReturn"));
+        Assert.Equal("QuestionInput_PreviewKeyDown", (string?)input.Attribute("PreviewKeyDown"));
         Assert.Equal("{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}", (string?)input.Attribute("Text"));
         var messages = Assert.Single(view.Descendants(), element => element.Name.LocalName == "ItemsControl");
         Assert.Equal("{Binding Messages}", (string?)messages.Attribute("ItemsSource"));
         Assert.Equal("ScrollViewer", messages.Parent?.Name.LocalName);
-        Assert.Equal(["{Binding CancelQuestionCommand}", "{Binding SendQuestionCommand}"],
+        Assert.Equal(["{Binding NewConversationCommand}", "{Binding CopyLastReplyCommand}",
+                "{Binding CancelQuestionCommand}", "{Binding SendQuestionCommand}"],
             view.Descendants().Attributes("Command").Select(attribute => attribute.Value));
+        var labels = view.Descendants().Attributes("Content").Select(attribute => attribute.Value).ToArray();
+        Assert.Contains("Nouvelle conversation", labels);
+        Assert.Contains("Copier la réponse", labels);
+        Assert.Contains("Aller à l’accueil", labels);
+        Assert.Contains("_localAiView.ReturnHomeRequested += (_, _) => ShowHome();",
+            File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "Virgil.App", "MainWindow.xaml.cs")),
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -167,6 +177,9 @@ public sealed class LocalAiUiWiringTests
         public Task<LocalAiDownloadResult> InstallAsync(bool explicitDownloadConsent, IProgress<LocalAiDownloadProgress>? progress, CancellationToken ct) =>
             throw new InvalidOperationException();
         public Task<LocalAiAssistantReply> AskAsync(string question, CancellationToken ct) => throw new InvalidOperationException();
+        public void ClearConversation() => throw new InvalidOperationException();
+        public Task<LocalAiReportAvailability> GetReportAvailabilityAsync(CancellationToken ct) =>
+            throw new InvalidOperationException();
         public ValueTask DisposeAsync() => throw new InvalidOperationException();
     }
 }

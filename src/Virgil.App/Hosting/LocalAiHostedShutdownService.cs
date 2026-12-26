@@ -30,6 +30,9 @@ internal sealed class HostedLocalAiCoordinator(ILocalAiCoordinator inner) : ILoc
     public Task<LocalAiDownloadResult> InstallAsync(bool explicitDownloadConsent, IProgress<LocalAiDownloadProgress>? progress, CancellationToken ct) =>
         inner.InstallAsync(explicitDownloadConsent, progress, ct);
     public Task<LocalAiAssistantReply> AskAsync(string question, CancellationToken ct) => inner.AskAsync(question, ct);
+    public void ClearConversation() => inner.ClearConversation();
+    public Task<LocalAiReportAvailability> GetReportAvailabilityAsync(CancellationToken ct) =>
+        inner.GetReportAvailabilityAsync(ct);
     public Task StopServerAsync(CancellationToken ct) => inner.StopServerAsync(ct);
     internal Task BeginShutdown(CancellationToken ct) => _shutdown ??= Task.Run(async () =>
     {

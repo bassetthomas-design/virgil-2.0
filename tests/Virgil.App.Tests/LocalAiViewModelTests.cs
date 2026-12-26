@@ -99,6 +99,92 @@ public sealed class LocalAiViewModelTests
             user => { Assert.True(user.IsUser); Assert.Equal("Quel est le bilan ?", user.Text); },
             virgil => { Assert.False(virgil.IsUser); Assert.Equal(StubCoordinator.Reply, virgil.Text); });
         Assert.True(vm.IsServerRunning);
+        Assert.Equal("Aucun rapport enregistré", vm.ReportAvailabilityText);
+    }
+
+    [Fact]
+    public async Task NewConversationIsAvailableAfterTheReplyAndClearsBothHistories()
+    {
+        var reply = new TaskCompletionSource<LocalAiAssistantReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new StubCoordinator
+        {
+            Installed = true, Enabled = true, Running = true, Ask = () => reply.Task.WaitAsync(TestTimeout)
+        };
+        var vm = new LocalAiViewModel(coordinator) { QuestionText = "Quel est le bilan ?" };
+        Assert.False(vm.NewConversationCommand.CanExecute(null));
+
+        var send = vm.SendQuestionCommand.ExecuteAsync(null);
+        Assert.Equal("Virgil réfléchit…", vm.StatusMessage);
+        Assert.Single(vm.Messages);
+        Assert.False(vm.NewConversationCommand.CanExecute(null));
+        Assert.False(vm.CopyLastReplyCommand.CanExecute(null));
+        reply.SetResult(new(true, StubCoordinator.Reply, LocalAiServerFailure.None, LocalAiFilterReason.None));
+        await send;
+
+        Assert.True(vm.NewConversationCommand.CanExecute(null));
+        vm.StatusMessage = "Status";
+        vm.NewConversationCommand.Execute(null);
+
+        Assert.Empty(vm.Messages);
+        Assert.Equal(1, coordinator.ClearCalls);
+        Assert.Empty(vm.StatusMessage);
+        Assert.False(vm.NewConversationCommand.CanExecute(null));
+    }
+
+    [Theory]
+    [InlineData(false, "Réponse copiée.")]
+    [InlineData(true, "Impossible de copier la réponse.")]
+    public void CopyUsesTheLastVirgilReplyAndReportsTheOutcome(bool fails, string expectedStatus)
+    {
+        var vm = new LocalAiViewModel(new StubCoordinator());
+        string? copied = null;
+        vm.CopyToClipboard = text =>
+        {
+            copied = text;
+            if (fails)
+                throw new InvalidOperationException();
+        };
+        Assert.False(vm.CopyLastReplyCommand.CanExecute(null));
+        vm.Messages.Add(new(false, "Earlier reply", default));
+        vm.Messages.Add(new(false, "Latest reply", default));
+        vm.Messages.Add(new(true, "Upcoming question", default));
+
+        Assert.True(vm.CopyLastReplyCommand.CanExecute(null));
+        vm.CopyLastReplyCommand.Execute(null);
+
+        Assert.Equal("Latest reply", copied);
+        Assert.Equal(expectedStatus, vm.StatusMessage);
+    }
+
+    [Theory]
+    [InlineData(0, false, "Aucun rapport enregistré", true)]
+    [InlineData(1, false, "1 rapport disponible", false)]
+    [InlineData(3, false, "3 rapports disponibles", false)]
+    [InlineData(0, true, "Historique des rapports illisible", false)]
+    public async Task ReportAvailabilityUsesTheCountAndReadability(int count, bool unreadable, string text, bool shortcut)
+    {
+        var coordinator = new StubCoordinator { Availability = new(count, unreadable) };
+        var vm = new LocalAiViewModel(coordinator);
+
+        await vm.RefreshReportAvailabilityAsync();
+
+        Assert.Equal(text, vm.ReportAvailabilityText);
+        Assert.Equal(shortcut, vm.ShowHomeShortcut);
+    }
+
+    [Fact]
+    public async Task FailedReportRefreshHidesAnExistingHomeShortcut()
+    {
+        var coordinator = new StubCoordinator();
+        var vm = new LocalAiViewModel(coordinator);
+        await vm.RefreshReportAvailabilityAsync();
+        Assert.True(vm.ShowHomeShortcut);
+
+        coordinator.Availability = null;
+        await vm.RefreshReportAvailabilityAsync();
+
+        Assert.Equal("Historique des rapports illisible", vm.ReportAvailabilityText);
+        Assert.False(vm.ShowHomeShortcut);
     }
 
     [Theory]
@@ -229,6 +315,9 @@ public sealed class LocalAiViewModelTests
         public bool Running { get; set; }
         public int InstallCalls { get; private set; }
         public int StopCalls { get; private set; }
+        public int ClearCalls { get; private set; }
+        public LocalAiReportAvailability? Availability { get; set; } = new(0, false);
+        public Func<Task<LocalAiAssistantReply>>? Ask { get; set; }
         public List<string> Questions { get; } = [];
         public Func<IProgress<LocalAiDownloadProgress>?, CancellationToken, Task<LocalAiDownloadResult>>? Download { get; set; }
 
@@ -259,8 +348,13 @@ public sealed class LocalAiViewModelTests
         {
             Questions.Add(question);
             Running = true;
-            return Task.FromResult(new LocalAiAssistantReply(true, Reply, LocalAiServerFailure.None, LocalAiFilterReason.None));
+            return Ask?.Invoke() ?? Task.FromResult(
+                new LocalAiAssistantReply(true, Reply, LocalAiServerFailure.None, LocalAiFilterReason.None));
         }
+
+        public void ClearConversation() => ClearCalls++;
+        public Task<LocalAiReportAvailability> GetReportAvailabilityAsync(CancellationToken ct) =>
+            Task.FromResult(Availability ?? throw new IOException());
 
         public Task StopServerAsync(CancellationToken ct)
         {
