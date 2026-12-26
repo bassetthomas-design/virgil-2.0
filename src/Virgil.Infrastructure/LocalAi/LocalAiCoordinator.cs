@@ -13,8 +13,13 @@ public sealed class LocalAiCoordinator(
     Func<string, string, ILocalAiRuntimeSession> createSession,
     IReportSanitizer? sanitizer = null) : ILocalAiCoordinator
 {
+    private const int MaxConversationExchanges = 3;
+    private const int MaxConversationCharacters = 3_000;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _requestLock = new();
+    private readonly object _conversationLock = new();
+    private readonly List<LocalAiConversationExchange> _conversation = [];
+    private long _conversationVersion;
     private CancellationTokenSource? _question;
     private long _stopVersion;
     private volatile ILocalAiRuntimeSession? _session;
@@ -131,6 +136,8 @@ public sealed class LocalAiCoordinator(
     {
         long version;
         lock (_requestLock) { version = _stopVersion; }
+        long conversationVersion;
+        lock (_conversationLock) { conversationVersion = _conversationVersion; }
 
         try
         {
@@ -154,7 +161,7 @@ public sealed class LocalAiCoordinator(
                     _question = request;
                 }
 
-                try { return await AskUnderGateAsync(question, request.Token).ConfigureAwait(false); }
+                try { return await AskUnderGateAsync(question, conversationVersion, request.Token).ConfigureAwait(false); }
                 finally
                 {
                     lock (_requestLock) { _question = null; }
@@ -168,7 +175,8 @@ public sealed class LocalAiCoordinator(
         }
     }
 
-    private async Task<LocalAiAssistantReply> AskUnderGateAsync(string question, CancellationToken ct)
+    private async Task<LocalAiAssistantReply> AskUnderGateAsync(
+        string question, long conversationVersion, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var snapshot = GetSnapshot();
@@ -197,11 +205,48 @@ public sealed class LocalAiCoordinator(
         var loaded = await history.LoadAsync(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var reports = loaded.Index.Reports.OrderByDescending(report => report.Date).ToList();
+        if (reports.Count == 0 && loaded.Errors.Count > 0)
+            return Rejected(ReportsUnreadable);
 
-        var reply = await new LocalAiAssistantService(session, sanitizer).AskAsync(reports, question, ct)
+        LocalAiConversationExchange[] previousTurns;
+        lock (_conversationLock)
+        {
+            previousTurns = conversationVersion == _conversationVersion ? _conversation.ToArray() : [];
+        }
+
+        var reply = await new LocalAiAssistantService(session, sanitizer).AskAsync(reports, question, ct, previousTurns)
             .ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
+        lock (_conversationLock)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (reply.Succeeded && conversationVersion == _conversationVersion)
+            {
+                _conversation.Add(new(question, reply.Text));
+                while (_conversation.Count > MaxConversationExchanges ||
+                       _conversation.Sum(turn => (long)turn.Question.Length + turn.Answer.Length) > MaxConversationCharacters)
+                {
+                    _conversation.RemoveAt(0);
+                }
+            }
+        }
         return reply;
+    }
+
+    public void ClearConversation()
+    {
+        lock (_conversationLock)
+        {
+            _conversation.Clear();
+            // Invalidate queued and in-flight questions from the previous conversation.
+            _conversationVersion++;
+        }
+    }
+
+    public async Task<LocalAiReportAvailability> GetReportAvailabilityAsync(CancellationToken ct)
+    {
+        var loaded = await history.LoadAsync(ct).ConfigureAwait(false);
+        var count = loaded.Index.Reports.Count;
+        return new(count, count == 0 && loaded.Errors.Count > 0);
     }
 
     public async Task StopServerAsync(CancellationToken ct)

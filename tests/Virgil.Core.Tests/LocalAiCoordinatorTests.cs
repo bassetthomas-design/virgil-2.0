@@ -110,12 +110,140 @@ public sealed class LocalAiCoordinatorTests : IDisposable
 
         Assert.True(reply.Succeeded);
         Assert.Equal("Bonjour. Que puis-je faire pour vous ?", reply.Text);
-        Assert.NotEqual(LocalAiCoordinatorMessages.NoReportsYet, reply.Text);
         Assert.Equal(["Create", "Start", "Ask"], _calls);
         var system = Assert.Single(_session.Messages, message => message.Role == "system");
         Assert.Equal(LocalAiPrompt.SystemPromptWithoutReports, system.Content);
         var user = Assert.Single(_session.Messages, message => message.Role == "user");
         Assert.Contains(LocalAiReportContextBuilder.EmptyReportsMessage, user.Content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RemembersTheThreeMostRecentSuccessfulExchanges()
+    {
+        await using var coordinator = CreateCoordinator();
+        await EnableWithArtifactsAsync(coordinator);
+        for (var turn = 1; turn <= 4; turn++)
+        {
+            _session.OnAsk = _ => Task.FromResult(new LocalAiAnswer(
+                LocalAiServerFailure.None, $"Answer {turn}.", string.Empty));
+            Assert.True((await coordinator.AskAsync($"Question {turn}", default)).Succeeded);
+        }
+
+        Assert.True((await coordinator.AskAsync("Follow-up", default)).Succeeded);
+
+        Assert.Equal(8, _session.Messages.Count);
+        Assert.Equal(["Question 2", "Answer 2.", "Question 3", "Answer 3.", "Question 4", "Answer 4."],
+            _session.Messages.Skip(1).SkipLast(1).Select(message => message.Content));
+    }
+
+    [Fact]
+    public async Task ForgetsRejectedFailedAndCancelledExchanges()
+    {
+        await using var coordinator = await CreateRunningCoordinatorAsync();
+        _session.OnAsk = _ => Task.FromResult(new LocalAiAnswer(LocalAiServerFailure.None, "Disk usage is 98 %.", ""));
+        Assert.Equal(LocalAiFilterReason.UnverifiedNumber,
+            (await coordinator.AskAsync("Rejected", default)).FilterReason);
+        _session.OnAsk = _ => Task.FromResult(new LocalAiAnswer(LocalAiServerFailure.NotRunning, null, "Offline"));
+        Assert.Equal(LocalAiServerFailure.NotRunning, (await coordinator.AskAsync("Failed", default)).ServerFailure);
+
+        using var cancellation = new CancellationTokenSource();
+        _session.OnAsk = _ =>
+        {
+            cancellation.Cancel();
+            return Task.FromResult(new LocalAiAnswer(LocalAiServerFailure.None, "Late answer.", ""));
+        };
+        Assert.Equal(LocalAiServerFailure.Cancelled,
+            (await coordinator.AskAsync("Cancelled", cancellation.Token)).ServerFailure);
+
+        _session.OnAsk = null;
+        Assert.True((await coordinator.AskAsync("Follow-up", default)).Succeeded);
+        Assert.Equal(4, _session.Messages.Count);
+        Assert.Equal("Quel est le bilan ?", _session.Messages[1].Content);
+    }
+
+    [Theory]
+    [InlineData(600, 4)]
+    [InlineData(700, 2)]
+    [InlineData(2_101, 0)]
+    public async Task ConversationBudgetKeepsOnlyWholeRecentExchanges(int answerLength, int expectedMessages)
+    {
+        await using var coordinator = CreateCoordinator();
+        await EnableWithArtifactsAsync(coordinator);
+        for (var turn = 'a'; turn <= 'c'; turn++)
+        {
+            _session.OnAsk = _ => Task.FromResult(new LocalAiAnswer(
+                LocalAiServerFailure.None, new string(turn, answerLength), ""));
+            Assert.True((await coordinator.AskAsync(new string(turn, 900), default)).Succeeded);
+        }
+
+        await coordinator.AskAsync("Follow-up", default);
+        var previous = _session.Messages.Skip(1).SkipLast(1).Select(message => message.Content).ToArray();
+        var expected = new[] { new string('b', 900), new string('b', answerLength),
+            new string('c', 900), new string('c', answerLength) };
+        Assert.Equal(expected.TakeLast(expectedMessages), previous);
+        Assert.InRange(previous.Sum(content => content.Length), 0, 3_000);
+    }
+
+    [Fact]
+    public async Task ClearConversationAlsoForgetsAReplyStillInFlight()
+    {
+        await using var coordinator = await CreateRunningCoordinatorAsync();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reply = new TaskCompletionSource<LocalAiAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _session.OnAsk = _ =>
+        {
+            entered.SetResult();
+            return reply.Task.WaitAsync(TestTimeout);
+        };
+
+        var asking = coordinator.AskAsync("Pending question", default);
+        await entered.Task.WaitAsync(TestTimeout);
+        coordinator.ClearConversation();
+        reply.SetResult(new(LocalAiServerFailure.None, "Late answer.", ""));
+        Assert.True((await asking.WaitAsync(TestTimeout)).Succeeded);
+
+        _session.OnAsk = null;
+        Assert.True((await coordinator.AskAsync("New conversation", default)).Succeeded);
+        Assert.Equal(2, _session.Messages.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HistoryErrorsOnlyPreventChatWhenNoReportsWereRead(bool hasReports)
+    {
+        await using var coordinator = CreateCoordinator();
+        await EnableWithArtifactsAsync(coordinator);
+        _history.Errors = ["Unreadable report"];
+        if (!hasReports)
+            _history.Reports = [];
+
+        var reply = await coordinator.AskAsync("Hello", default);
+
+        Assert.Equal(hasReports, reply.Succeeded);
+        if (hasReports)
+            Assert.Contains("Ask", _calls);
+        else
+        {
+            Assert.DoesNotContain("Ask", _calls);
+            Assert.Equal(LocalAiCoordinatorMessages.ReportsUnreadable, reply.Text);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task ReadsReportAvailabilityWithoutStartingTheRuntime(int count, bool hasErrors)
+    {
+        await using var coordinator = CreateCoordinator();
+        _history.Reports = Enumerable.Range(0, count).Select(_ => new ReportEntry()).ToArray();
+        _history.Errors = hasErrors ? ["Unreadable report"] : [];
+
+        Assert.Equal(new LocalAiReportAvailability(count, count == 0 && hasErrors),
+            await coordinator.GetReportAvailabilityAsync(default));
+        Assert.Empty(_calls);
     }
 
     [Fact]
@@ -277,9 +405,10 @@ public sealed class LocalAiCoordinatorTests : IDisposable
     private sealed class StubHistory : IReportHistoryService
     {
         public IReadOnlyList<ReportEntry> Reports { get; set; } = [new() { Title = "Stored report" }];
+        public IReadOnlyList<string> Errors { get; set; } = [];
 
         public Task<ReportHistoryLoadResult> LoadAsync(CancellationToken ct) =>
-            Task.FromResult(new ReportHistoryLoadResult { Index = new() { Reports = Reports } });
+            Task.FromResult(new ReportHistoryLoadResult { Index = new() { Reports = Reports }, Errors = Errors });
 
         public Task<ReportSaveResult> SaveAsync(ReportEntry report, CancellationToken ct) => throw new NotSupportedException();
         public Task<ReportEntry?> GetLatestAsync(CancellationToken ct) => throw new NotSupportedException();

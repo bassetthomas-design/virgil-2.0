@@ -41,12 +41,15 @@ public static class LocalAiCoordinatorMessages
     public const string FolderMissing =
         "Le dossier du modèle est introuvable. Vérifiez que la clé USB ou le disque est bien branché.";
 
-    public const string NoReportsYet =
-        "Aucun rapport enregistré pour le moment.";
+    public const string ReportsUnreadable =
+        "L’historique des rapports est illisible. Virgil ne peut pas répondre à partir de vos rapports pour le moment.";
 }
 
 /// <summary>A turn displayed in the local conversation.</summary>
 public sealed record LocalAiChatTurn(bool IsUser, string Text, DateTimeOffset TimestampUtc);
+
+/// <summary>The available reports and whether an empty history could be read.</summary>
+public sealed record LocalAiReportAvailability(int ReportCount, bool HistoryUnreadable);
 
 /// <summary>The saved settings, current precheck and observed installation and server state.</summary>
 public sealed record LocalAiStateSnapshot(
@@ -93,6 +96,12 @@ public interface ILocalAiCoordinator : IAsyncDisposable
         IProgress<LocalAiDownloadProgress>? progress, CancellationToken ct);
 
     Task<LocalAiAssistantReply> AskAsync(string question, CancellationToken ct);
+
+    /// <summary>Forgets the exchanges retained for the model.</summary>
+    void ClearConversation();
+
+    /// <summary>Reads report availability without starting the local runtime.</summary>
+    Task<LocalAiReportAvailability> GetReportAvailabilityAsync(CancellationToken ct);
 
     Task StopServerAsync(CancellationToken ct);
 }

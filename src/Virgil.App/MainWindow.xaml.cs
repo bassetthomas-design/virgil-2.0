@@ -121,6 +121,7 @@ public partial class MainWindow : Window
         _localAiView.Visibility = Visibility.Collapsed;
         ModuleHostGrid.Children.Add(_localAiView);
         _localAiView.OpenSettingsRequested += (_, _) => ShowLocalAiSettings();
+        _localAiView.ReturnHomeRequested += (_, _) => ShowHome();
         _localAiViewModel.PropertyChanged += LocalAiViewModel_PropertyChanged;
         Closed += (_, _) =>
         {

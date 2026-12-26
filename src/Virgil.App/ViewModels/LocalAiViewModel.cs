@@ -12,6 +12,7 @@ namespace Virgil.App.ViewModels;
 
 public sealed partial class LocalAiViewModel : ObservableObject
 {
+    private const string Thinking = "Virgil réfléchit…";
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
     private readonly IProcessRunner? _processRunner;
     private readonly ILocalAiCoordinator _coordinator;
@@ -19,6 +20,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
     private CancellationTokenSource? _questionCancellation;
     private bool _changingSettings;
     private bool _shuttingDown;
+    private int _reportRefreshVersion;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanTalkToVirgil), nameof(ActivationHelp))]
     [NotifyCanExecuteChangedFor(nameof(SendQuestionCommand))]
@@ -42,16 +44,20 @@ public sealed partial class LocalAiViewModel : ObservableObject
     private bool hasDownloadConsent;
     [NotifyPropertyChangedFor(nameof(CanEnableModule), nameof(CanOpenFolder))]
     [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand), nameof(OpenFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(NewConversationCommand))]
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CancelDownloadCommand))]
     private bool isDownloading;
     [ObservableProperty] private int downloadPercent;
     [ObservableProperty] private string downloadStatus = string.Empty;
     [NotifyPropertyChangedFor(nameof(CanEnableModule))]
     [NotifyCanExecuteChangedFor(nameof(SetEnabledCommand))]
+    [NotifyCanExecuteChangedFor(nameof(NewConversationCommand), nameof(CopyLastReplyCommand))]
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CancelQuestionCommand))]
     private bool isAsking;
     [ObservableProperty] private string questionText = string.Empty;
     [ObservableProperty] private string statusMessage = string.Empty;
+    [ObservableProperty] private string reportAvailabilityText = string.Empty;
+    [ObservableProperty] private bool showHomeShortcut;
 
     [ObservableProperty] private string driveSummary = string.Empty;
     [ObservableProperty] private bool isDefaultSystemFolder;
@@ -67,11 +73,17 @@ public sealed partial class LocalAiViewModel : ObservableObject
     public bool HasRamWarning => !string.IsNullOrEmpty(RamWarning);
     public int MaxQuestionLength => LocalAiCoordinatorMessages.MaxQuestionLength;
     public ObservableCollection<LocalAiChatTurn> Messages { get; } = [];
+    public Action<string>? CopyToClipboard { get; set; }
 
     public LocalAiViewModel(ILocalAiCoordinator coordinator, IProcessRunner? processRunner = null)
     {
         _coordinator = coordinator;
         _processRunner = processRunner;
+        Messages.CollectionChanged += (_, _) =>
+        {
+            NewConversationCommand.NotifyCanExecuteChanged();
+            CopyLastReplyCommand.NotifyCanExecuteChanged();
+        };
         ApplySnapshot(coordinator.GetSnapshot());
     }
 
@@ -80,6 +92,66 @@ public sealed partial class LocalAiViewModel : ObservableObject
     private bool CanSendQuestion() => CanChangeSettings() && !IsAsking && CanTalkToVirgil;
     private bool CanCancelDownload() => IsDownloading;
     private bool CanCancelQuestion() => IsAsking;
+
+    private bool CanStartNewConversation() => CanChangeSettings() && !IsAsking && Messages.Count > 0;
+    private bool CanCopyLastReply() => !IsAsking && Messages.Any(message => !message.IsUser);
+
+    [RelayCommand(CanExecute = nameof(CanStartNewConversation))]
+    private void NewConversation()
+    {
+        if (!CanStartNewConversation())
+            return;
+
+        _coordinator.ClearConversation();
+        Messages.Clear();
+        StatusMessage = string.Empty;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCopyLastReply))]
+    private void CopyLastReply()
+    {
+        if (IsAsking || Messages.LastOrDefault(message => !message.IsUser) is not { } reply)
+            return;
+
+        try
+        {
+            if (CopyToClipboard is { } copy)
+                copy(reply.Text);
+            else
+                System.Windows.Clipboard.SetText(reply.Text);
+            StatusMessage = "Réponse copiée.";
+        }
+        catch (Exception)
+        {
+            StatusMessage = "Impossible de copier la réponse.";
+        }
+    }
+
+    public async Task RefreshReportAvailabilityAsync()
+    {
+        var version = ++_reportRefreshVersion;
+        LocalAiReportAvailability availability;
+        try
+        {
+            availability = await _coordinator.GetReportAvailabilityAsync(default);
+        }
+        catch (Exception)
+        {
+            availability = new(0, true);
+        }
+
+        if (version != _reportRefreshVersion)
+            return;
+
+        ReportAvailabilityText = availability switch
+        {
+            { HistoryUnreadable: true } => "Historique des rapports illisible",
+            { ReportCount: 0 } => "Aucun rapport enregistré",
+            { ReportCount: 1 } => "1 rapport disponible",
+            _ => string.Create(French, $"{availability.ReportCount} rapports disponibles")
+        };
+        ShowHomeShortcut = availability is { HistoryUnreadable: false, ReportCount: 0 };
+    }
 
     [RelayCommand(CanExecute = nameof(CanChangeSettings))]
     private void RefreshPrecheck()
@@ -248,7 +320,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
         _questionCancellation = cancellation;
         IsAsking = true;
         NotifyWorkflowCommands();
-        StatusMessage = IsServerRunning ? string.Empty : StartingServer;
+        StatusMessage = IsServerRunning ? Thinking : StartingServer;
         Messages.Add(new(true, question, DateTimeOffset.UtcNow));
         QuestionText = string.Empty;
         try
@@ -266,6 +338,7 @@ public sealed partial class LocalAiViewModel : ObservableObject
             IsAsking = false;
             ApplySnapshot(_coordinator.GetSnapshot());
             NotifyWorkflowCommands();
+            await RefreshReportAvailabilityAsync();
         }
     }
 
@@ -327,5 +400,6 @@ public sealed partial class LocalAiViewModel : ObservableObject
         UpdateModelFolderCommand.NotifyCanExecuteChanged();
         InstallCommand.NotifyCanExecuteChanged();
         SendQuestionCommand.NotifyCanExecuteChanged();
+        NewConversationCommand.NotifyCanExecuteChanged();
     }
 }

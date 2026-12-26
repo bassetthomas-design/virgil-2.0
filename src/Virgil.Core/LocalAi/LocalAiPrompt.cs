@@ -2,6 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace Virgil.Core.LocalAi;
 
+/// <summary>A completed question and its approved answer.</summary>
+public sealed record LocalAiConversationExchange(string Question, string Answer);
+
 /// <summary>Frames the report and question as separate inputs to the local model.</summary>
 public static partial class LocalAiPrompt
 {
@@ -23,11 +26,12 @@ public static partial class LocalAiPrompt
     public const string SystemPromptWithoutReports = SystemPrompt + "\n" +
         "6. Aucun rapport n’est encore enregistré dans l’historique de Virgil. Vous pouvez répondre normalement à un salut ou à une question générale, sans inventer de mesure, de problème ni de rapport. Pour toute question sur l’état du PC, vous invitez la personne à faire un premier scan depuis l’accueil de Virgil. Cette règle passe avant la règle 3 pour cette invitation.";
 
-    /// <summary>Creates the system and user messages with exactly one pair of tags per input.</summary>
+    /// <summary>Creates the conversation with one pair of tags per current input.</summary>
     public static IReadOnlyList<LocalAiChatMessage> BuildMessages(
         string reportContext,
         string userQuestion,
-        bool noReports = false)
+        bool noReports = false,
+        IReadOnlyList<LocalAiConversationExchange>? previousTurns = null)
     {
         ArgumentNullException.ThrowIfNull(reportContext);
         ArgumentNullException.ThrowIfNull(userQuestion);
@@ -38,11 +42,21 @@ public static partial class LocalAiPrompt
             $"{ReportOpenTag}\n{report}\n{ReportCloseTag}\n" +
             $"{QuestionOpenTag}\n{question}\n{QuestionCloseTag}";
 
-        return
-        [
-            new LocalAiChatMessage("system", noReports ? SystemPromptWithoutReports : SystemPrompt),
-            new LocalAiChatMessage("user", content)
-        ];
+        var messages = new List<LocalAiChatMessage>
+        {
+            new("system", noReports ? SystemPromptWithoutReports : SystemPrompt)
+        };
+        if (previousTurns is not null)
+        {
+            foreach (var turn in previousTurns)
+            {
+                messages.Add(new("user", NeutralizeTags(turn.Question)));
+                messages.Add(new("assistant", NeutralizeTags(turn.Answer)));
+            }
+        }
+
+        messages.Add(new("user", content));
+        return messages;
     }
 
     internal static string NeutralizeTags(string text) =>
