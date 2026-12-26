@@ -83,8 +83,10 @@ public sealed class LotC20AppTests
         var row = Assert.Single(Rows(vm, "Rows"));
         Assert.Equal("Exemple", Read<string>(row, "Name"));
         Assert.Equal("Activé · Registre, compte actuel", Read<string>(row, "StateText"));
-        Assert.Equal(details, Read<string>(row, "DetailsText"));
-        Assert.Equal(details + "\nDossier de la tâche : " + folder,
+        Assert.Equal(details + "\nRecommandation : À vérifier\nRaison : Entrée non reconnue : à vérifier avant toute modification.\nImpact estimé : Inconnu",
+            Read<string>(row, "DetailsText"));
+        Assert.Equal(details + "\nDossier de la tâche : " + folder
+            + "\nRecommandation : À conserver\nRaison : Tâche planifiée Microsoft : à conserver.\nImpact estimé : Inconnu",
             Read<string>(Assert.Single(Rows(vm, "MicrosoftTaskRows")), "DetailsText"));
     }
 
@@ -150,7 +152,8 @@ public sealed class LotC20AppTests
         {
             Assert.Equal("VisibleWhenSelected", (string?)grid.Attribute("RowDetailsVisibilityMode"));
             var columns = grid.Descendants(ns + "DataGridTextColumn");
-            Assert.Equal(new[] { "Nom|{Binding Name}|*", "État|{Binding StateText}|2*" },
+            Assert.Equal(new[] { "Nom|{Binding Name}|*", "État|{Binding StateText}|2*",
+                    "Recommandation|{Binding RecommendationText}|*", "Impact estimé|{Binding ImpactText}|*" },
                 columns.Select(column => string.Join("|", (string?)column.Attribute("Header"),
                     (string?)column.Attribute("Binding"), (string?)column.Attribute("Width"))));
             var details = Assert.Single(grid.Descendants(ns + "TextBlock"));

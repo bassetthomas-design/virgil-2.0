@@ -17,6 +17,8 @@
     <DataGrid.Columns>
      <DataGridTextColumn Header="Nom" Binding="{Binding Name}" Width="*" />
      <DataGridTextColumn Header="État" Binding="{Binding StateText}" Width="2*" />
+     <DataGridTextColumn Header="Recommandation" Binding="{Binding RecommendationText}" Width="*" />
+     <DataGridTextColumn Header="Impact estimé" Binding="{Binding ImpactText}" Width="*" />
     </DataGrid.Columns>
     <DataGrid.RowDetailsTemplate>
      <DataTemplate>
@@ -29,6 +31,8 @@
    <DataGrid.Columns>
     <DataGridTextColumn Header="Nom" Binding="{Binding Name}" Width="*" />
     <DataGridTextColumn Header="État" Binding="{Binding StateText}" Width="2*" />
+    <DataGridTextColumn Header="Recommandation" Binding="{Binding RecommendationText}" Width="*" />
+    <DataGridTextColumn Header="Impact estimé" Binding="{Binding ImpactText}" Width="*" />
    </DataGrid.Columns>
    <DataGrid.RowDetailsTemplate>
     <DataTemplate>

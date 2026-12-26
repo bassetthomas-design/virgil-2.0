@@ -158,6 +158,8 @@ public partial class StartupViewModel : ObservableObject
 
 public sealed class StartupRow(StartupItem item)
 {
+    private readonly StartupAdvice _advice = StartupAdviceClassifier.Classify(item);
+
     public StartupItem Item { get; } = item;
     public string Name => Item.Name;
     public string StateText => Item.State + " · " + (Item.Source switch
@@ -173,7 +175,14 @@ public sealed class StartupRow(StartupItem item)
         _ => Item.Source
     });
 
+    public string RecommendationText => _advice.RecommendationText;
+    public string ImpactText => _advice.ImpactText;
+    public string ReasonText => _advice.Reason;
+
     public string DetailsText =>
+        EntryDetails + $"\nRecommandation : {RecommendationText}\nRaison : {ReasonText}\nImpact estimé : {ImpactText}";
+
+    private string EntryDetails =>
         $"Chemin ou commande : {Item.Path}\nÉditeur : {Item.Publisher}\nSignature : {Item.Signature}\nSource technique : {Item.Source}"
         + (string.IsNullOrEmpty(Item.TaskFolder) ? string.Empty : $"\nDossier de la tâche : {Item.TaskFolder}");
 }
