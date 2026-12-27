@@ -37,10 +37,14 @@ public partial class UpdatesView : UserControl
     public void CancelActiveOperation() => _viewModel.CancelActiveOperation();
     public bool TryCloseOverlay() => _viewModel.TryCloseOverlay();
 
-    private void ShowManualSummary(IReadOnlyList<string> lines)
+    private void ShowManualSummary(IReadOnlyList<string> lines) =>
+        Dispatcher.BeginInvoke(new Action(() => PresentManualSummary(lines)), DispatcherPriority.Background);
+
+    private void PresentManualSummary(IReadOnlyList<string> lines)
     {
         try
         {
+            if (!IsLoaded || PresentationSource.FromVisual(this) is null) return;
             var owner = Window.GetWindow(this);
             var dialog = new ManualUpdatesSummaryWindow(lines);
             if (owner is { IsVisible: true }) dialog.Owner = owner;
