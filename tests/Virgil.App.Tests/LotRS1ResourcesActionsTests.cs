@@ -1,11 +1,16 @@
 using System.Xml.Linq;
+using Microsoft.Extensions.DependencyInjection;
 using Virgil.App.Animation;
+using Virgil.App.Hosting;
 using Virgil.App.ViewModels;
 using Virgil.Contracts;
 using Virgil.Contracts.Actions;
 using Virgil.Core.Actions;
+using Virgil.Core.Processes;
+using Virgil.Core.Releases;
 using Virgil.Core.Reports;
 using Virgil.Core.Resources;
+using Virgil.Infrastructure.Storage;
 using Xunit;
 
 namespace Virgil.Tests;
@@ -85,6 +90,38 @@ public sealed class LotRS1ResourcesActionsTests
         await fixture.ClickShutdown();
 
         AssertBlocked(fixture, busyInitially ? 0 : 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "Windows")]
+    public async Task CompositionBlocksShutdownDuringStartupChangeWithoutRefresh(bool changingBeforeConfirmation)
+    {
+        var runner = new RecordingRunner();
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var services = new ServiceCollection().AddVirgilServices().AddVirgilViews();
+        services.AddSingleton(new VirgilPaths(root, root));
+        services.AddSingleton<VirgilReleaseChecker>();
+        services.AddSingleton<IProcessRunner>(runner);
+        await using var provider = services.BuildServiceProvider();
+        var startup = provider.GetRequiredService<StartupViewModel>();
+        var resources = provider.GetRequiredService<ResourcesViewModel>();
+        startup.IsChanging = changingBeforeConfirmation;
+        var dialogs = 0;
+        resources.ShutdownConfirmationRequested += () =>
+        {
+            dialogs++;
+            startup.IsChanging = true;
+            return true;
+        };
+
+        await resources.ShutdownComputerCommand.ExecuteAsync(null);
+
+        Assert.False(startup.IsRefreshing);
+        Assert.Equal(changingBeforeConfirmation ? 0 : 1, dialogs);
+        Assert.Equal(Blocked, resources.StatusText);
+        Assert.Empty(runner.Launches);
     }
 
     [Theory]
@@ -256,6 +293,20 @@ public sealed class LotRS1ResourcesActionsTests
         {
             Plans.Add(plan);
             return Throws ? throw new InvalidOperationException() : Task.FromResult(Succeeds);
+        }
+    }
+
+    private sealed class RecordingRunner : IProcessRunner
+    {
+        public List<ProcessLaunchRequest> Launches { get; } = [];
+
+        public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<ProcessLaunchResult> LaunchAsync(ProcessLaunchRequest request, CancellationToken cancellationToken)
+        {
+            Launches.Add(request);
+            return Task.FromResult(new ProcessLaunchResult(true, 0));
         }
     }
 

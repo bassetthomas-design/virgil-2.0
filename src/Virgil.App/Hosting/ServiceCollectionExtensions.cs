@@ -279,8 +279,12 @@ public static class ServiceCollectionExtensions
                 !sp.GetRequiredService<UpdatesViewModel>().IsIdle ||
                 !sp.GetRequiredService<InterventionsViewModel>().IsIdle ||
                 !sp.GetRequiredService<ApplicationsViewModel>().IsIdle ||
-                sp.GetRequiredService<DiagnosticViewModel>().IsRefreshing ||
-                sp.GetRequiredService<StartupViewModel>().IsRefreshing));
+                sp.GetRequiredService<DiagnosticViewModel>() is { IsRefreshing: true } or { ExecuteDecisionCommand.IsRunning: true } ||
+                sp.GetRequiredService<StartupViewModel>() is { IsRefreshing: true } or { IsChanging: true } ||
+                sp.GetRequiredService<LocalAiViewModel>() is { IsDownloading: true } or { IsUninstalling: true } or
+                    { SetEnabledCommand.IsRunning: true } or { UpdateModelFolderCommand.IsRunning: true } or
+                    { StopEngineCommand.IsRunning: true } or { ShutdownCommand.IsRunning: true } ||
+                sp.GetRequiredService<VirgilReleaseViewModel>() is { IsDownloading: true } or { InstallUpdateCommand.IsRunning: true }));
         services.AddSingleton<ResourcesView>(sp => new ResourcesView(sp.GetRequiredService<ResourcesViewModel>()));
         services.AddTransient<IInstallationLocationService>(sp =>
             new Virgil.Infrastructure.Applications.InstallationLocationService(sp.GetRequiredService<IProcessRunner>()));
