@@ -129,7 +129,9 @@ public sealed class ProcessLaunchMigrationTests
         Assert.Empty(runner.Requests);
     }
 
-    private static ExplorerRestarter Restarter(IProcessRunner runner) => new(_ => Array.Empty<Process>(), runner);
+    private static ExplorerRestarter Restarter(IProcessRunner runner) => new(_ => Array.Empty<Process>(), runner,
+        currentSession: () => 1, cacheDirectory: () => null, deleteFile: _ => throw new NotSupportedException(),
+        delay: (_, _) => Task.CompletedTask, windowsDirectory: () => AppContext.BaseDirectory);
 
     private static InterventionDiagnostic Diagnostic() => new()
     {

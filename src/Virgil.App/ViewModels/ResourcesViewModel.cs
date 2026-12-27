@@ -28,6 +28,8 @@ public partial class ResourcesViewModel : ObservableObject
     private readonly HashSet<int> _completedProcessIds = new();
     private readonly IConfirmationService _confirmationService;
     private readonly IReportHistoryService _reportHistoryService;
+    private readonly IFullShutdownRequester? _shutdownRequester;
+    private readonly Func<bool>? _otherOperationInProgress;
     private CancellationTokenSource? _operationCancellation;
     private TaskCompletionSource<ResourceDecision>? _activeDecision;
     private ResourceAnalysisReport? _lastAnalysis;
@@ -37,16 +39,17 @@ public partial class ResourcesViewModel : ObservableObject
         IResourceMonitoringService monitoringService,
         IProcessActionService actionService,
         ResourceReportBuilder reportBuilder,
-        IReportHistoryService reportHistoryService, IConfirmationService confirmationService)
+        IReportHistoryService reportHistoryService, IConfirmationService confirmationService,
+        IFullShutdownRequester? shutdownRequester = null,
+        Func<bool>? otherOperationInProgress = null)
     {
         _monitoringService = monitoringService;
         _actionService = actionService;
         _reportBuilder = reportBuilder;
         _confirmationService = confirmationService;
         _reportHistoryService = reportHistoryService;
-        ReleaseInactiveMemoryLabel = _actionService.CanReleaseInactiveMemory
-            ? "LIBÉRER MÉMOIRE INACTIVE"
-            : "MÉMOIRE INACTIVE - INFO";
+        _shutdownRequester = shutdownRequester;
+        _otherOperationInProgress = otherOperationInProgress;
     }
 
     public event Action<string>? VirgilMessageRequested;
@@ -59,6 +62,10 @@ public partial class ResourcesViewModel : ObservableObject
 
     public event EventHandler? ProcessListScrollRequested;
 
+    public event Func<bool>? ShutdownConfirmationRequested;
+
+    public event EventHandler? InactiveMemoryInfoRequested;
+
     public ObservableCollection<ProcessResourceItemViewModel> Items { get; } = new();
 
     [ObservableProperty] private string statusText = "CPU, RAM ET PROCESSUS EN LECTURE SEULE";
@@ -68,7 +75,7 @@ public partial class ResourcesViewModel : ObservableObject
     [ObservableProperty] private string recommendationsText = "Lancez une analyse. Aucune action ne sera exécutée.";
     [ObservableProperty] private string processSummaryText = "Lancez une analyse pour identifier les principaux consommateurs CPU et RAM.";
     [ObservableProperty] private string processesNotice = "Analyse requise. Les processus système critiques, sécurité, VPN et matériel resteront protégés.";
-    [ObservableProperty] private string releaseInactiveMemoryLabel = string.Empty;
+    public string ReleaseInactiveMemoryLabel => "QU'EST-CE QUE LA MÉMOIRE INACTIVE ?";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
     private bool isBusy;
@@ -136,6 +143,7 @@ public partial class ResourcesViewModel : ObservableObject
             return;
         }
 
+        var showInfo = false;
         try
         {
             var result = await _actionService.ExecuteAsync(
@@ -149,6 +157,8 @@ public partial class ResourcesViewModel : ObservableObject
             RequestVirgilState(VirgilCoreState.Idle, "INFORMATION");
             VirgilMessageRequested?.Invoke(
                 "Mémoire inactive : information seulement.\nAucun boost RAM magique.\nAucune action exécutée.");
+            showInfo = result.Status is (ProcessActionStatus.InformationOnly or ProcessActionStatus.Completed)
+                && !_operationCancellation!.IsCancellationRequested;
         }
         catch (OperationCanceledException)
         {
@@ -158,10 +168,79 @@ public partial class ResourcesViewModel : ObservableObject
         {
             EndOperation();
         }
+        if (showInfo)
+            InactiveMemoryInfoRequested?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]
     private Task RestartExplorerAsync() => RequestConfirmedActionAsync(ProcessActionKind.RestartExplorer, null);
+
+    [RelayCommand]
+    private async Task ShutdownComputerAsync()
+    {
+        if (_operationInProgress || ShutdownBlocked())
+        {
+            ReportShutdownBlocked();
+            return;
+        }
+
+        if (!BeginOperation(StatusText))
+            return;
+
+        var cancellationToken = _operationCancellation!.Token;
+        try
+        {
+            if (ShutdownConfirmationRequested?.Invoke() != true || cancellationToken.IsCancellationRequested)
+            {
+                StatusText = "Arrêt du PC annulé.";
+                return;
+            }
+
+            if (ShutdownBlocked())
+            {
+                ReportShutdownBlocked();
+                return;
+            }
+
+            if (_shutdownRequester is not null)
+            {
+                var plan = _confirmationService.Issue(FullShutdownRequester.CreatePreview(),
+                    new ConfirmationConsent(ConfirmationLevel.Simple, null));
+                if (await _shutdownRequester.RequestAsync(plan, cancellationToken))
+                {
+                    StatusText = "Arrêt complet du PC demandé.";
+                    return;
+                }
+            }
+        }
+        catch
+        {
+            ReportShutdownFailure();
+            return;
+        }
+        finally
+        {
+            EndOperation();
+        }
+
+        ReportShutdownFailure();
+    }
+
+    private bool ShutdownBlocked() =>
+        IsValidationOpen || IsReportOpen || _otherOperationInProgress?.Invoke() == true;
+
+    private void ReportShutdownBlocked()
+    {
+        StatusText = "Une opération Virgil est en cours. L'arrêt du PC est bloqué.";
+        VirgilMessageRequested?.Invoke(StatusText);
+    }
+
+    private void ReportShutdownFailure()
+    {
+        StatusText = "L'arrêt du PC n'a pas pu être lancé.";
+        RequestVirgilState(VirgilCoreState.Error, "ERREUR");
+        VirgilMessageRequested?.Invoke(StatusText);
+    }
 
     [RelayCommand]
     private void ReturnHome() => ReturnHomeRequested?.Invoke(this, EventArgs.Empty);
@@ -362,6 +441,8 @@ public partial class ResourcesViewModel : ObservableObject
             {
                 "Relance d'Explorer Windows demandée.",
                 "Le bureau et la barre des tâches peuvent disparaître quelques secondes.",
+                "Les fenêtres de l'Explorateur vont se fermer.",
+                "Le cache des icônes de votre session sera vidé.",
                 "Les applications ouvertes ne seront pas fermées."
             }),
             _ => ActionLabel(action)
