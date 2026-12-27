@@ -157,6 +157,7 @@ public sealed class LotDiagnosticChargeTests
             var window = Show(view);
             try
             {
+                vm.ToggleSummaryCommand.Execute(null);
                 vm.ApplyFindings(first);
                 await Settle(window);
                 var texts = VisibleTexts(view);

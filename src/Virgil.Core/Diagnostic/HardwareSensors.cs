@@ -3,7 +3,10 @@ using System.Globalization;
 namespace Virgil.Core.Diagnostic;
 
 public sealed record BatteryRaw(bool CallSucceeded, byte AcLineStatus, byte BatteryFlag, byte BatteryLifePercent);
-public sealed record DiskHealthRaw(int Index, bool Opened, bool IoctlSucceeded, bool PredictFailure);
+public sealed record DiskHealthRaw(int Index, bool Opened, bool IoctlSucceeded, bool PredictFailure)
+{
+    public bool? WmiPredictFailure { get; init; }
+}
 public sealed record WearRaw(double? DesignedCapacity, double? FullChargedCapacity);
 public sealed record ThermalRaw(IReadOnlyList<double> TenthsKelvin);
 public sealed record HardwareSensorRaw(BatteryRaw? Battery, WearRaw? Wear, IReadOnlyList<DiskHealthRaw> Disks, ThermalRaw? Thermal);
@@ -11,6 +14,50 @@ public sealed record HardwareSensorRaw(BatteryRaw? Battery, WearRaw? Wear, IRead
 public interface IHardwareSensorProbe
 {
     Task<HardwareSensorRaw> ReadAsync(CancellationToken cancellationToken);
+}
+
+public static class HardwareSensorMeasurements
+{
+    public static double? ToTenthsKelvin(double kelvin)
+    {
+        var tenths = kelvin * 10;
+        return IsValidTenthsKelvin(tenths) ? tenths : null;
+    }
+
+    public static bool IsValidTenthsKelvin(double tenths) => tenths / 10 - 273.15 is >= 0 and <= 130;
+
+    public static bool? WmiPredictFailure(int? healthStatus, string? status) => healthStatus switch
+    {
+        0 => false,
+        1 or 2 => true,
+        _ => status?.Trim().ToUpperInvariant() switch
+        {
+            "OK" => false,
+            "PRED FAIL" or "ERROR" or "DEGRADED" => true,
+            _ => null
+        }
+    };
+
+    public static WearRaw MatchBatteryCapacities(IReadOnlyList<(string? InstanceName, double? Capacity)> designed,
+        IReadOnlyList<(string? InstanceName, double? Capacity)> full)
+    {
+        if (designed.Count == 1 && full.Count == 1 &&
+            (string.IsNullOrWhiteSpace(designed[0].InstanceName) || string.IsNullOrWhiteSpace(full[0].InstanceName)))
+            return new(designed[0].Capacity, full[0].Capacity);
+
+        foreach (var group in designed.Where(row => !string.IsNullOrWhiteSpace(row.InstanceName))
+                     .GroupBy(row => row.InstanceName, StringComparer.OrdinalIgnoreCase))
+        {
+            if (group.Count() != 1) continue;
+            var matches = full.Where(row => StringComparer.OrdinalIgnoreCase.Equals(group.Key, row.InstanceName)).ToArray();
+            if (matches.Length != 1) continue;
+            var capacity = group.Single().Capacity;
+            if (capacity is > 0 && double.IsFinite(capacity.Value) &&
+                matches[0].Capacity is > 0 and var charged && double.IsFinite(charged) && charged / capacity.Value <= 1.5)
+                return new(capacity, charged);
+        }
+        return new(null, null);
+    }
 }
 
 public static class HardwareSensorEvaluator
@@ -70,7 +117,8 @@ public static class HardwareSensorEvaluator
             if (disks is not null)
                 lines.AddRange(disks.Where(disk => disk is not null).OrderBy(disk => disk.Index).Select(disk =>
                 {
-                    var health = !disk.Opened || !disk.IoctlSucceeded ? Unavailable : disk.PredictFailure ? "Alerte" : "OK";
+                    var failure = disk.Opened && disk.IoctlSucceeded ? disk.PredictFailure : disk.WmiPredictFailure;
+                    var health = failure is null ? Unavailable : failure.Value ? "Alerte" : "OK";
                     return $"Santé du disque {disk.Index.ToString(CultureInfo.InvariantCulture)} : {health}";
                 }).ToArray());
         }

@@ -314,8 +314,9 @@ public sealed class ThemeR1Tests(ITestOutputHelper output)
         AssertLabels("Views/DiagnosticView.xaml",
         [
             "ANNULER", "Actualiser le diagnostic", "Aucune action sans votre validation",
-            "CPU", "Carte graphique", "Diagnostic",
-            "Disque", "Disques", "Débit réseau par programme indisponible. Seuls les connexions TCP établies et les points de terminaison UDP liés sont comptés (IPv4 et IPv6).",
+            "CPU", "Capteurs matériels", "Carte graphique", "Diagnostic",
+            "Disque", "Disque : Indisponible : E/S disque par processus non isolables des autres E/S par ces compteurs",
+            "Disques", "Débit réseau par programme indisponible. Seuls les connexions TCP établies et les points de terminaison UDP liés sont comptés (IPv4 et IPv6).",
             "Démarrage", "Détails techniques", "EXÉCUTER",
             "Emplacement", "Ensemble de travail", "Explication",
             "Mesurer ce qui ralentit le PC et savoir quoi vérifier.", "Mémoire", "Mémoire privée",

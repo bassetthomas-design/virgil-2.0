@@ -23,21 +23,40 @@
  <Grid Margin="16">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
   <StackPanel>
-   <TextBlock Text="Diagnostic" Style="{StaticResource VirgilPageTitle}"/>
-   <TextBlock Text="Mesurer ce qui ralentit le PC et savoir quoi vérifier." Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-   <TextBlock Text="Aucune action sans votre validation" Style="{StaticResource VirgilBodyStrong}" Margin="0,8"/>
-   <Border Style="{StaticResource VirgilHudCard}" Margin="0,8" Padding="12">
-    <StackPanel>
-     <TextBlock Text="{Binding LastReading}" Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap"/>
-     <TextBlock Text="{Binding Health}" Style="{StaticResource VirgilSubtitle}" Margin="0,8"/>
-     <TextBlock Text="{Binding PartialMeasure}" Style="{StaticResource VirgilBodyText}" TextWrapping="Wrap"/>
-    </StackPanel>
-   </Border>
-   <TextBlock Text="{Binding Top3Caption}" Style="{StaticResource VirgilHudSectionTitle}"/>
-   <ItemsControl ItemsSource="{Binding TopFindings}" ItemTemplate="{StaticResource DiagnosticFindingCard}"/>
-   <TextBlock Text="{Binding PendingLoad}" Style="{StaticResource VirgilBodyText}" TextWrapping="Wrap"/>
-   <Button Content="Actualiser le diagnostic" Command="{Binding RefreshCommand}" HorizontalAlignment="Left" Style="{StaticResource VirgilPrimaryButton}"/>
-   <controls:OperationProgressPanel DataContext="{Binding Operation}" CancelAutomationId="DiagnosticCancelButton"/>
+   <WrapPanel>
+    <TextBlock Text="Diagnostic" Style="{StaticResource VirgilPageTitle}"/>
+    <TextBlock Text="Aucune action sans votre validation" Style="{StaticResource VirgilBodyStrong}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+   </WrapPanel>
+   <StackPanel Visibility="{Binding IsSummaryCollapsed, Converter={StaticResource DiagnosticBoolToVisibility}}">
+    <TextBlock Text="{Binding CompactSummary}" ToolTip="{Binding CompactSummary}" Style="{StaticResource VirgilHudSecondaryText}"
+               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,4"/>
+    <ItemsControl ItemsSource="{Binding CriticalFindingTitles}">
+     <ItemsControl.ItemTemplate><DataTemplate>
+      <TextBlock Text="{Binding}" Style="{StaticResource VirgilBodyStrong}" TextWrapping="Wrap"/>
+     </DataTemplate></ItemsControl.ItemTemplate>
+    </ItemsControl>
+   </StackPanel>
+   <StackPanel Visibility="{Binding IsSummaryExpanded, Converter={StaticResource DiagnosticBoolToVisibility}}">
+    <TextBlock Text="Mesurer ce qui ralentit le PC et savoir quoi vérifier." Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+    <Border Style="{StaticResource VirgilHudCard}" Margin="0,8" Padding="12">
+     <StackPanel>
+      <TextBlock Text="{Binding LastReading}" Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap"/>
+      <TextBlock Text="{Binding Health}" Style="{StaticResource VirgilSubtitle}" Margin="0,8"/>
+      <TextBlock Text="{Binding PartialMeasure}" Style="{StaticResource VirgilBodyText}" TextWrapping="Wrap"/>
+     </StackPanel>
+    </Border>
+    <TextBlock Text="{Binding Top3Caption}" Style="{StaticResource VirgilHudSectionTitle}"/>
+    <ItemsControl ItemsSource="{Binding TopFindings}" ItemTemplate="{StaticResource DiagnosticFindingCard}"/>
+    <TextBlock Text="{Binding PendingLoad}" Style="{StaticResource VirgilBodyText}" TextWrapping="Wrap"/>
+   </StackPanel>
+   <WrapPanel Margin="0,4,0,0">
+    <Button Content="Actualiser le diagnostic" Command="{Binding RefreshCommand}" HorizontalAlignment="Left" Style="{StaticResource VirgilPrimaryButton}"/>
+    <Button Content="{Binding SummaryToggleLabel}" Command="{Binding ToggleSummaryCommand}" Style="{StaticResource VirgilSubtleButton}"
+            AutomationProperties.Name="{Binding SummaryToggleLabel}" Margin="8,0,0,0"/>
+   </WrapPanel>
+   <StackPanel Visibility="{Binding IsOperationPanelShown, Converter={StaticResource DiagnosticBoolToVisibility}}">
+    <controls:OperationProgressPanel DataContext="{Binding Operation}" CancelAutomationId="DiagnosticCancelButton"/>
+   </StackPanel>
    <TextBlock Text="{Binding Status}" Style="{StaticResource VirgilHudSecondaryText}" Margin="0,8" AutomationProperties.LiveSetting="Polite"/>
   </StackPanel>
   <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
@@ -46,6 +65,20 @@
     <Expander Header="Tous les constats" IsExpanded="False">
      <ItemsControl ItemsSource="{Binding Findings}" ItemTemplate="{StaticResource DiagnosticFindingCard}"/>
     </Expander>
+    <TextBlock Text="Capteurs matériels" Style="{StaticResource VirgilHudSectionTitle}" Margin="0,8,0,0"/>
+    <ItemsControl ItemsSource="{Binding SensorDetails}">
+     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+     <ItemsControl.ItemContainerStyle>
+      <Style TargetType="ContentPresenter">
+       <Setter Property="Margin" Value="0,0,16,0"/>
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding Content, RelativeSource={RelativeSource Self}}" Value="Capteurs matériels (lecture seule)">
+         <Setter Property="Visibility" Value="Collapsed"/>
+        </DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </ItemsControl.ItemContainerStyle>
+    </ItemsControl>
     <TabControl AutomationProperties.Name="Détails techniques" Margin="0,8,0,0">
      <TabItem Header="Processeur">
       <ItemsControl ItemsSource="{Binding CpuDetails}" Margin="0,8,0,0"/>
@@ -73,6 +106,8 @@
      </TabItem>
     </TabControl>
     <TextBlock Text="Processus" Style="{StaticResource VirgilHudSectionTitle}" Margin="0,12,0,6"/>
+    <TextBlock Text="Disque : Indisponible : E/S disque par processus non isolables des autres E/S par ces compteurs"
+               Style="{StaticResource VirgilHudSecondaryText}" TextWrapping="Wrap" Margin="0,0,0,6"/>
     <DataGrid x:Name="ProcessGrid" ItemsSource="{Binding Processes}" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
               Sorting="Processes_Sorting" Height="400" EnableRowVirtualization="True" AutomationProperties.Name="Processus en lecture seule">
      <DataGrid.Columns>
