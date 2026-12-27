@@ -1,0 +1,30 @@
+<Window x:Class="Virgil.App.Views.ManualUpdatesSummaryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Reste à faire" Width="560" Height="420"
+        ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource App.BackgroundBrush}"
+        Foreground="{DynamicResource App.TextPrimaryBrush}"
+        FocusManager.FocusedElement="{Binding ElementName=CloseSummaryButton}">
+    <Grid Margin="20" KeyboardNavigation.TabNavigation="Cycle">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Text="Ces éléments restent à faire de votre côté :"
+                   Style="{DynamicResource VirgilSubtitle}" TextWrapping="Wrap"/>
+        <ScrollViewer Grid.Row="1" Margin="0,12" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" Style="{DynamicResource VirgilBodyText}"
+                                   Margin="0,2" TextWrapping="Wrap"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <Button Grid.Row="2" x:Name="CloseSummaryButton" Content="Fermer" HorizontalAlignment="Right"
+                Style="{DynamicResource VirgilSecondaryButton}" IsCancel="True" IsDefault="True"/>
+    </Grid>
+</Window>

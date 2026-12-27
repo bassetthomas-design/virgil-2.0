@@ -30,13 +30,18 @@ public sealed partial class LongOperationViewModel : ObservableObject
     [ObservableProperty] private double percent;
     [ObservableProperty] private bool isIndeterminate = true;
     [ObservableProperty] private string timing = string.Empty;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasDistinctCommentary))] private string finalSummary = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DisplayedFinalSummary), nameof(HasDistinctCommentary))]
+    private string finalSummary = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DisplayedFinalSummary), nameof(HasDistinctCommentary))]
+    private string? shortFinalSummary;
+    [ObservableProperty] private bool showStepDetails = true;
+    public string DisplayedFinalSummary => ShortFinalSummary ?? FinalSummary;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasDistinctCommentary))] private string commentary = string.Empty;
     [ObservableProperty] private OperationFinalState finalState = OperationFinalState.Neutral;
     [ObservableProperty] private string remark = string.Empty;
     public bool HumourAllowed { get; set; } = true;
     public bool HasDistinctCommentary => !string.IsNullOrWhiteSpace(Commentary)
-        && !FinalSummary.Contains(Commentary, StringComparison.Ordinal);
+        && !DisplayedFinalSummary.Contains(Commentary, StringComparison.Ordinal);
     public ObservableCollection<OperationStepViewModel> Steps { get; } = new();
 
     public void SetStep(string key, string title, string status, string detail = "")
@@ -78,6 +83,7 @@ public sealed partial class LongOperationViewModel : ObservableObject
         _started = _clock.GetTimestamp(); _immediate = immediately;
         FinalState = OperationFinalState.Neutral;
         Remark = _lines.PickRunning(HumourAllowed);
+        ShowStepDetails = true; ShortFinalSummary = null;
         Steps.Clear(); FinalSummary = string.Empty; Commentary = string.Empty;
         IsCancelling = false; IsNonInterruptible = nonInterruptible;
         Step = label; Percent = 0; IsIndeterminate = true; IsRunning = true; IsVisible = immediately;
