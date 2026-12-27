@@ -16,7 +16,7 @@ public static class ManualUpdateSummary
         @"(?:https?://|www\.|winget/|WU:|WinGet:|SteamGame:)\S+|\{?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\}?(?::\d+)?|\b(?:0x[0-9a-f]+|KB\d+|oem\d+\.inf)\b|\b[vV]?\d+(?:\.\d+)+(?:[-+][\w.-]+)?\b|\b(?:[a-z][\w-]*\.){2,}[a-z][\w-]*\b|\(portée inconnue\)|→",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex SavedStatus = new(
-        @" : (à jour selon Steam|à jour|mis à jour|Terminée|en erreur|en échec|reste à installer|reste à vérifier|bloquée|non lancée|Source indisponible|indisponible|non pris en charge automatiquement|vérification partielle|à vérifier|redémarrage nécessaire|redémarrage requis|non sélectionné|information|sautée)(?= — |$)",
+        @" : (à jour selon Steam|à jour|mis à jour|Terminée|en erreur|en échec|reste à installer|reste à vérifier|bloquée|non lancée|Source indisponible|indisponible|non pris en charge automatiquement|vérification partielle|à vérifier|redémarrage nécessaire|redémarrage requis|non sélectionné|information|sautée)(?= — | ; |$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static string ShortName(string title)
@@ -75,7 +75,7 @@ public static class ManualUpdateSummary
                     var launcherName = step.Id.StartsWith("SteamGame:", StringComparison.OrdinalIgnoreCase) ? "Steam" : ShortName(step.Title);
                     Add(launcherName, $"à faire dans {launcherName}", 2);
                     break;
-                case UpdateComponent.Defender when !defenderCurrent:
+                case UpdateComponent.Defender when !defenderCurrent || ShortStatus(status) is ("en échec" or "bloquée"):
                     Add(Defender, "à vérifier", 3);
                     break;
                 case UpdateComponent.Windows or UpdateComponent.MicrosoftUpdate or UpdateComponent.WindowsFeatureUpgrade:
@@ -218,9 +218,29 @@ public static class ManualUpdateSummary
         return ShortName(title.Split(" : ", 2, StringSplitOptions.None)[0]);
     }
 
-    public static string ReportStatus(string name, string status) =>
-        name.StartsWith("Pilotes ", StringComparison.Ordinal) && status is (DriverCardSummary.Unsupported or "information")
-            ? "information" : status is "à jour" or "mis à jour" or "à jour selon Steam" ? "à jour" : ShortStatus(status);
+    public static string ReportStatus(string name, string status) => status.ToLowerInvariant() switch
+    {
+        DriverCardSummary.Unsupported when name.StartsWith("Pilotes ", StringComparison.Ordinal) => "information",
+        "à jour" or "mis à jour" or "à jour selon Steam" => "à jour",
+        "reste à installer" => "reste à installer",
+        _ => ShortStatus(status)
+    };
+
+    public static int ReportStatusPriority(string status) => status switch
+    {
+        "en échec" => 11,
+        "bloquée" => 10,
+        "non lancée" => 9,
+        "reste à installer" => 8,
+        "non sélectionné" => 7,
+        "à vérifier" => 6,
+        "à vérifier manuellement" => 5,
+        StoreUpdateService.PartialStatus => 4,
+        DriverCardSummary.Unsupported => 3,
+        "information" => 2,
+        "à jour" or "Terminée" => 1,
+        _ => 0
+    };
 
     public static bool IsDefenderDefinition(string title) =>
         Contains(title, "Microsoft Defender Antivirus")

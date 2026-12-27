@@ -129,6 +129,68 @@ public sealed class LotUP1UpdatesSummaryTests
         Assert.Equal("Aucun détail technique supplémentaire.", vm.TechnicalDetails);
     }
 
+    [Theory]
+    [InlineData("non lancée", false, true)]
+    [InlineData("non lancée", true, true)]
+    [InlineData("non sélectionné", false, true)]
+    [InlineData("non sélectionné", true, true)]
+    [InlineData("reste à installer", false, false)]
+    [InlineData("reste à installer", true, false)]
+    [InlineData("reste à installer", false, true)]
+    [InlineData("reste à installer", true, true)]
+    public void Mixed_history_keeps_the_windows_offer_that_needs_action(string pendingStatus, bool reverse, bool includeActions)
+    {
+        const string installed = "Microsoft Update • Logiciel recommandé : Mise à jour cumulative";
+        const string pending = "Windows Update seul • Logiciel facultatif : Mise à jour complémentaire";
+        var pendingPrefix = pendingStatus == "non sélectionné" ? "Windows Update : logiciels • " : "• ";
+        var windowsLines = new[] { $"• {installed} : à jour — Installation vérifiée.", $"{pendingPrefix}{pending} : {pendingStatus}" };
+        if (reverse) Array.Reverse(windowsLines);
+
+        var executed = new List<ReportAction>
+        {
+            new() { Name = "Éditeur", Status = ReportActionStatus.Executed },
+            new() { Name = "WinRAR", Status = ReportActionStatus.Failed }
+        };
+        if (includeActions) executed.Add(new() { Name = installed, Status = ReportActionStatus.Executed });
+        if (includeActions && pendingStatus == "reste à installer")
+            executed.Add(new() { Name = pending, Status = ReportActionStatus.Partial });
+        if (reverse) executed.Reverse();
+
+        var report = new ReportEntry
+        {
+            Kind = ReportKind.Updates, Title = "Tout mettre à jour", Summary = "Contrôle final effectué.",
+            SimpleView = "Contrôle final effectué.\nWindows Update : logiciels : à jour\n" + string.Join("\n", windowsLines),
+            ExecutedActions = executed,
+            SkippedActions = includeActions && pendingStatus == "non lancée"
+                ? [new() { Name = pending, Status = ReportActionStatus.Skipped }] : [],
+            Errors = ["WinRAR : Aucun installeur applicable."]
+        };
+        var vm = new ReportsHistoryViewModel(new UpdatesSequenceViewModelTests.History(), new ReportExportService(), null!);
+        vm.ShowTransientReport(report);
+
+        Assert.Contains("Éditeur —", vm.ExecutedActions);
+        Assert.Equal("WinRAR — en échec", vm.Errors);
+        var simplified = string.Join("\n", vm.SimpleDetails, vm.ProposedActions, vm.ExecutedActions, vm.SkippedActions, vm.Errors);
+        var windows = Assert.Single(simplified.Split('\n'), line => line.StartsWith("Windows Update —", StringComparison.Ordinal));
+        Assert.Equal($"Windows Update — {pendingStatus}", windows);
+        Assert.Contains(report.SimpleView, vm.TechnicalDetails);
+    }
+
+    [Fact]
+    public void Verified_defender_does_not_hide_an_actual_failure()
+    {
+        var vm = new ReportsHistoryViewModel(new UpdatesSequenceViewModelTests.History(), new ReportExportService(), null!);
+        vm.ShowTransientReport(new()
+        {
+            Kind = ReportKind.Updates, Title = "Tout mettre à jour", Summary = "Contrôle final effectué.",
+            SimpleView = "Contrôle final effectué.\nMicrosoft Defender : à jour — version à vérifier.",
+            ExecutedActions = [new() { Name = "Signatures Microsoft Defender", Status = ReportActionStatus.Failed }]
+        });
+
+        Assert.Equal("Microsoft Defender — en échec", vm.ExecutedActions);
+        Assert.DoesNotContain("Microsoft Defender —", vm.SimpleDetails);
+    }
+
     private sealed class CurrentSequence(IUpdateSequenceService previews) : IUpdateSequenceService
     {
         private static readonly UpdateSequenceStep Defender = new("defender", "Signatures Microsoft Defender", UpdateComponent.Defender);

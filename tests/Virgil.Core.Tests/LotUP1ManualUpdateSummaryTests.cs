@@ -88,6 +88,28 @@ public sealed class LotUP1ManualUpdateSummaryTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Remaining_keeps_other_offers_and_real_failures_with_a_current_source(bool reverse)
+    {
+        var windows = new UpdateSequenceStep("WU:one", "Mise à jour Windows", UpdateComponent.Windows);
+        var defender = new UpdateSequenceStep("defender", "Signatures Microsoft Defender", UpdateComponent.Defender);
+        UpdateSequenceStepResult[] outcomes =
+        [
+            new(windows, true, false, "") { VerifiedStatus = "à jour" },
+            new(windows with { Id = "WU:two" }, false, false, "Non lancée") { WasSkipped = true },
+            new(defender, false, false, "") { VerifiedStatus = "en erreur" }
+        ];
+        if (reverse) Array.Reverse(outcomes);
+
+        var result = new UpdateSequenceResult(false, false, false, outcomes, "");
+        var remaining = ManualUpdateSummary.BuildRemaining(result,
+            [new(UpdateComponent.Windows, "à jour", ""), new(UpdateComponent.Defender, "à jour", "")],
+            null, [windows with { Id = "WU:three" }], false);
+        Assert.Equal(["Microsoft Defender — à vérifier", "Windows Update — à faire dans Windows Update"], remaining);
+    }
+
+    [Theory]
     [InlineData("WinRAR 7.23.0 → 7.30.0 (portée inconnue) • winget/RARLab.WinRAR", "WinRAR")]
     [InlineData("Éditeur WU:3fa85f64-5717-4562-b3fc-2c963f66afa6:1 — https://example.com", "Éditeur")]
     [InlineData("Éditeur 3fa85f64-5717-4562-b3fc-2c963f66afa6", "Éditeur")]

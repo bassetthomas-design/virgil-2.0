@@ -237,34 +237,54 @@ public partial class ReportsHistoryViewModel : ObservableObject
     private void FormatUpdateSequence(ReportEntry report)
     {
         var saved = ManualUpdateSummary.ReadReportLines(report.SimpleView).ToArray();
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        string Section(IEnumerable<(string Name, string Status)> entries)
-        {
-            var lines = entries.Where(entry => entry.Name.Length > 0 && names.Add(entry.Name))
-                .Select(entry => entry.Status.Length == 0 ? entry.Name : $"{entry.Name} — {entry.Status}").ToArray();
-            return lines.Length == 0 ? "Aucune" : string.Join("\n", lines);
-        }
+        var byTitle = saved.ToLookup(line => line.Title, StringComparer.OrdinalIgnoreCase);
+        string Name(string title) => byTitle[title].FirstOrDefault().Name ?? ManualUpdateSummary.ReportName(title);
 
-        string Name(string title) => saved.FirstOrDefault(line => line.Title == title).Name
-            ?? ManualUpdateSummary.ReportName(title);
         var defenderCurrent = saved.Any(line => line is { Title: "Microsoft Defender", Status: "à jour" });
         IEnumerable<(string Name, string Status)> Actions(IEnumerable<ReportAction> actions, string fallback) =>
             actions.Select(action =>
             {
                 var name = Name(action.Name);
-                var status = action.Status == ReportActionStatus.Failed ? "en échec"
-                    : defenderCurrent && name == "Microsoft Defender" ? "à jour"
-                    : saved.LastOrDefault(line => line.Title == action.Name).Status ?? fallback;
+                var actionStatus = action.Status switch
+                {
+                    ReportActionStatus.Failed => "en échec",
+                    ReportActionStatus.Cancelled or ReportActionStatus.Skipped => "non lancée",
+                    ReportActionStatus.Partial => "à vérifier",
+                    _ => fallback
+                };
+                var status = byTitle[action.Name].Select(line => line.Status).Append(actionStatus)
+                    .MaxBy(ManualUpdateSummary.ReportStatusPriority)!;
+                if (defenderCurrent && name == "Microsoft Defender" && status is "" or "Terminée" or "information")
+                    status = "à jour";
                 return (name, status);
             });
 
-        Errors = Section(report.Errors.Select(error => (Name(report.ExecutedActions
+        var errors = report.Errors.Select(error => (Name(report.ExecutedActions
             .FirstOrDefault(action => error.StartsWith(action.Name + " : ", StringComparison.Ordinal))?.Name
-            ?? error.Split(" : ", 2, StringSplitOptions.None)[0]), "en échec")));
-        ExecutedActions = Section(Actions(report.ExecutedActions, "Terminée"));
-        SkippedActions = Section(Actions(report.SkippedActions, "information"));
-        ProposedActions = Section(Actions(report.ProposedActions, ""));
-        var simpleLines = saved.Where(line => names.Add(line.Name)).Select(line => $"{line.Name} — {line.Status}");
+            ?? error.Split(" : ", 2, StringSplitOptions.None)[0]), "en échec"));
+        var sections = new (string Key, IEnumerable<(string Name, string Status)> Entries)[]
+        {
+            (nameof(Errors), errors),
+            (nameof(ExecutedActions), Actions(report.ExecutedActions, "Terminée")),
+            (nameof(SkippedActions), Actions(report.SkippedActions, "information")),
+            (nameof(ProposedActions), Actions(report.ProposedActions, "")),
+            (nameof(SimpleDetails), saved.Select(line => (line.Name, line.Status)))
+        };
+        var chosen = sections.SelectMany(section => section.Entries.Select(row => (section.Key, row.Name, row.Status)))
+            .Where(row => row.Name.Length > 0)
+            .GroupBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.MaxBy(row => ManualUpdateSummary.ReportStatusPriority(row.Status)))
+            .ToLookup(row => row.Key);
+
+        static string FormatLine(string name, string status) => status.Length == 0 ? name : $"{name} — {status}";
+        string Section(string key) => chosen.Contains(key)
+            ? string.Join("\n", chosen[key].Select(row => FormatLine(row.Name, row.Status))) : "Aucune";
+
+        Errors = Section(nameof(Errors));
+        ExecutedActions = Section(nameof(ExecutedActions));
+        SkippedActions = Section(nameof(SkippedActions));
+        ProposedActions = Section(nameof(ProposedActions));
+        var simpleLines = chosen[nameof(SimpleDetails)].Select(row => FormatLine(row.Name, row.Status));
         var details = ManualUpdateSummary.ShortReport(report.Summary, simpleLines);
         var firstLineEnd = details.IndexOf('\n');
         SimpleDetails = SimpleDetails.TrimEnd('\n') + (firstLineEnd < 0 ? "" : details[firstLineEnd..]);
