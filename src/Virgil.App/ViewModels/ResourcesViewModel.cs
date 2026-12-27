@@ -442,7 +442,7 @@ public partial class ResourcesViewModel : ObservableObject
                 "Relance d'Explorer Windows demandée.",
                 "Le bureau et la barre des tâches peuvent disparaître quelques secondes.",
                 "Les fenêtres de l'Explorateur vont se fermer.",
-                "Le cache des icônes de votre session sera vidé.",
+                "Virgil effacera le cache des icônes de votre session.",
                 "Les applications ouvertes ne seront pas fermées."
             }),
             _ => ActionLabel(action)
