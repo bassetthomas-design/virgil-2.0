@@ -173,7 +173,7 @@ public sealed class DiagnosticPresentationTests
         Assert.Equal(6, source.Reads);
     }
     [Fact]
-    public async Task UnknownCoreIdentityShowsReasonWithoutGuessingALogicalCoreLabel()
+    public async Task UnknownCoreIdentityShowsItsReasonOnTheUnavailableCoreLine()
     {
         var clock = new PresentationClock();
         var source = new ImmediateSource { UnknownCoreIdentity = true };
@@ -181,8 +181,8 @@ public sealed class DiagnosticPresentationTests
         vm.SetPresentation(true, false);
         clock.Advance(TimeSpan.FromSeconds(1));
         await WaitUntilAsync(() => vm.Snapshot is not null);
-        Assert.Contains("Charge par cœur : Indisponible : identité des cœurs PDH non interprétable ou ambiguë", vm.CpuDetails);
-        Assert.DoesNotContain(vm.CpuDetails, text => text.StartsWith("Cœur logique", StringComparison.Ordinal));
+        Assert.Equal("Cœur logique 1 : Indisponible : identité des cœurs PDH non interprétable ou ambiguë",
+            Assert.Single(vm.CpuDetails, text => text.StartsWith("Cœur logique", StringComparison.Ordinal)));
         vm.SetPresentation(false, false);
         await vm.PresentationTask.WaitAsync(TimeSpan.FromSeconds(5));
     }

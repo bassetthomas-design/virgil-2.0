@@ -85,6 +85,7 @@ public sealed class LotDiagnosticTests
         var window = Show(view);
         try
         {
+            vm.ToggleSummaryCommand.Execute(null);
             await WpfConditionWait.LayoutAsync(window, () => VisibleTexts(view), deadline,
                 "Mesurer ce qui ralentit le PC et savoir quoi vérifier.",
                 "Aucun relevé terminé pour le moment.", "Constats disponibles après le premier relevé.");

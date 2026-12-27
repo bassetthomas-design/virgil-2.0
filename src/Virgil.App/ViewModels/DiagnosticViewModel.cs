@@ -21,6 +21,9 @@ public sealed partial class DiagnosticViewModel : ObservableObject
     private bool _visible, _minimized;
     private DiagnosticSnapshot? _snapshot;
     private IReadOnlyList<string> _sensorLines = Array.Empty<string>();
+    private bool _isSummaryExpanded;
+    private int _pointsToCheck;
+    private IReadOnlyList<string> _criticalFindingTitles = Array.Empty<string>();
     private string _status = "Prêt à observer.";
     private DiagnosticProcessSort _sort = DiagnosticProcessSort.Cpu;
     private bool _descending = true;
@@ -29,6 +32,11 @@ public sealed partial class DiagnosticViewModel : ObservableObject
         ISystemStatusStore? statusStore = null, IHardwareSensorProbe? sensors = null)
     {
         Operation = new LongOperationViewModel(() => _refreshCancellation?.Cancel(), clock);
+        Operation.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(Operation.IsRunning) or nameof(Operation.IsVisible))
+                OnPropertyChanged(nameof(IsOperationPanelShown));
+        };
         _module = module;
         ArgumentNullException.ThrowIfNull(clock);
         _clock = clock;
@@ -39,11 +47,38 @@ public sealed partial class DiagnosticViewModel : ObservableObject
     }
     private CancellationTokenSource? _refreshCancellation;
     public LongOperationViewModel Operation { get; }
+    public bool IsSummaryExpanded
+    {
+        get => _isSummaryExpanded;
+        private set
+        {
+            if (!SetProperty(ref _isSummaryExpanded, value)) return;
+            OnPropertyChanged(nameof(IsSummaryCollapsed));
+            OnPropertyChanged(nameof(SummaryToggleLabel));
+            OnPropertyChanged(nameof(IsOperationPanelShown));
+        }
+    }
+    public bool IsSummaryCollapsed => !IsSummaryExpanded;
+    public string SummaryToggleLabel => IsSummaryExpanded ? "Masquer le récapitulatif" : "Afficher le récapitulatif";
+    public bool IsOperationPanelShown => Operation.IsVisible && (Operation.IsRunning || IsSummaryExpanded);
+    public string PointsToCheck => !_hasReading ? string.Empty : _pointsToCheck switch
+    {
+        0 => "Aucun point à vérifier",
+        1 => "1 point à vérifier",
+        _ => $"{_pointsToCheck.ToString(French)} points à vérifier"
+    };
+    public string CompactSummary => _hasReading ? $"{LastReading} · {Health} · {PointsToCheck}" : $"{LastReading} · {Health}";
+    public IReadOnlyList<string> CriticalFindingTitles => _criticalFindingTitles;
+
+    [RelayCommand]
+    private void ToggleSummary() => IsSummaryExpanded = !IsSummaryExpanded;
+
     public IAsyncRelayCommand RefreshCommand { get; }
     public Task PresentationTask { get; private set; } = Task.CompletedTask;
     public bool IsRefreshing { get; private set; }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public DiagnosticSnapshot? Snapshot => _snapshot;
+    public IReadOnlyList<string> SensorDetails => _sensorLines;
     public IReadOnlyList<DiagnosticProcessRow> Processes { get => _processes; private set => SetProperty(ref _processes, value); }
     public IReadOnlyList<string> CpuDetails => _snapshot is null ? Array.Empty<string>() : new[]
     {
@@ -51,9 +86,8 @@ public sealed partial class DiagnosticViewModel : ObservableObject
         "Fréquence actuelle : " + DiagnosticDisplay.Number(_snapshot.Cpu.CurrentMhz, "MHz"),
         "Fréquence nominale : " + DiagnosticDisplay.Number(_snapshot.Cpu.NominalMhz, "MHz"),
         "Température : " + DiagnosticDisplay.Number(_snapshot.Cpu.TemperatureCelsius, "°C")
-    }.Concat(_snapshot.Cpu.CorePercent.Select((v, i) => v.IsAvailable
-        ? $"Cœur logique {i + 1} : {DiagnosticDisplay.Percent(v)}"
-        : "Charge par cœur : " + v.Reason).Distinct()).Concat(_sensorLines).ToArray();
+    }.Concat(_snapshot.Cpu.CorePercent.Select((v, i) =>
+        $"Cœur logique {i + 1} : {DiagnosticDisplay.Percent(v)}")).ToArray();
     public IReadOnlyList<string> MemoryDetails => _snapshot is null ? Array.Empty<string>() : new[]
     {
         "Totale : " + DiagnosticDisplay.Bytes(_snapshot.Memory.TotalBytes),
@@ -78,6 +112,7 @@ public sealed partial class DiagnosticViewModel : ObservableObject
 
     public void SetPresentation(bool visible, bool minimized)
     {
+        if (!visible) IsSummaryExpanded = false;
         _visible = visible;
         _minimized = minimized;
         if (!_visible || _minimized)
@@ -118,7 +153,7 @@ public sealed partial class DiagnosticViewModel : ObservableObject
             using var refresh = CancellationTokenSource.CreateLinkedTokenSource(token);
             _refreshCancellation = refresh;
             token = refresh.Token;
-            Operation.Start("Actualisation du diagnostic…");
+            Operation.Start("Actualisation du diagnostic…", immediately: true);
             IsRefreshing = true;
             OnPropertyChanged(nameof(IsRefreshing));
             var findings = (DiagnosticFindings)await _module.ScanAsync(token);
@@ -132,7 +167,7 @@ public sealed partial class DiagnosticViewModel : ObservableObject
             ApplyFindings(findings);
             _statusStore?.PublishDiagnostic(findings);
             Status = $"Mesuré à {_snapshot.CapturedAtUtc.ToLocalTime():HH:mm:ss} — aucune action sans votre validation";
-            foreach (var name in new[] { nameof(Snapshot), nameof(CpuDetails), nameof(MemoryDetails), nameof(DiskDetails), nameof(NetworkDetails), nameof(GpuDetails) })
+            foreach (var name in new[] { nameof(Snapshot), nameof(CpuDetails), nameof(MemoryDetails), nameof(DiskDetails), nameof(NetworkDetails), nameof(GpuDetails), nameof(SensorDetails) })
                 OnPropertyChanged(name);
             ApplySort();
             succeeded = true;
@@ -211,10 +246,16 @@ public sealed partial class DiagnosticViewModel : ObservableObject
         _hasReading = true;
         _lastReading = "Dernier relevé à " + TimeZoneInfo.ConvertTime(findings.Snapshot.CapturedAtUtc, _clock.LocalTimeZone)
             .ToString("H' h 'mm", French);
-        _topFindings = _findings.Where((_, index) => findings.Issues[index].Severity > 0).Take(3).ToArray();
+        var points = _findings.Zip(findings.Issues, (row, issue) => (Row: row, issue.Severity))
+            .Where(point => point.Severity > 0).ToArray();
+        _pointsToCheck = points.Length;
+        var top = points.Take(3).ToArray();
+        _topFindings = top.Select(point => point.Row).ToArray();
+        _criticalFindingTitles = top.Where(point => point.Severity >= 3).Select(point => point.Row.Title).ToArray();
         _pendingLoad = findings.PendingLoad;
         foreach (var name in new[] { nameof(Health), nameof(Top3), nameof(Top3Caption), nameof(Unavailable),
-            nameof(Findings), nameof(Startup), nameof(LastReading), nameof(TopFindings), nameof(PartialMeasure), nameof(PendingLoad) })
+            nameof(Findings), nameof(Startup), nameof(LastReading), nameof(TopFindings), nameof(PartialMeasure), nameof(PendingLoad),
+            nameof(PointsToCheck), nameof(CompactSummary), nameof(CriticalFindingTitles) })
             OnPropertyChanged(name);
     }
     public async Task PrepareActionAsync(IMaintenanceAction action)
@@ -296,7 +337,7 @@ public sealed class DiagnosticProcessRow(ProcessDiagnostic process)
     public string Cpu => DiagnosticDisplay.Percent(process.CpuPercent);
     public string Memory => DiagnosticDisplay.Bytes(process.PrivateBytes);
     public string WorkingSet => DiagnosticDisplay.Bytes(process.WorkingSetBytes);
-    public string Disk => DiagnosticDisplay.Rate(process.DiskBytesPerSecond);
+    public string Disk => process.DiskBytesPerSecond.IsAvailable ? DiagnosticDisplay.Rate(process.DiskBytesPerSecond) : "Indisponible";
     public string Network => process.NetworkConnections.IsAvailable ? process.NetworkConnections.Value.ToString(CultureInfo.GetCultureInfo("fr-FR")) : process.NetworkConnections.Reason!;
     public string Publisher => DiagnosticDisplay.Text(process.Publisher);
     public string Path => DiagnosticDisplay.Text(process.Path);
