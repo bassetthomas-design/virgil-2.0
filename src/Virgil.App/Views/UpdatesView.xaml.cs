@@ -19,7 +19,8 @@ public partial class UpdatesView : UserControl
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
-        viewModel.ManualSummaryRequested += ShowManualSummary;
+        Loaded += (_, _) => viewModel.ManualSummaryRequested += ShowManualSummary;
+        Unloaded += (_, _) => viewModel.ManualSummaryRequested -= ShowManualSummary;
         viewModel.VirgilMessageRequested += message => VirgilMessageRequested?.Invoke(message);
         viewModel.VirgilStateRequested += (state, label) => VirgilStateRequested?.Invoke(state, label);
         viewModel.ReturnHomeRequested += (_, args) => ReturnHomeRequested?.Invoke(this, args);

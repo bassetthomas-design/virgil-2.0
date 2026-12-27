@@ -21,6 +21,8 @@ public sealed class D1UpdatesPanelProofTests
     {
         var fixture = new UpdatesSequenceViewModelTests.Fixture(scan: new Scan());
         fixture.Backend.Reboot = reboot;
+        IReadOnlyList<string> remaining = [];
+        fixture.Vm.ManualSummaryRequested += lines => remaining = lines;
         var pending = fixture.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in fixture.Vm.SequenceChoices)
             choice.IsSelected = choice.Step.Component is UpdateComponent.WingetFinal or UpdateComponent.Store;
@@ -30,8 +32,9 @@ public sealed class D1UpdatesPanelProofTests
         Assert.DoesNotContain("tout est à jour", fixture.Vm.Operation.FinalSummary, StringComparison.OrdinalIgnoreCase);
         Assert.True(fixture.Vm.Operation.IsVisible);
         Assert.Equal(100, fixture.Vm.Operation.Percent);
-        Assert.True(fixture.Vm.Operation.HasDistinctCommentary);
-        if (!reboot) Assert.Contains("à terminer dans le Microsoft Store", fixture.Vm.StatusText);
+        Assert.False(fixture.Vm.Operation.HasDistinctCommentary);
+        Assert.Equal(fixture.Vm.StatusText, fixture.Vm.Operation.DisplayedFinalSummary.Split('\n')[0]);
+        if (!reboot) Assert.Contains("Microsoft Store — à faire dans le Microsoft Store", remaining);
         Assert.Equal("à vérifier", Assert.Single(fixture.Vm.Operation.Steps, card => card.Key == "Store:store").Status);
         foreach (var card in fixture.Vm.Operation.Steps.Where(card => card.Status is not "à jour" and not "mis à jour" and not "Terminée"))
             Assert.DoesNotContain("Terminé", card.Detail, StringComparison.OrdinalIgnoreCase);

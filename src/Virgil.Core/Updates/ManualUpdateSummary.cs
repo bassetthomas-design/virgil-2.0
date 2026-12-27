@@ -104,7 +104,12 @@ public static class ManualUpdateSummary
         }
 
         foreach (var step in unselected.Where(step => !outcomes.Contains((step.Component, step.Id))))
-            AddStep(step, step.IsInformational ? "information" : "non sélectionné");
+        {
+            if (step.Id is "software" or "drivers" or "windows-feature-upgrade" or "microsoft-update") continue;
+            var status = step.Id == "store" && step.Title == "Store : contrôle limité au compte"
+                ? StoreUpdateService.PartialStatus : step.IsInformational ? "information" : "non sélectionné";
+            AddStep(step, status);
+        }
         foreach (var step in selected ?? [])
         {
             if (!step.IsInformational && !outcomes.Contains((step.Component, step.Id))
@@ -117,7 +122,12 @@ public static class ManualUpdateSummary
             if (app.Status is not (UpdateItemStatus.Available or UpdateItemStatus.InformationOnly)
                 || app.Source == UpdateSource.FirmwareInformation || IsFirmware(app.Name)) continue;
             var component = DriverOfficialPackageCatalog.IsDriverPackage(app) ? UpdateComponent.Driver
-                : app.Source == UpdateSource.MicrosoftStore ? UpdateComponent.Store : UpdateComponent.Winget;
+                : app.Source switch
+                {
+                    UpdateSource.MicrosoftStore => UpdateComponent.Store,
+                    UpdateSource.WindowsUpdate => UpdateComponent.Windows,
+                    _ => UpdateComponent.Winget
+                };
             AddStep(new(app.Id, app.Name, component, app) { InformationOnly = app.Status == UpdateItemStatus.InformationOnly },
                 app.Status == UpdateItemStatus.Available ? "à vérifier" : "information");
         }
@@ -125,7 +135,8 @@ public static class ManualUpdateSummary
             && (!applications.Winget.IsAvailable || applications.Errors.Count > 0))
             Add(OtherSoftware, "à vérifier manuellement", 0);
 
-        foreach (var check in checks.Where(check => !check.IsCurrent && check.Status != "redémarrage nécessaire"))
+        foreach (var check in checks.Where(check => !check.IsCurrent
+            && (check.Status != "redémarrage nécessaire" || check.HasRemaining == true)))
         {
             switch (check.Component)
             {

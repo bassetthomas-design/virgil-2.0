@@ -41,10 +41,12 @@ public sealed class D1ReviewVerdictTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task Only_manual_sources_left_names_where_to_finish_in_every_conclusion(bool store, bool launcher)
+    public async Task Only_manual_sources_left_names_where_to_finish_in_the_summary_and_report(bool store, bool launcher)
     {
         var f = new UpdatesSequenceViewModelTests.Fixture(scan: new Scan());
         f.Backend.Reboot = false;
+        IReadOnlyList<string> remaining = [];
+        f.Vm.ManualSummaryRequested += lines => remaining = lines;
         var pending = f.Vm.RunAllCommand.ExecuteAsync(null);
         foreach (var choice in f.Vm.SequenceChoices)
             choice.IsSelected = choice.Step.Component == UpdateComponent.WingetFinal
@@ -52,7 +54,10 @@ public sealed class D1ReviewVerdictTests
                 || (launcher && choice.Step.Component == UpdateComponent.Launcher);
         f.Vm.ExecuteDecisionCommand.Execute(null);
         await pending;
-        foreach (var conclusion in new[] { f.Vm.StatusText, f.Vm.Operation.FinalSummary, f.History.Report!.Summary })
+        Assert.Equal("Contrôle final effectué.", f.Vm.StatusText);
+        if (store) Assert.Contains("Microsoft Store — à faire dans le Microsoft Store", remaining);
+        if (launcher) Assert.Contains("Steam — à faire dans Steam", remaining);
+        foreach (var conclusion in new[] { f.Vm.Operation.FinalSummary, f.History.Report!.Summary })
         {
             if (store) Assert.Contains("à terminer dans le Microsoft Store", conclusion, StringComparison.OrdinalIgnoreCase);
             if (launcher) Assert.Contains("non pris en charge automatiquement", conclusion, StringComparison.OrdinalIgnoreCase);
