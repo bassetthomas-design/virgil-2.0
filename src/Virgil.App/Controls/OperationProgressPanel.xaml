@@ -24,7 +24,8 @@
     </Style></ProgressBar.Style>
    </ProgressBar>
    <TextBlock Text="{Binding Timing}" Foreground="{DynamicResource App.TextPrimaryBrush}"/>
-   <ItemsControl ItemsSource="{Binding Steps}" Margin="0,8,0,0">
+   <ItemsControl ItemsSource="{Binding Steps}" Margin="0,8,0,0"
+                 Visibility="{Binding ShowStepDetails, Converter={StaticResource OperationVisibility}}">
     <ItemsControl.ItemTemplate><DataTemplate>
      <StackPanel Margin="0,3">
       <TextBlock Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap"><Run Text="{Binding Title}"/><Run Text=" — "/><Run Text="{Binding Status}"/></TextBlock>
@@ -32,7 +33,7 @@
      </StackPanel>
     </DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
-   <TextBlock Text="{Binding FinalSummary}" Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+   <TextBlock Text="{Binding DisplayedFinalSummary}" Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
    <TextBlock Text="{Binding Commentary}" Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasDistinctCommentary, Converter={StaticResource OperationVisibility}}"/>
    <TextBlock speech:SpeechText.Text="{Binding Remark}" AutomationProperties.AutomationId="VirgilRemarkText" Foreground="{DynamicResource App.TextPrimaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/>
    <Button Content="Fermer le bilan" Command="{Binding DismissCommand}" HorizontalAlignment="Left" Margin="0,8,0,0">

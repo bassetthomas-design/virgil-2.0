@@ -196,6 +196,14 @@ public sealed class WindowsUpdateSequenceBackend(
                 var item = output.Where(line => line.Step == "update-item" && line.Status == "RESULT")
                     .Select(line => JsonSerializer.Deserialize<DriverUpdateOutcome>(line.Message))
                     .SingleOrDefault(i => i != null && ("WU:" + i.Identity).Equals(step.Id, StringComparison.OrdinalIgnoreCase));
+                if (item is { Status: "à vérifier", Message: "Offre absente ou modifiée. Relancez l’analyse." }
+                    && step.Component == UpdateComponent.Windows && ManualUpdateSummary.IsDefenderDefinition(step.Title)
+                    && await DefenderCurrentAsync(token).ConfigureAwait(false))
+                {
+                    results.Add(new(step, true, item.RebootRequired, "Définitions Microsoft Defender déjà à jour.")
+                        { VerifiedStatus = "à jour" });
+                    continue;
+                }
                 results.Add(item is null
                     ? new(step, false, result.Reboot, result.Reboot ? "Redémarrage requis ; non lancée."
                         : "Aucune preuve WUA pour cette révision. Offre absente, modifiée ou installation interrompue. " + ReadableOutput(result.Message))
@@ -219,6 +227,13 @@ public sealed class WindowsUpdateSequenceBackend(
             results.Add(new(step, succeeded, result.Reboot, message));
         }
         return results;
+    }
+
+    private async Task<bool> DefenderCurrentAsync(CancellationToken token)
+    {
+        if (token.IsCancellationRequested) return false;
+        try { return (await _probes.DefenderAsync(token).ConfigureAwait(false))?.Current == true; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
     }
 
     private enum RestoreProtocolStatus { DETAIL }
