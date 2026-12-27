@@ -25,24 +25,31 @@ public sealed class LotDG1DiagnosticSensorTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public async Task Published_reading_appends_sensor_lines_after_all_cpu_lines()
+    public async Task Published_reading_keeps_sensor_lines_separate_from_cpu_lines()
     {
         var probe = new SensorProbe(_ => Task.FromResult(new HardwareSensorRaw(
             new(true, 1, 8, 85), new(50_000, 44_000), [new(0, true, true, false)], new([3182]))));
         var vm = CreateViewModel(probe);
         var cpuDetailsChanged = false;
-        vm.PropertyChanged += (_, args) => cpuDetailsChanged |= args.PropertyName == nameof(vm.CpuDetails);
+        var sensorDetailsChanged = false;
+        vm.PropertyChanged += (_, args) =>
+        {
+            cpuDetailsChanged |= args.PropertyName == nameof(vm.CpuDetails);
+            sensorDetailsChanged |= args.PropertyName == nameof(vm.SensorDetails);
+        };
 
         vm.SetPresentation(true, false);
         await vm.PresentationTask.WaitAsync(TestTimeout);
 
         Assert.True(cpuDetailsChanged);
-        Assert.Equal(CpuLines.Concat(new[]
+        Assert.True(sensorDetailsChanged);
+        Assert.Equal(CpuLines, vm.CpuDetails);
+        Assert.Equal(new[]
         {
             "Capteurs matériels (lecture seule)", "Batterie : 85 %", "Alimentation : sur secteur",
             "État de la batterie : en charge", "Usure de la batterie : 12 %", "Santé du disque 0 : OK",
             "Température de la zone thermique : 45 °C"
-        }), vm.CpuDetails);
+        }, vm.SensorDetails);
         vm.SetPresentation(false, false);
     }
 
@@ -58,7 +65,8 @@ public sealed class LotDG1DiagnosticSensorTests
         Assert.NotNull(failed.Snapshot);
         Assert.Equal(baseline.Status, failed.Status);
         Assert.Equal(baseline.Health, failed.Health);
-        Assert.Equal(CpuLines.Concat(UnavailableSensors), failed.CpuDetails);
+        Assert.Equal(CpuLines, failed.CpuDetails);
+        Assert.Equal(UnavailableSensors, failed.SensorDetails);
         failed.SetPresentation(false, false);
         baseline.SetPresentation(false, false);
     }
@@ -68,12 +76,14 @@ public sealed class LotDG1DiagnosticSensorTests
     {
         var vm = CreateViewModel();
         Assert.Empty(vm.CpuDetails);
+        Assert.Empty(vm.SensorDetails);
 
         vm.SetPresentation(true, false);
         await vm.PresentationTask.WaitAsync(TestTimeout);
 
         Assert.NotNull(vm.Snapshot);
-        Assert.Equal(CpuLines.Concat(UnavailableSensors), vm.CpuDetails);
+        Assert.Equal(CpuLines, vm.CpuDetails);
+        Assert.Equal(UnavailableSensors, vm.SensorDetails);
         vm.SetPresentation(false, false);
     }
 
