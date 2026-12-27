@@ -71,8 +71,12 @@ public sealed class ThemeR4Tests(ITestOutputHelper output)
         var panel = Assert.Single(scroll.Elements());
         Assert.Equal("StackPanel", panel.Name.LocalName);
         var grid = Single(document, "DataGrid");
-        Assert.Equal(new[] { Find(panel, "TextBlock", "Text", "Détails techniques"), expander, tabs,
-            Find(panel, "TextBlock", "Text", "Processus"), grid }, panel.Elements());
+        var title = Find(panel, "TextBlock", "Text", "Capteurs matériels");
+        var sensors = Bound(panel, "ItemsControl", "ItemsSource", "SensorDetails");
+        var diskNote = Find(panel, "TextBlock", "Text",
+            "Disque : Indisponible : E/S disque par processus non isolables des autres E/S par ces compteurs");
+        Assert.Equal(new[] { Find(panel, "TextBlock", "Text", "Détails techniques"), expander, title, sensors, tabs,
+            Find(panel, "TextBlock", "Text", "Processus"), diskNote, grid }, panel.Elements());
         Assert.DoesNotContain(grid.Ancestors(), node => node.Name.LocalName is "Expander" or "TabControl" or "TabItem");
     }
 
@@ -143,6 +147,7 @@ public sealed class ThemeR4Tests(ITestOutputHelper output)
         try
         {
             Assert.False(vm.IsValidationOpen);
+            vm.ToggleSummaryCommand.Execute(null);
             vm.ApplyFindings(Loaded(T0));
             await WpfConditionWait.LayoutAsync(window, () => VisibleTexts(view), deadline,
                 "Dernier relevé à 18 h 24", "Détails techniques");

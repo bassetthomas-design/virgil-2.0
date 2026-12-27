@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
+using System.Security;
+using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using Virgil.Contracts.Diagnostic;
 using Virgil.Core.Diagnostic;
@@ -54,7 +56,7 @@ public sealed class WindowsDiagnosticSource : IDiagnosticSource
                     DiagnosticValue<double>.Unavailable(reason), DiagnosticCounterKind.IdleTime)).ToArray();
         }
         var cpu = new RawCpu(idle, Array.AsReadOnly(coreCounters),
-            pdh.Gauge(Current), Missing<double>("fréquence nominale non exposée par les compteurs Windows"), Missing<double>());
+            pdh.Gauge(Current), ReadNominalFrequency(), Missing<double>());
         var disks = new List<RawDisk>();
         DiagnosticCounter Match(IReadOnlyList<string> paths, string id, DiagnosticCounterKind kind) =>
             pdh.Counter(paths.FirstOrDefault(p => PdhReader.Instance(p) == id) ?? "", kind);
@@ -145,6 +147,52 @@ public sealed class WindowsDiagnosticSource : IDiagnosticSource
         token.ThrowIfCancellationRequested();
         return new(cpu, memory, disks.AsReadOnly(), network.AsReadOnly(), gpu.AsReadOnly(), processes.AsReadOnly());
     }
+    private static DiagnosticValue<double> ReadNominalFrequency()
+    {
+        const int ProcessorInformation = 11;
+        const ushort AllProcessorGroups = ushort.MaxValue;
+        try
+        {
+            var count = GetActiveProcessorCount(AllProcessorGroups);
+            if (count > 0)
+            {
+                var processors = new ProcessorPowerInformation[count];
+                var size = count * (uint)Marshal.SizeOf<ProcessorPowerInformation>();
+                if (CallNtPowerInformation(ProcessorInformation, IntPtr.Zero, 0, processors, size) == 0)
+                {
+                    var maxMhz = processors.Max(processor => processor.MaxMhz);
+                    if (maxMhz > 0) return Number(maxMhz);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+        }
+
+        try
+        {
+            using var processor = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0", writable: false);
+            if (processor?.GetValue("~MHz") is int mhz && mhz > 0) return Number(mhz);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+        }
+        return Missing<double>("fréquence nominale non exposée par les compteurs Windows");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessorPowerInformation
+    {
+        public uint Number, MaxMhz, CurrentMhz, MhzLimit, MaxIdleState, CurrentIdleState;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetActiveProcessorCount(ushort groupNumber);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint CallNtPowerInformation(int informationLevel, IntPtr input, uint inputSize,
+        [Out] ProcessorPowerInformation[] output, uint outputSize);
+
     private static DiagnosticCounter SumEngine(IEnumerable<string> paths, PdhReader pdh)
     {
         var values = paths.Select(p => pdh.Counter(p, DiagnosticCounterKind.BusyTime)).ToArray();
