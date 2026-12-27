@@ -150,7 +150,7 @@ public sealed class WindowsHardwareSensorProbe : IHardwareSensorProbe
     private static ThermalRaw? ReadPdhThermal(CancellationToken token)
     {
         using var pdh = new PdhReader();
-        var paths = pdh.Expand(@"\Thermal Zone Information(*)\Temperature");
+        var paths = pdh.Expand($@"\Thermal Zone Information(*)\{nameof(Temperature)}");
         token.ThrowIfCancellationRequested();
         pdh.Collect();
         var readings = paths.Select(path =>
@@ -163,8 +163,11 @@ public sealed class WindowsHardwareSensorProbe : IHardwareSensorProbe
     }
 
     private static ThermalRaw? ReadCimThermal(object services, CancellationToken token) =>
-        Thermal(ReadWmiRows(services, "SELECT Temperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation",
-            row => ReadNumber(row, "Temperature"), token), HardwareSensorMeasurements.ToTenthsKelvin);
+        Thermal(ReadWmiRows(services, $"SELECT {nameof(Temperature)} FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation",
+            Temperature, token), HardwareSensorMeasurements.ToTenthsKelvin);
+
+    // Both Windows providers expose the same counter name.
+    private static double? Temperature(object row) => ReadNumber(row, nameof(Temperature));
 
     private static ThermalRaw? Thermal(IEnumerable<double?> readings, Func<double, double?> convert)
     {
