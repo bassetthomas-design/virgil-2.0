@@ -25,6 +25,10 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
     private bool _disposed;
     private bool _started;
     private bool _busy;
+    private bool _updating;
+    private Task? _installerCompletion;
+    public bool IsUpdateInProgress => _updating || _installerCompletion is { IsCompleted: false };
+
     public string CurrentVersion { get; }
     [ObservableProperty] private string status = "Vérification de Virgil disponible à la demande. Même moi, je vieillis.";
     [ObservableProperty] private string settingsStatus = "";
@@ -122,12 +126,13 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         _downloadCancellation = cancellation;
         _busy = true;
-        IsDownloading = true;
-        NotifyWorkCommands();
-        var version = plan.Version.Value;
-        Status = $"Téléchargement de Virgil {version}…";
+        _updating = true;
         try
         {
+            IsDownloading = true;
+            NotifyWorkCommands();
+            var version = plan.Version.Value;
+            Status = $"Téléchargement de Virgil {version}…";
             var progress = new Progress<int>(percent =>
             {
                 if (IsDownloading && ReferenceEquals(_downloadCancellation, cancellation) && !cancellation.IsCancellationRequested)
@@ -182,8 +187,11 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
                     try
                     {
                         var launch = await _runner.LaunchAsync(new ProcessLaunchRequest(installer.FilePath, [],
-                            UseShellExecute: true), lifetime);
+                            UseShellExecute: true) { TrackInstallerLifetime = true }, lifetime);
                         launched = launch.Started;
+                        if (launched && launch.InstallerCompletion is { } completion)
+                            _installerCompletion = _installerCompletion is { IsCompleted: false } previous
+                                ? Task.WhenAll(previous, completion) : completion;
                         elevationRefused = !launched && launch.LaunchError?.Contains("1223", StringComparison.Ordinal) == true;
                     }
                     catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { elevationRefused = true; }
@@ -217,8 +225,9 @@ public partial class VirgilReleaseViewModel : ObservableObject, IDisposable
         finally
         {
             _downloadCancellation = null;
-            IsDownloading = false;
             _busy = false;
+            _updating = false;
+            IsDownloading = false;
             NotifyWorkCommands();
         }
     }

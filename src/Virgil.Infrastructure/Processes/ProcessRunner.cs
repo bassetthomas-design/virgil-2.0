@@ -90,17 +90,28 @@ public sealed class ProcessRunner : IProcessRunner
                 }
             }
 
-            using var process = Process.Start(startInfo);
+            var process = Process.Start(startInfo);
             if (process is null)
             {
                 return new ProcessLaunchResult(false, null);
             }
-            if (request.WaitForExit)
+            if (request.TrackInstallerLifetime && !request.WaitForExit)
             {
-                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-                return new ProcessLaunchResult(true, process.ExitCode);
+                // The lifetime observer owns the process handle after launch.
+                return new ProcessLaunchResult(true, null)
+                {
+                    InstallerCompletion = InstallerProcessLifetime.Track(process, request.FileName)
+                };
             }
-            return new ProcessLaunchResult(true, process.HasExited ? process.ExitCode : null);
+            using (process)
+            {
+                if (request.WaitForExit)
+                {
+                    await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                    return new ProcessLaunchResult(true, process.ExitCode);
+                }
+                return new ProcessLaunchResult(true, process.HasExited ? process.ExitCode : null);
+            }
         }
         catch (OperationCanceledException)
         {

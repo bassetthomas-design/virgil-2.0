@@ -56,10 +56,18 @@ public sealed record ProcessLaunchRequest(
     string? Verb = null,
     ProcessWindowMode WindowMode = ProcessWindowMode.Normal,
     string? RawArguments = null,
-    bool WaitForExit = false);
+    bool WaitForExit = false)
+{
+    /// <summary>Demande le suivi Inno Setup après un lancement sans attente.</summary>
+    public bool TrackInstallerLifetime { get; init; }
+}
 
 /// <summary>Résultat d'un lancement sans capture.</summary>
 /// <param name="Started">Vrai si un objet processus a été obtenu et son état lu sans erreur.</param>
 /// <param name="ExitCode">Code de sortie si le processus est terminé, sinon null.</param>
 /// <param name="LaunchError">Message de l'exception de lancement ou de lecture d'état ; null en l'absence d'exception.</param>
-public sealed record ProcessLaunchResult(bool Started, int? ExitCode, string? LaunchError = null);
+public sealed record ProcessLaunchResult(bool Started, int? ExitCode, string? LaunchError = null)
+{
+    /// <summary>Achèvement du lanceur Inno Setup et de son processus d'installation, si le suivi a été demandé.</summary>
+    public Task? InstallerCompletion { get; init; }
+}
