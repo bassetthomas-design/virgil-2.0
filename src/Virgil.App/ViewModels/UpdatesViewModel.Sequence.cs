@@ -21,6 +21,7 @@ public partial class UpdatesViewModel
     private IReadOnlyList<UpdateSequenceStep> _confirmedSequenceSteps = Array.Empty<UpdateSequenceStep>();
     private ActionPreview? _displayedSequencePreview;
     private string? _sequenceReport;
+    public event Action<IReadOnlyList<string>>? ManualSummaryRequested;
     public ObservableCollection<UpdateSequenceChoiceViewModel> SequenceChoices { get; } = new();
     public ObservableCollection<string> SequenceProgress { get; } = new();
     private readonly Dictionary<string, int> _sequenceProgressIndices = new(StringComparer.Ordinal);
@@ -87,6 +88,8 @@ public partial class UpdatesViewModel
         _sequenceWasCancelled = false;
         Operation.Commentary = "Préparation des catégories de mises à jour…";
         RebootRequired = false;
+        IReadOnlyList<string>? remaining = null;
+        string? shortConclusion = null;
         try
         {
             using var previewCancellation = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(_operationCancellation!.Token);
@@ -329,9 +332,12 @@ public partial class UpdatesViewModel
                 }).ToArray()
             });
             RequestVirgilState(result.WasCancelled ? VirgilCoreState.Idle : allCurrent ? VirgilCoreState.Success : VirgilCoreState.Warning, "MISES À JOUR");
-            VirgilMessageRequested?.Invoke(_sequenceReport);
-            Operation.Commentary = allCurrent ? "Chaque source cochée a été contrôlée après les installations."
-                : "Le bilan détaille les restes détectés et les contrôles indisponibles. Aucun redémarrage automatique.";
+            if (!result.WasRefused)
+            {
+                remaining = ManualUpdateSummary.BuildRemaining(result, checks, verification.Applications,
+                    SequenceChoices.Where(choice => !choice.IsSelected).Select(choice => choice.Step), RebootRequired, _confirmedSequenceSteps);
+                shortConclusion = ManualUpdateSummary.ShortConclusion(conclusion);
+            }
         }
         catch (ConfirmationRefusedException)
         {
@@ -359,6 +365,16 @@ public partial class UpdatesViewModel
             _isWaitingForSteam = false;
             EndOperation();
         }
+
+        if (remaining is null || shortConclusion is null) return;
+        StatusText = shortConclusion;
+        Operation.ShowStepDetails = false;
+        var count = remaining.Count == 0 ? "Rien à faire de votre côté."
+            : $"{remaining.Count} éléments restent à faire de votre côté.";
+        var summary = $"{shortConclusion}\n{count}\nLe détail complet est dans « Voir le rapport ».";
+        Operation.ShortFinalSummary = summary;
+        VirgilMessageRequested?.Invoke(summary);
+        if (remaining.Count > 0) ManualSummaryRequested?.Invoke(remaining);
     }
 
     private static string SteamGameDetail(UpdateSequenceStepResult outcome) =>

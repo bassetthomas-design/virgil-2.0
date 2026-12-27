@@ -146,7 +146,7 @@ public sealed class ThemeR7Tests(ITestOutputHelper output)
         <UserControl x:Class="Virgil.App.Views.UpdatesView" MinWidth="0" MinHeight="0" KeyboardNavigation.TabNavigation="Continue" FocusManager.IsFocusScope="True" />
         """, false);
         Match(progress.Parent!, """
-        <ScrollViewer Grid.Row="0" MaxHeight="220" VerticalScrollBarVisibility="Auto" Focusable="False" />
+        <ScrollViewer Grid.Row="0" MaxHeight="220" VerticalScrollBarVisibility="Auto" Focusable="False" ClipToBounds="True" />
         """, false);
         Match(progress, """
         <controls:OperationProgressPanel DataContext="{Binding Operation}" CancelAutomationId="UpdatesCancelButton" />

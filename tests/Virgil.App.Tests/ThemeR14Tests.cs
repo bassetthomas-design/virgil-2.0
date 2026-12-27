@@ -41,7 +41,7 @@ public sealed class ThemeR14Tests
         Assert.All(foregrounds, attribute => Assert.Equal(Normalize(PrimaryBrush), Normalize(attribute.Value)));
 
         AssertRemarkAutomationId(panel);
-        string[] bindings = ["Remark", "Commentary", "FinalSummary", "Timing", "Step", "Title", "Status", "Detail"];
+        string[] bindings = ["Remark", "Commentary", "DisplayedFinalSummary", "Timing", "Step", "Title", "Status", "Detail"];
         var textValues = panel.Descendants().Attributes()
             .Where(attribute => attribute.Name.LocalName is "Text" or "SpeechText.Text" or "Value")
             .Select(attribute => Normalize(attribute.Value));

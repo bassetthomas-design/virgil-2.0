@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using Virgil.App.Animation;
 using Virgil.App.Services;
 using Virgil.Core.Reports;
+using Virgil.Core.Updates;
 using Virgil.Contracts;
 
 namespace Virgil.App.ViewModels;
@@ -208,19 +209,21 @@ public partial class ReportsHistoryViewModel : ObservableObject
         _selectedReportIsPersistent = isPersistent;
         IsTechnicalDetailsVisible = false;
         DetailsTitle = $"{KindLabel(report.Kind)} - {report.Title}";
+        var sequence = report.Kind == ReportKind.Updates && report.Title == "Tout mettre à jour";
         SimpleDetails = string.Join("\n", new[]
         {
             $"Date : {report.Date:yyyy-MM-dd HH:mm:ss}",
             $"État : {report.Status}",
-            $"Résumé : {report.Summary}",
+            $"Résumé : {(sequence ? ManualUpdateSummary.ShortConclusion(report.Summary) : report.Summary)}",
             $"Redémarrage requis : {(report.RestartRequired ? "oui" : "non")}",
-            string.IsNullOrWhiteSpace(report.SimpleView) ? report.Summary : report.SimpleView
+            sequence ? string.Empty : string.IsNullOrWhiteSpace(report.SimpleView) ? report.Summary : report.SimpleView
         });
         ProposedActions = FormatActions(report.ProposedActions);
         ExecutedActions = FormatActions(report.ExecutedActions);
         SkippedActions = FormatActions(report.SkippedActions);
         Errors = report.Errors.Count == 0 ? "Aucune" : string.Join("\n", report.Errors.Select(error => "- " + error));
         TechnicalDetails = BuildTechnicalDetails(report);
+        if (sequence) FormatUpdateSequence(report);
         ToggleTechnicalDetailsLabel = "VOIR DÉTAILS TECHNIQUES";
         CanSaveTransient = !isPersistent;
         IsExportEnabled = true;
@@ -229,6 +232,65 @@ public partial class ReportsHistoryViewModel : ObservableObject
             ? VirgilCoreState.Warning
             : VirgilCoreState.Success;
         VirgilStateRequested?.Invoke(VirgilCoreState.Communicating, "RAPPORT");
+    }
+
+    private void FormatUpdateSequence(ReportEntry report)
+    {
+        var saved = ManualUpdateSummary.ReadReportLines(report.SimpleView).ToArray();
+        var byTitle = saved.ToLookup(line => line.Title, StringComparer.OrdinalIgnoreCase);
+        string Name(string title) => byTitle[title].FirstOrDefault().Name ?? ManualUpdateSummary.ReportName(title);
+
+        var defenderCurrent = saved.Any(line => line is { Title: "Microsoft Defender", Status: "à jour" });
+        IEnumerable<(string Name, string Status)> Actions(IEnumerable<ReportAction> actions, string fallback) =>
+            actions.Select(action =>
+            {
+                var name = Name(action.Name);
+                var actionStatus = action.Status switch
+                {
+                    ReportActionStatus.Failed => "en échec",
+                    ReportActionStatus.Cancelled or ReportActionStatus.Skipped => "non lancée",
+                    ReportActionStatus.Partial => "à vérifier",
+                    _ => fallback
+                };
+                var status = byTitle[action.Name].Select(line => line.Status).Append(actionStatus)
+                    .MaxBy(ManualUpdateSummary.ReportStatusPriority)!;
+                if (defenderCurrent && name == "Microsoft Defender" && status is "" or "Terminée" or "information")
+                    status = "à jour";
+                return (name, status);
+            });
+
+        var errors = report.Errors.Select(error => (Name(report.ExecutedActions
+            .FirstOrDefault(action => error.StartsWith(action.Name + " : ", StringComparison.Ordinal))?.Name
+            ?? error.Split(" : ", 2, StringSplitOptions.None)[0]), "en échec"));
+        var sections = new (string Key, IEnumerable<(string Name, string Status)> Entries)[]
+        {
+            (nameof(Errors), errors),
+            (nameof(ExecutedActions), Actions(report.ExecutedActions, "Terminée")),
+            (nameof(SkippedActions), Actions(report.SkippedActions, "information")),
+            (nameof(ProposedActions), Actions(report.ProposedActions, "")),
+            (nameof(SimpleDetails), saved.Select(line => (line.Name, line.Status)))
+        };
+        var chosen = sections.SelectMany(section => section.Entries.Select(row => (section.Key, row.Name, row.Status)))
+            .Where(row => row.Name.Length > 0)
+            .GroupBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.MaxBy(row => ManualUpdateSummary.ReportStatusPriority(row.Status)))
+            .ToLookup(row => row.Key);
+
+        static string FormatLine(string name, string status) => status.Length == 0 ? name : $"{name} — {status}";
+        string Section(string key) => chosen.Contains(key)
+            ? string.Join("\n", chosen[key].Select(row => FormatLine(row.Name, row.Status))) : "Aucune";
+
+        Errors = Section(nameof(Errors));
+        ExecutedActions = Section(nameof(ExecutedActions));
+        SkippedActions = Section(nameof(SkippedActions));
+        ProposedActions = Section(nameof(ProposedActions));
+        var simpleLines = chosen[nameof(SimpleDetails)].Select(row => FormatLine(row.Name, row.Status));
+        var details = ManualUpdateSummary.ShortReport(report.Summary, simpleLines);
+        var firstLineEnd = details.IndexOf('\n');
+        SimpleDetails = SimpleDetails.TrimEnd('\n') + (firstLineEnd < 0 ? "" : details[firstLineEnd..]);
+        TechnicalDetails = string.Join("\n", new[] { report.SimpleView, TechnicalDetails,
+            FormatActions(report.ProposedActions), FormatActions(report.ExecutedActions),
+            FormatActions(report.SkippedActions), string.Join("\n", report.Errors) });
     }
 
     private async Task ExportReportAsync(ReportEntry? report)

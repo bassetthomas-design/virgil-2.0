@@ -99,6 +99,8 @@ internal sealed class UpdateProbes(IProcessRunner runner)
             """, token).ConfigureAwait(false);
         return catalog?.Offers is { } offers && offers.All(o => o != null && !string.IsNullOrWhiteSpace(o.Title)
             && Virgil.Contracts.WindowsUpdateTarget.Valid("software:" + o.Identity))
-            && offers.DistinctBy(o => o.Identity, StringComparer.OrdinalIgnoreCase).Count() == offers.Length ? catalog : null;
+            && offers.DistinctBy(o => o.Identity, StringComparer.OrdinalIgnoreCase).Count() == offers.Length
+            ? catalog with { Offers = offers.Select(offer => offer with { Title = ManualUpdateSummary.RepairTitle(offer.Title) }).ToArray() }
+            : null;
     }
 }

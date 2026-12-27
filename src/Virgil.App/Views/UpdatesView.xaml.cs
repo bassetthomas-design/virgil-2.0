@@ -1,5 +1,7 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -17,6 +19,8 @@ public partial class UpdatesView : UserControl
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
+        Loaded += (_, _) => viewModel.ManualSummaryRequested += ShowManualSummary;
+        Unloaded += (_, _) => viewModel.ManualSummaryRequested -= ShowManualSummary;
         viewModel.VirgilMessageRequested += message => VirgilMessageRequested?.Invoke(message);
         viewModel.VirgilStateRequested += (state, label) => VirgilStateRequested?.Invoke(state, label);
         viewModel.ReturnHomeRequested += (_, args) => ReturnHomeRequested?.Invoke(this, args);
@@ -32,6 +36,26 @@ public partial class UpdatesView : UserControl
     public void FocusScanButton() => ScanUpdatesButton.Focus();
     public void CancelActiveOperation() => _viewModel.CancelActiveOperation();
     public bool TryCloseOverlay() => _viewModel.TryCloseOverlay();
+
+    private void ShowManualSummary(IReadOnlyList<string> lines) =>
+        Dispatcher.BeginInvoke(new Action(() => PresentManualSummary(lines)), DispatcherPriority.Background);
+
+    private void PresentManualSummary(IReadOnlyList<string> lines)
+    {
+        try
+        {
+            if (!IsLoaded || PresentationSource.FromVisual(this) is null) return;
+            var owner = Window.GetWindow(this);
+            var dialog = new ManualUpdatesSummaryWindow(lines);
+            if (owner is { IsVisible: true }) dialog.Owner = owner;
+            else dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dialog.ShowDialog();
+        }
+        catch
+        {
+            // Le bilan et le rapport sont déjà disponibles.
+        }
+    }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
