@@ -80,7 +80,9 @@ public static class ServiceCollectionExtensions
 
         services.AddTransient<IInterventionCatalog>(_ => new InterventionCatalog());
         services.AddTransient<IExplorerRestarter>(sp => new ExplorerRestarter(
-            Process.GetProcessesByName, sp.GetRequiredService<IProcessRunner>()));
+            Process.GetProcessesByName, sp.GetRequiredService<IProcessRunner>(),
+            cacheDirectory: ExplorerRestarter.DefaultIconCacheDirectory,
+            deleteFile: ExplorerRestarter.DeleteIconCacheFile));
         services.AddTransient<IElevatedProcessLauncher>(sp => new ElevatedProcessLauncher(sp.GetRequiredService<IProcessRunner>()));
         services.AddTransient<IElevatedProtocolRoot>(_ => new Virgil.Infrastructure.Windows.ElevatedProtocolRoot());
         services.AddTransient<IElevatedProtocolFiles>(_ => new Virgil.Infrastructure.Windows.ElevatedProtocolFiles());
@@ -270,7 +272,19 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ResourcesViewModel>(sp => new ResourcesViewModel(
             sp.GetRequiredService<IResourceMonitoringService>(), sp.GetRequiredService<IProcessActionService>(),
             sp.GetRequiredService<ResourceReportBuilder>(), sp.GetRequiredService<IReportHistoryService>(),
-            sp.GetRequiredService<IConfirmationService>()));
+            sp.GetRequiredService<IConfirmationService>(),
+            new FullShutdownRequester(sp.GetRequiredService<IProcessRunner>(), sp.GetRequiredService<IConfirmedPlanGate>()),
+            otherOperationInProgress: () =>
+                !sp.GetRequiredService<CleanupViewModel>().IsIdle ||
+                !sp.GetRequiredService<UpdatesViewModel>().IsIdle ||
+                !sp.GetRequiredService<InterventionsViewModel>().IsIdle ||
+                !sp.GetRequiredService<ApplicationsViewModel>().IsIdle ||
+                sp.GetRequiredService<DiagnosticViewModel>() is { IsRefreshing: true } or { ExecuteDecisionCommand.IsRunning: true } ||
+                sp.GetRequiredService<StartupViewModel>() is { IsRefreshing: true } or { IsChanging: true } ||
+                sp.GetRequiredService<LocalAiViewModel>() is { IsDownloading: true } or { IsUninstalling: true } or
+                    { SetEnabledCommand.IsRunning: true } or { UpdateModelFolderCommand.IsRunning: true } or
+                    { StopEngineCommand.IsRunning: true } or { ShutdownCommand.IsRunning: true } ||
+                sp.GetRequiredService<VirgilReleaseViewModel>().IsUpdateInProgress));
         services.AddSingleton<ResourcesView>(sp => new ResourcesView(sp.GetRequiredService<ResourcesViewModel>()));
         services.AddTransient<IInstallationLocationService>(sp =>
             new Virgil.Infrastructure.Applications.InstallationLocationService(sp.GetRequiredService<IProcessRunner>()));

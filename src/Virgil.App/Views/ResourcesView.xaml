@@ -89,7 +89,7 @@
                                     MinWidth="210"
                                     Margin="0,8,0,0"
                                     HorizontalAlignment="Left"
-                                    AutomationProperties.Name="Informations sur la libération de mémoire inactive"
+                                    AutomationProperties.Name="Qu'est-ce que la mémoire inactive ?"
                                     Command="{Binding ReleaseInactiveMemoryCommand}" />
                         </StackPanel>
                     </Border>
@@ -114,6 +114,14 @@
                                        Style="{StaticResource VirgilHudSecondaryText}"
                                        TextWrapping="Wrap"
                                        Margin="0,4,0,0" />
+                            <Button x:Name="ShutdownComputerButton"
+                                    IsEnabled="{Binding IsIdle}"
+                                    Content="ÉTEINDRE LE PC"
+                                    Style="{StaticResource VirgilSecondaryButton}"
+                                    HorizontalAlignment="Left"
+                                    Margin="0,8,0,0"
+                                    AutomationProperties.Name="Éteindre complètement le PC"
+                                    Command="{Binding ShutdownComputerCommand}" />
                         </StackPanel>
                     </Border>
                 </Grid>

@@ -42,8 +42,8 @@ public sealed class ResourcesViewModelTests
     }
 
     [Theory]
-    [InlineData(false, "MÉMOIRE INACTIVE - INFO")]
-    [InlineData(true, "LIBÉRER MÉMOIRE INACTIVE")]
+    [InlineData(false, "QU'EST-CE QUE LA MÉMOIRE INACTIVE ?")]
+    [InlineData(true, "QU'EST-CE QUE LA MÉMOIRE INACTIVE ?")]
     public void MemoryLabelReadsCapabilityAtConstruction(bool capability, string expected)
     {
         var f = new Fixture(capability);

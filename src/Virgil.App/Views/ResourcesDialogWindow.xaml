@@ -1,0 +1,21 @@
+<Window x:Class="Virgil.App.Views.ResourcesDialogWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource App.BackgroundBrush}"
+        Foreground="{DynamicResource App.TextPrimaryBrush}">
+    <StackPanel Margin="20" KeyboardNavigation.TabNavigation="Cycle">
+        <TextBlock x:Name="DialogMessage" Style="{DynamicResource VirgilBodyText}" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+            <Button x:Name="CancelShutdownButton" Content="ANNULER"
+                    Style="{DynamicResource VirgilSecondaryButton}" IsDefault="True" IsCancel="True"
+                    Margin="0,0,8,0"/>
+            <Button x:Name="ConfirmShutdownButton" Content="ÉTEINDRE LE PC"
+                    Style="{DynamicResource VirgilPrimaryButton}" Click="Confirm"/>
+            <Button x:Name="CloseMemoryInfoButton" Content="FERMER"
+                    Style="{DynamicResource VirgilSecondaryButton}" IsDefault="True" IsCancel="True"
+                    Visibility="Collapsed"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

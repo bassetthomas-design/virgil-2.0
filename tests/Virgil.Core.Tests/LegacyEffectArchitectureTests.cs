@@ -85,7 +85,7 @@ public sealed class LegacyEffectArchitectureTests
         var core = Sources("Virgil.Core").Where(p => Regex.IsMatch(File.ReadAllText(p), @"\bIProcessRunner\b"))
             .Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(new[] { "ApplicationStoreReader.cs", "ApplicationUninstallService.cs", "ApplicationWingetReader.cs",
-            "DriverInformationService.cs", "ElevatedHelperClient.cs", "ExplorerRestarter.cs", "IProcessRunner.cs",
+            "DriverInformationService.cs", "ElevatedHelperClient.cs", "ExplorerRestarter.cs", "FullShutdownRequester.cs", "IProcessRunner.cs",
             "ProcessRuntime.cs", "WingetAvailabilityService.cs", "WingetEvidence.cs", "WingetInstalledVersionCheck.cs", "WingetUpdateExecutionService.cs", "WingetUpdateScanService.cs" }, core);
         var app = Sources("Virgil.App").Where(p => Regex.IsMatch(File.ReadAllText(p), @"\bIProcessRunner\b"))
             .Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();

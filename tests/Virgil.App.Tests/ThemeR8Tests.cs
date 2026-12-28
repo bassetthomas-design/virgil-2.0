@@ -51,7 +51,7 @@ public sealed class ThemeR8Tests(ITestOutputHelper output)
         Assert.Equal("0,0,0,10", (string?)restart.Attribute("Margin"));
         Assert.Equal("Left", (string?)restart.Attribute("HorizontalAlignment"));
 
-        Assert.Equal(13, Nodes(root, "Button").Count());
+        Assert.Equal(14, Nodes(root, "Button").Count());
         Assert.DoesNotContain(root.DescendantsAndSelf().Attributes(), attribute =>
             attribute.Value.Contains("ReturnHome", StringComparison.OrdinalIgnoreCase) ||
             attribute.Value.Contains("retour", StringComparison.OrdinalIgnoreCase));
@@ -102,6 +102,7 @@ public sealed class ThemeR8Tests(ITestOutputHelper output)
             ResourcesStatusText
             RestartExplorerButton
             SessionSummaryText
+            ShutdownComputerButton
             ValidationCore
             ValidationDetailsText
             ValidationSafetyText
@@ -124,7 +125,7 @@ public sealed class ThemeR8Tests(ITestOutputHelper output)
             Fermer le rapport ressources
             GARDE-FOUS
             IGNORER
-            Informations sur la libération de mémoire inactive
+            Qu'est-ce que la mémoire inactive ?
             Mini noyau Virgil ressources
             Mini noyau validation ressources
             OUVRIR EMPLACEMENT
@@ -142,6 +143,8 @@ public sealed class ThemeR8Tests(ITestOutputHelper output)
             VIRGIL
             VOIR LE RAPPORT
             Voir le rapport ressources
+            ÉTEINDRE LE PC
+            Éteindre complètement le PC
             """, root.DescendantsAndSelf().Attributes()
                 .Where(attribute => attribute.Name.LocalName is "Content" or "Header" or "Text" or "Title" or "ToolTip" or "AutomationProperties.Name")
                 .Select(attribute => attribute.Value).Where(value => !value.StartsWith('{')).Distinct(StringComparer.Ordinal));
@@ -258,7 +261,7 @@ public sealed class ThemeR8Tests(ITestOutputHelper output)
             Content="{Binding ReleaseInactiveMemoryLabel}"
             Style="{StaticResource VirgilSecondaryButton}"
             MinWidth="210"
-            AutomationProperties.Name="Informations sur la libération de mémoire inactive"
+            AutomationProperties.Name="Qu'est-ce que la mémoire inactive ?"
             Command="{Binding ReleaseInactiveMemoryCommand}"
             """, "Margin", "HorizontalAlignment");
         Attributes(Named(root, "RestartExplorerButton"),

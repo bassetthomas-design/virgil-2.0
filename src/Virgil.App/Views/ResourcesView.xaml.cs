@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Windows;
 using System.Windows.Threading;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -21,6 +22,8 @@ public partial class ResourcesView : UserControl
         viewModel.ReturnHomeRequested += (_, args) => ReturnHomeRequested?.Invoke(this, args);
         viewModel.ReportPersisted += (_, args) => ReportPersisted?.Invoke(this, args);
         viewModel.ProcessListScrollRequested += (_, _) => ProcessListHeading.BringIntoView();
+        viewModel.ShutdownConfirmationRequested += () => ShowResourcesDialog(confirmShutdown: true);
+        viewModel.InactiveMemoryInfoRequested += (_, _) => ShowResourcesDialog(confirmShutdown: false);
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
 
@@ -32,6 +35,25 @@ public partial class ResourcesView : UserControl
     public void FocusAnalyzeButton() => AnalyzeResourcesButton.Focus();
     public void CancelActiveOperation() => _viewModel.CancelActiveOperation();
     public bool TryCloseOverlay() => _viewModel.TryCloseOverlay();
+
+    private bool ShowResourcesDialog(bool confirmShutdown)
+    {
+        var previousCursor = Mouse.OverrideCursor;
+        try
+        {
+            Mouse.OverrideCursor = null;
+            var dialog = new ResourcesDialogWindow(confirmShutdown) { Owner = Window.GetWindow(this) };
+            return dialog.ShowDialog() == true;
+        }
+        catch when (!confirmShutdown)
+        {
+            return false;
+        }
+        finally
+        {
+            Mouse.OverrideCursor = previousCursor;
+        }
+    }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
